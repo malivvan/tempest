@@ -134,6 +134,12 @@ func (n *node) init(ctx context.Context, tx *bolt.Tx, cfg *structConfig) error {
 		if fieldCfg.Index == "" {
 			continue
 		}
+		// A policy can keep a field out of the indexes: a sealed field would
+		// index ciphertext, and an explicitly non-indexable one must not be
+		// looked up by a value the store cannot interpret.
+		if !n.s.fieldIndexable(fieldName) {
+			continue
+		}
 		switch fieldCfg.Index {
 		case tagID:
 			_, err = index.NewIDIndex(bucket, []byte(indexPrefix+fieldName))

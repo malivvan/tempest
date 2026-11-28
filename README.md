@@ -274,6 +274,23 @@ flags, rotation rules and threat model.
 
 ## Records with `record`
 
+A record store can also apply a per-field policy, for regulated data that must be
+sealed, redacted or kept out of the indexes:
+
+```go
+store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
+	Password: "correct horse battery staple",
+})
+// On a sub-store opened directly:
+cfg := record.Config{Secret: key}.WithFieldPolicy("Email", record.FieldPolicy{Sealed: true})
+```
+
+A sealed field is ciphertext at rest even when the store keeps its other values in
+plaintext, and looking up a sealed or non-indexable field returns
+`record.ErrFieldNotQueryable` instead of a wrong answer. See
+[store/record/README.md](store/record/README.md#field-policies).
+
+
 Map Go structs to buckets, declare indexes with struct tags, and query with
 `One`, `Find`, `All`, `Range`, `Prefix`, or the matcher API.
 

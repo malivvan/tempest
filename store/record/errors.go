@@ -131,6 +131,16 @@ var (
 	// ErrReferenceCycle reports a cascade deeper than the guard allows.
 	ErrReferenceCycle = errors.New("record: reference cascade is too deep")
 
+	// ErrPolicyConflict is returned when a store is opened with a field policy
+	// other than the one its values were written under. Applying a different
+	// policy would leave sealed values unread and redacted values unredacted.
+	ErrPolicyConflict = errors.New("record: store was written with a different field policy")
+
+	// ErrFieldNotQueryable is returned by a lookup on a field whose policy keeps
+	// it out of the indexes (a sealed or explicitly non-indexable field).
+	// Scanning would compare against a value the store cannot interpret.
+	ErrFieldNotQueryable = errors.New("record: field is not queryable under its policy")
+
 	// ErrEncryptedOrdering is returned by ordered or prefix lookups on a store
 	// that encrypts keys: ciphertext ordering is meaningless, so these queries
 	// fail loud instead of silently returning wrong results.

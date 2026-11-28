@@ -165,7 +165,40 @@ err = records.All(ctx, &users,
 	record.Limit(10), record.Skip(5), record.Reverse())
 ```
 
-### Query API
+### Field policies
+
+`Config.WithFieldPolicy` attaches a policy to one struct field. It applies by
+field name to every mapped type that has that field:
+
+```go
+cfg := record.Config{Secret: key}.WithFieldPolicy("Email", record.FieldPolicy{
+	Sealed:    true,                                  // ciphertext at rest, on its own
+	Indexable: false,                                 // never written to an index
+	Redact:    func(s string) string { return mask(s) }, // rewritten before storage
+})
+```
+
+- `Sealed` stores the value as ciphertext under a key derived from the store
+  secret, even when the store itself is plaintext: the rest of the record stays
+  readable in a dump and the sealed field does not. It needs `Config.Secret` and
+  a `string` field, and it cannot be combined with `Indexable` (ciphertext would
+  leak equality or never match). A read restores the plaintext; the value a
+  caller passed to `Save` is never modified.
+- `Indexable: false` keeps a field out of every index. Looking it up with
+  `Find` (or a policy-sealed field, or `Sealed` itself) returns
+  `ErrFieldNotQueryable` instead of scanning values the store cannot interpret.
+- `Redact` runs once per write, before sealing and before indexing. It is
+  one-way: a read returns the redacted value, not the original.
+- The policy set is part of how the stored bytes are read, so its digest is
+  recorded in `__database/field_policy` (only the digest, never the field names).
+  Opening a store with a different policy returns `ErrPolicyConflict`; there is
+  no in-place re-policy, export and re-import under the new policy instead.
+- The ledger digest covers what the store keeps: redacted values as stored and
+  sealed fields as a stable marker, so a sealed plaintext is never hashed into
+  the trace.
+- A store without policies is byte-identical to one written before this existed.
+
+## Query API
 
 For richer predicates, use `Select` with matchers from `db/q`:
 

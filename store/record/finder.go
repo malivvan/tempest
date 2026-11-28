@@ -3,6 +3,7 @@ package record
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"regexp"
 
@@ -245,6 +246,13 @@ func (n *node) Find(ctx context.Context, fieldName string, value any, to any, op
 
 	if err := checkContext(ctx); err != nil {
 		return wrapError("find", err)
+	}
+
+	// A sealed or explicitly non-indexable field cannot be looked up: its stored
+	// value is ciphertext or deliberately unindexed, so a scan would compare
+	// against something the caller never wrote.
+	if !n.s.fieldIndexable(fieldName) {
+		return wrapError("find", fmt.Errorf("%w: %s", ErrFieldNotQueryable, fieldName))
 	}
 
 	field, ok := cfg.Fields[fieldName]

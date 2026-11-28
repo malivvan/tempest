@@ -14,13 +14,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
 )
 
 const (
-	databaseInfo   = "__database"
+	databaseInfo = "__database"
+	// fieldPolicyKey records the digest of the configured field policies in the
+	// store header, so a reopen cannot silently apply a different policy set.
+	fieldPolicyKey = "field_policy"
 	metadataBucket = "__metadata"
 	versionKey     = "version"
 )
@@ -83,6 +87,7 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 		cfgSchemas:  cfg.Schemas,
 		scopeFields: cfg.ScopeFields,
 		scoped:      cfg.ScopeFields.Enabled(),
+		fields:      cfg.Fields,
 	}
 	s.enc.Store(enc)
 	if err := s.compileSchemas(); err != nil {
@@ -116,6 +121,26 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 		return nil, wrapError("open", err)
 	}
 
+	if sealedFieldsConfigured(cfg.Fields) {
+		// The field cipher is derived from the store key but is not the value
+		// cipher: the store's encryption mode stays exactly as configured.
+		secret, err := crypto.ResolveKey(cfg.Secret)
+		if err != nil {
+			return nil, wrapError("open", err)
+		}
+		kc, err := crypto.NewKeychain([][]byte{fieldKey(secret)})
+		if err != nil {
+			return nil, wrapError("open", err)
+		}
+		s.fieldKC = kc
+	}
+
+	// The field policy is part of how the stored values are read, so opening with
+	// a different one fails instead of leaving sealed values unsealed.
+	if err := n.ensureFieldPolicy(bdb); err != nil {
+		return nil, wrapError("open", err)
+	}
+
 	return s, nil
 }
 
@@ -136,6 +161,15 @@ type Store struct {
 	// enc is the optional encryption state. It is an atomic pointer so a
 	// rotation can swap the keys without racing readers.
 	enc atomic.Pointer[encState]
+
+	// fields holds the per-field policies (Config.Fields) a record value is
+	// written and read under. Empty means no policy, which is byte-identical to
+	// a store written before field policies existed.
+	fields map[string]FieldPolicy
+
+	// fieldKC seals the fields those policies seal. It is separate from enc so a
+	// plaintext store can seal one field without becoming an encrypted store.
+	fieldKC *crypto.Keychain
 
 	// rotMu serializes rotation against normal operations. Top-level
 	// transactions take RLock; ReEncrypt/RotateAll take Lock across the

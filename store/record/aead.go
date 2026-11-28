@@ -51,6 +51,12 @@ type Config struct {
 	// lookups that rely on index ordering return ErrEncryptedOrdering.
 	EncryptKeys bool
 
+	// Fields applies a per-field policy to every record value: a field can be
+	// sealed on its own, redacted before it is stored, or kept out of the
+	// indexes. A store without policies is byte-identical to one written before
+	// the option existed. See FieldPolicy and WithFieldPolicy.
+	Fields map[string]FieldPolicy
+
 	// Compress Zstd-compresses record values and key/value values on the
 	// plaintext side of encryption. It is a write-time preference: reads
 	// auto-detect the envelope, so a store written compressed stays readable
@@ -123,6 +129,11 @@ func (c Config) Validate() error {
 func (c Config) Normalize() (Config, error) {
 	if c.Codec == nil {
 		c.Codec = defaultCodec
+	}
+	// Field policies first: a sealed field without a key is a policy error, not a
+	// malformed key.
+	if err := validateFieldPolicies(c, c.Fields); err != nil {
+		return Config{}, err
 	}
 	if err := c.Validate(); err != nil {
 		return Config{}, err
@@ -549,7 +560,11 @@ func (n *node) open(c []byte) ([]byte, error) {
 // encrypts values. With no encryption configured it is an exact passthrough to
 // codec.Marshal.
 func (n *node) marshal(v any) ([]byte, error) {
-	raw, err := n.codec.Marshal(v)
+	prepared, err := n.applyFieldPolicies(v, false)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := n.codec.Marshal(prepared)
 	if err != nil {
 		return nil, err
 	}
@@ -572,9 +587,15 @@ func (n *node) unmarshal(raw []byte, v any) error {
 		dest.Elem().Set(reflect.Zero(dest.Elem().Type()))
 	}
 	if len(n.project) > 0 {
-		return unmarshalProjected(n.codec, plain, n.project, v)
+		if err := unmarshalProjected(n.codec, plain, n.project, v); err != nil {
+			return err
+		}
+		return n.restoreFieldPolicies(v)
 	}
-	return n.codec.Unmarshal(plain, v)
+	if err := n.codec.Unmarshal(plain, v); err != nil {
+		return err
+	}
+	return n.restoreFieldPolicies(v)
 }
 
 // keyBytes encodes a key with toBytes and, when the store encrypts keys,

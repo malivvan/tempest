@@ -186,7 +186,12 @@ func (n *node) traceRecordStruct(op string, cfg *structConfig, data any) error {
 	if n == nil || n.s == nil || n.s.trace == nil {
 		return nil
 	}
-	raw, err := n.codec.Marshal(data)
+	// Digest what the store keeps: a sealed field is a marker, never plaintext.
+	prepared, err := n.traceFieldValue(data)
+	if err != nil {
+		return nil
+	}
+	raw, err := n.codec.Marshal(prepared)
 	if err != nil {
 		return nil
 	}

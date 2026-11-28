@@ -115,6 +115,23 @@ __database/
   returns `ErrDifferentCodec`.
 - Index buckets use the reserved `__tempest_index_` prefix. List indexes map
   value → primary keys; unique indexes enforce uniqueness.
+- Field policies (`Config.Fields`, `Config.WithFieldPolicy`) are applied at the
+  codec seam: `node.marshal` redacts and seals on a copy of the struct, so `Save`
+  never mutates the caller's value, and `node.unmarshal` unseals after decoding.
+  A sealed field is stored as `"\x00tempest:sealed:v1:" + base64(AEAD)` under a key
+  derived from the store secret (`tempest/db/field/v1`), independent of the
+  store's value encryption, so a plaintext store can seal one field without
+  becoming an encrypted store. Only `string` fields can be sealed or redacted;
+  `Sealed && Indexable` and a sealed field without a secret are `ErrInvalidConfig`.
+- `save` skips index maintenance for a field the policy keeps out of the indexes,
+  and `Find` refuses such a field (and a sealed one) with
+  `ErrFieldNotQueryable` rather than scanning a value the store cannot interpret.
+- The policy digest lives in `__database/field_policy`; opening with a different
+  policy set returns `ErrPolicyConflict` (there is no in-place re-policy). The
+  ledger digest is computed from the policy-applied form — redacted values as
+  stored, sealed fields as a stable marker — so a sealed plaintext never reaches
+  the trace. A store without policies keeps its byte-identical layout.
+
 - `__database` holds the on-disk version and, when encryption is enabled, the
   `DENC` marker with its canary. Unknown versions return
   `ErrIncompatibleVersion`.
