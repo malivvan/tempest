@@ -29,13 +29,10 @@ separate `docs/` tree.
 | `.../store/queues` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. The scheduler can be queue-backed (`Scheduler.Queue`), which makes the schedule durable and lets several processes run each interval exactly once. |
-| `.../backup/blobstore` | Adapter from `backup.ObjectStore` to one bucket of the object store. |
 | `.../ranking` | Reciprocal rank fusion and weighted fusion for combining full-text and vector result lists; the root `HybridSearch` uses it. |
 | `.../chunks` | Deterministic text chunking with byte offsets and digests, provenance payload keys, and a neighbour-window filter. It is a helper, not a store, so it lives at the repository root next to `ranking`. |
 | `.../internal/zstd` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
-| `.../internal/bucket` | The root bucket name registry for the sub-stores (`RECORD`, `SERIES`, `VECTOR`, `FSTREE`, `SEARCH`, `GRAPHS`, `OBJECT`, `EVENTS`, `SYSTEM`, `LEDGER`). Append a name for a new store; never rename an existing one. Not public API. |
-| `.../internal/evals` | Retrieval metrics (recall@k, nDCG, MRR) and a seed-stable synthetic corpus for the HNSW recall floor. Not public API. |
-| `.../internal/...` | Shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, SLIP-0010/0021 and CPU detection. Not public API. |
+| `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, the Zstandard codec (`zstd`), the MessagePack engine (`msgp`), shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, SLIP-0010/0021 and CPU detection (`cpuid`). Not public API. |
 
 The stores are independent. The root package is a convenience composition,
 not a required layer: each store can be opened directly with a caller-owned
@@ -44,8 +41,8 @@ not a required layer: each store can be opened directly with a caller-owned
 `store/` holds only packages that implement a store: one that owns buckets and
 is opened over the shared handle. Any other package goes flat at the repository
 root when it is part of the public API (`ranking`, `chunks`) or flat under
-`internal/` when it is not (`internal/bucket`, `internal/scope`,
-`internal/zstd`, `internal/crypto`, `internal/msgp`). Do not nest a helper inside `store/` again.
+`internal/` when it is not (`internal`, `internal/zstd`, `internal/crypto`,
+`internal/msgp`, `internal/cpuid`). Do not nest a helper inside `store/` again.
 
 ## Architecture
 
@@ -63,12 +60,13 @@ search/                    full-text store root bucket
 graphs/                    property-graph store root bucket
 object/                    flat object store root bucket
 events/                    append-only event-stream store root bucket
+queues/                    durable job and lease registry root bucket
 ledger/                    trace log (created only when tracing is enabled)
 ```
 
-The names come from the `internal/bucket` registry (`bucket.RECORD`,
-`bucket.FSTREE`, `bucket.SERIES`, `bucket.VECTOR`, `bucket.SEARCH`, `bucket.GRAPHS`,
-`bucket.OBJECT`, `bucket.EVENTS`, `bucket.SYSTEM`, `bucket.LEDGER`). They are the persisted bucket
+The names come from the `internal` registry (`internal.RECORD`,
+`internal.FSTREE`, `internal.SERIES`, `internal.VECTOR`, `internal.SEARCH`, `internal.GRAPHS`,
+`internal.OBJECT`, `internal.EVENTS`, `internal.QUEUES`, `internal.SYSTEM`, `internal.LEDGER`). They are the persisted bucket
 names, so they are part of the on-disk format and do not change; the registry is
 internal, but the strings are documented here for tools that read a database
 directly. The store packages own no root name of their own. The no-argument
@@ -140,8 +138,8 @@ keeps its byte-identical layout. The enforcement points are `node.save` (stamp
 from the context scope, preserve the owner on update, refuse to overwrite a
 foreign record with `ErrScopeDenied`) and one read gate — `sorter.filter` — plus
 `node.one`, `allByIndex`, `GetMany`, `Iterator.match`, typed `Get` and the
-`Raw`/`RawEach` sample requirement. The predicate itself is `scope.Values`
-(`internal/scope`), shared with the other stores; a scoped store forces a decode
+`Raw`/`RawEach` sample requirement. The predicate itself is `internal.Values`,
+shared with the other stores; a scoped store forces a decode
 so a key-only sink cannot skip it. The first scoped write sets `CapScope` in
 `__database/capabilities`, `knownCapabilities` includes it so an older build
 refuses the store, and opening a scoped store without `ScopeFields` fails with
@@ -323,7 +321,7 @@ Inside the configured root, one bucket per graph:
 
 ### events layout
 
-Inside the configured root (`bucket.EVENTS`), one bucket per named stream:
+Inside the configured root (`internal.EVENTS`), one bucket per named stream:
 
 ```text
 <stream>/
@@ -473,7 +471,8 @@ The record store encodes entities with **MessagePack**, through the vendored
 reflection encoder in `internal/msgp` (a pruned copy of `vmihailenco/msgpack`
 v5, package renamed `msgp`; interning, the query API and the appengine extra are
 removed, and the code constants and tag parsing live in the package).
-`internal/codec` pins the profile every user of that encoder must share:
+`msgp.Encoder.Reset`/`msgp.Decoder.Reset` pin the profile every user of that
+encoder shares:
 
 - map keys are written in sorted order, so a value encodes deterministically.
   That is what keeps trace digests, exports and payload comparisons stable.
@@ -512,7 +511,7 @@ Every sub-store can compress the values it writes. The codec lives in
   16-byte header. Values that do not shrink are stored raw. `zstd.Decode`
   passes a value through unless the magic is present, so the read path never
   depends on the reader's configuration. An unsupported version/mode or decoded
-  length mismatch fails with `compress.ErrUnsupportedVersion`/`ErrCorrupt`.
+  length mismatch fails with `zstd.ErrUnsupportedVersion`/`ErrCorrupt`.
 - **Order.** Writers run `marshal → compress → seal`; readers run
   `open → decompress → unmarshal`. Never compress ciphertext. Keys, index
   values, deterministic SIV names, auto-increment counters, metadata markers and
@@ -1288,7 +1287,6 @@ Generated API documentation:
 - [github.com/malivvan/tempest/cluster](https://pkg.go.dev/github.com/malivvan/tempest/cluster)
 - [github.com/malivvan/tempest/metrics](https://pkg.go.dev/github.com/malivvan/tempest/metrics)
 - [github.com/malivvan/tempest/backup](https://pkg.go.dev/github.com/malivvan/tempest/backup)
-- [github.com/malivvan/tempest/backup/blobstore](https://pkg.go.dev/github.com/malivvan/tempest/backup/blobstore)
 - [github.com/malivvan/tempest/store](https://pkg.go.dev/github.com/malivvan/tempest/store)
 
 ## Pre-release checklist
