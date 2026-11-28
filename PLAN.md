@@ -1960,13 +1960,18 @@ different layout is refused with `ErrInvalidConfig`. Tests cover the round trip
 through a reopen, the target placement with an empty database `data` bucket, the
 revision marker and the mismatch refusal.
 
-Rotation is guarded in both stores: `RotateAll` returns `ErrContentOutsourced`
-while content is outsourced, because the bytes are sealed before they reach the
-target and a rotation would strand them under the old key. Tests pin that in
-`store/fstree` and `store/object`.
+Rotation re-keys the outsourced objects in both stores. The content tree is
+versioned by a persisted generation (`state/contentGen` for fstree,
+`__content_gen__` for object): a rotation writes every object into the next
+generation first, then flips the generation, the markers and all database values
+in one transaction, and only then drops the previous generation (best effort).
+A target outage or a crash before the commit therefore leaves the store on its
+current key with every object intact, which both stores pin with a test that
+fails the target mid-rotation.
 
-Remaining for this feature: actually re-keying the outsourced objects during a
-rotation, which needs a per-target rewrite pass.
+The object store also gained the sealing the fstree store already had: content
+is sealed before it reaches a target, in a self-describing `CENC` envelope, so
+pre-existing verbatim content still reads and a rotation seals it.
 
 ### Done — the three backends are folded into store/fstree
 

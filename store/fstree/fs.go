@@ -63,6 +63,11 @@ type FS struct {
 	// transaction).
 	tempdir atomic.Value // string
 
+	// contentGen caches the live generation of the external content tree. It is
+	// read on every content operation, so it is an atomic value that rotation
+	// can swap. An empty value is the un-rotated layout.
+	contentGen atomic.Value // string
+
 	// mu serializes inode load-modify-save cycles so concurrent operations on
 	// the same directory or inode do not lose updates. Read paths take RLock so
 	// a multi-transaction read cannot observe a concurrent mutation.
@@ -244,6 +249,8 @@ func initFS(db *bolt.DB, bound *bolt.Tx, forceReadOnly bool, bucketpath string, 
 			return err
 		}
 		fs.tempdir.Store(string(tempdir))
+
+		fs.contentGen.Store(string(b.state.Get([]byte(contentGenKey))))
 
 		// load the root Ino if one is available
 		data, err = loadOr(func() ([]byte, error) { return b.LoadOrSet("rootIno", i2b(rootIno)) }, i2b(rootIno))
@@ -714,7 +721,7 @@ func (fs *FS) saveData(ino uint64, data []byte) error {
 		if err != nil {
 			return err
 		}
-		if err := fs.contentFS.WriteFile(inoToPath(ino), sealed, 0o644); err != nil {
+		if err := fs.contentFS.WriteFile(fs.contentPath(ino), sealed, 0o644); err != nil {
 			return fmt.Errorf("failed to write content: %w", err)
 		}
 		return nil
@@ -746,7 +753,7 @@ func (fs *FS) loadData(ino uint64) ([]byte, error) {
 
 	// Use external content filesystem if available, otherwise fall back to BoltDB data bucket
 	if fs.contentFS != nil {
-		data, err := fs.contentFS.ReadFile(inoToPath(ino))
+		data, err := fs.contentFS.ReadFile(fs.contentPath(ino))
 		if err != nil {
 			if os.IsNotExist(err) {
 				return []byte{}, nil
@@ -837,7 +844,7 @@ func (fs *FS) resizeContent(node *iNode, size int64) error {
 				if _, err := fs.saveInode(node); err != nil {
 					return err
 				}
-				return fs.contentFS.Remove(inoToPath(ino))
+				return fs.contentFS.Remove(fs.contentPath(ino))
 			}
 			data, err := fs.loadData(ino)
 			if err != nil {
@@ -1044,7 +1051,7 @@ func (fs *FS) Rename(oldpath, newpath string) error {
 		return linkErr
 	}
 	if deleteReplaced && fs.contentFS != nil {
-		if err := fs.contentFS.Remove(inoToPath(dstChild.Ino)); err != nil && !os.IsNotExist(err) {
+		if err := fs.contentFS.Remove(fs.contentPath(dstChild.Ino)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
@@ -1242,7 +1249,7 @@ func (fs *FS) CopyContext(ctx context.Context, source, destination string, opts 
 		return pathErr
 	}
 	if deleteReplaced && fs.contentFS != nil {
-		if err := fs.contentFS.Remove(inoToPath(dstChild.Ino)); err != nil && !os.IsNotExist(err) {
+		if err := fs.contentFS.Remove(fs.contentPath(dstChild.Ino)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
@@ -1769,7 +1776,7 @@ func (fs *FS) saveParentChild(parent *iNode, filename string, child *iNode) erro
 func (fs *FS) deleteInode(ino uint64) error {
 	// Delete from external content filesystem first
 	if fs.contentFS != nil {
-		contentPath := inoToPath(ino)
+		contentPath := fs.contentPath(ino)
 		if err := fs.contentFS.Remove(contentPath); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -2024,7 +2031,7 @@ func (fs *FS) RemoveAll(name string) error {
 
 	if fs.contentFS != nil {
 		for _, ino := range fileInos {
-			contentPath := inoToPath(ino)
+			contentPath := fs.contentPath(ino)
 			if err := fs.contentFS.Remove(contentPath); err != nil && !os.IsNotExist(err) {
 				return err
 			}

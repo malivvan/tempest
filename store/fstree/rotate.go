@@ -240,10 +240,6 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := s.refuseOutsourcedRotation(); err != nil {
-		return err
-	}
-
 	next, err := s.withKey(newKey)
 	if err != nil {
 		return err
@@ -270,6 +266,15 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 	}()
 
 	old := s.encState()
+
+	// Content that lives outside the database is re-keyed into the next
+	// generation first: it is written beside the live generation, so nothing is
+	// lost if this fails or the process dies before the commit below.
+	rekeys, err := s.rekeyOutsourcedContent(ctx, next)
+	if err != nil {
+		return err
+	}
+
 	if err := s.update(func(tx *bolt.Tx) error {
 		for _, name := range names {
 			if err := ctx.Err(); err != nil {
@@ -279,12 +284,18 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 				return err
 			}
 		}
+		for _, r := range rekeys {
+			if err := commitContentGen(tx, s.bucketPath(r.name), r.gen); err != nil {
+				return err
+			}
+		}
 		return nil
 	}); err != nil {
 		return err
 	}
 
 	s.adoptEnc(next)
+	s.adoptContentGen(ctx, rekeys)
 	return nil
 }
 

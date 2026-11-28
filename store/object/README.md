@@ -132,6 +132,15 @@ store, err := object.Open(ctx, bdb, object.Config{
   outsourced layout writes format 4, which older builds refuse.
 - `os` writes files below `Root` and rejects path traversal; `http` speaks
   `PUT`/`GET`/`DELETE` with an optional bearer token; `s3` uses `fstree.NewS3FS`.
+- Content is sealed with the store key before it reaches a target, in a
+  self-describing envelope (`CENC` magic, version 1, then the sealed bytes), so a
+  plaintext store keeps writing verbatim and content written before sealing
+  still reads as the bytes the target received. A rotation seals it.
+- `RotateAll` re-keys outsourced content: every object is opened, sealed with the
+  new key and written under a new content generation (`__content_gen__`), the
+  records adopt the new `Content` key and the generation commits with the
+  canary, and the previous generation is removed afterwards. If the target fails
+  mid-rotation nothing is re-keyed, so the store keeps reading under the old key.
 - Credentials are never persisted: supply them through `Config.Content` (or the
   environment) on every open.
 - `ContentSource` is the extension seam for a backend tempest does not ship:
@@ -155,8 +164,7 @@ store, err := object.Open(ctx, bdb, object.Config{
 - `Put`, `Get`, `GetRange` and `Delete` work against the targets; `PutStream`
   returns `ErrContentOutsourced` because it needs the bytes locally.
   Outsourcing is rejected together with dedup and with ownership scope for now,
-  and `RotateAll` refuses with `ErrContentOutsourced` while content is
-  outsourced (re-key the targets separately first).
+  and a rotation re-keys the objects with the records.
 
 ## Compression and deduplication
 

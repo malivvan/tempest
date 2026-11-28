@@ -697,7 +697,11 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 	switch {
 	case s.content != nil && !s.dedupEnabled():
 		key := objectKeyFor(bucket, key)
-		if err := s.content.putObject(key, data); err != nil {
+		sealed, err := s.sealContent(data)
+		if err != nil {
+			return "", err
+		}
+		if err := s.content.putObject(key, sealed); err != nil {
 			return "", err
 		}
 		rec.Size = int64(len(data))

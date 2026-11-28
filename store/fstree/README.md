@@ -417,7 +417,13 @@ content := fstree.HTTPContentFS("https://content.example", nil)
   already-outsourced filesystem with a different layout fails with
   `ErrInvalidConfig`; a build that does not know revision 2 refuses the
   filesystem rather than reading every file as empty.
-- Content is sealed before it reaches a target, so `RotateAll` **refuses** with
-  `ErrContentOutsourced` while content is outsourced: rotating would re-key the
-  database and strand the target objects under the old key. Re-key the target
-  separately, reopen, and only then rotate.
+- Content is sealed before it reaches a target, so `RotateAll` re-keys it as
+  part of the rotation. Each object is written into a **new content generation**
+  first (`state/contentGen`, so a file lives at `/g1/<XX>/<inode hex>`), then the
+  generation, the `FENC` markers and every database value flip in one
+  transaction, and only after that is the previous generation removed. A failure
+  or a crash before the commit leaves the database and every object on the
+  current key, so the filesystem still opens and reads; the half-written
+  generation is garbage the next rotation overwrites. The record is absent until
+  a filesystem is rotated, so an outsourced filesystem keeps its original
+  `/XX/<inode hex>` layout until then.

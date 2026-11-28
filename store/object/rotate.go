@@ -70,12 +70,6 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 	if s.readOnly {
 		return ErrReadOnly
 	}
-	if s.content != nil {
-		// Outsourced bytes are sealed before they reach the target, so a
-		// rotation here would re-key the records only and strand the objects.
-		return fmt.Errorf("%w: re-key the content targets separately before rotating", ErrContentOutsourced)
-	}
-
 	next, err := s.withKey(newKey)
 	if err != nil {
 		return err
@@ -84,8 +78,17 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 	s.rotMu.Lock()
 	defer s.rotMu.Unlock()
 
+	// Content that lives outside the database is re-keyed into the next
+	// generation first: it is written beside the live generation, so nothing is
+	// lost if this fails or the process dies before the commit below.
+	old := s.encState()
+	rekeys, gen, err := s.rekeyContent(ctx, old, next)
+	if err != nil {
+		return err
+	}
+
 	err = s.db.Update(func(tx *bolt.Tx) error {
-		r := &rotation{ctx: ctx, store: s, old: s.encState(), next: next}
+		r := &rotation{ctx: ctx, store: s, old: old, next: next, content: s.contentRewrite(rekeys)}
 		names, err := r.bucketNames(tx)
 		if err != nil {
 			return err
@@ -95,12 +98,18 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 				return err
 			}
 		}
+		if gen != "" {
+			if err := s.commitContentGen(tx, gen); err != nil {
+				return err
+			}
+		}
 		return r.canary(tx)
 	})
 	if err != nil {
 		return err
 	}
 	s.adoptEnc(next)
+	s.dropOldContent(ctx, rekeys)
 	return nil
 }
 
@@ -207,6 +216,9 @@ type rotation struct {
 	store *Store
 	old   *encState
 	next  *encState
+	// content maps a record to the content key it has to adopt when the bytes
+	// live outside the database.
+	content map[contentRecordKey]string
 }
 
 // verify reports whether the walk is read-only.
@@ -260,6 +272,12 @@ func (r *rotation) bucket(tx *bolt.Tx, name string) error {
 		}
 		if r.verify() {
 			return nil
+		}
+		if content, ok := r.content[contentRecordKey{bucket: name, key: string(k)}]; ok {
+			plain, err = patchContent(plain, content, r.old)
+			if err != nil {
+				return fmt.Errorf("object: bucket %q: rewrite %q: %w", name, k, err)
+			}
 		}
 		sealed, err := r.next.kc.Seal(plain)
 		if err != nil {

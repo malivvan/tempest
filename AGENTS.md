@@ -173,9 +173,18 @@ chunks/       optional independently sealed content chunks
   filesystem outsources its content (`OpenWithContentTargets`). That layout
   raises the format revision to `FormatVersionOutsourced` (2), which this build
   accepts and older builds refuse; `Store.Open` restores the backend, and a
-  different layout is refused. Content is sealed before it reaches the target,
-  so `RotateAll` refuses with `ErrContentOutsourced` while a filesystem
-  outsources its content instead of stranding the objects under the old key.
+  different layout is refused.
+- `state/contentGen` names the live generation of the external content tree
+  (`g1`, `g2`, …): the target-side name of a file is `/<gen>/<XX>/<inode hex>`.
+  The record is absent for a filesystem that was never rotated, which keeps the
+  original `/XX/<inode hex>` layout byte-identical. Content is sealed before it
+  reaches the target, so `RotateAll` re-keys it instead of stranding it: every
+  object is written into the next generation first, then the generation, the
+  markers and all database values flip in one transaction, and only then is the
+  previous generation dropped (best effort — a leftover object is unreferenced
+  garbage and the next rotation overwrites the same paths). A failure or a crash
+  before that commit leaves every object and the database on the current key, so
+  the filesystem stays readable.
 - Each `FS` maintains an inode cache (default 1000 entries, LRU eviction) for
   reads. The cache is not part of the persisted format.
 - Snapshots materialize inodes and content into memory and release the bbolt
@@ -336,6 +345,13 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
 - A chunked object upgrades the store to format 2. Version 1 still opens; an
   older build refuses 2 instead of reading a chunked object as empty.
 - Records are sealed when value encryption is enabled; keys stay readable.
+- Outsourced content is sealed before it reaches a target, in a self-describing
+  envelope `CENC | version(1) | nonce || ciphertext || tag`. Like `ZCMP`, the
+  marker is read per value, so content written before the store sealed its
+  content still reads as the bytes the target received and a rotation seals it.
+  An unknown envelope version fails with `ErrWrongMode`, and sealed content
+  opened by a store without a key fails the same way. A plaintext store (no key)
+  writes content verbatim.
 - `Config.Content` outsources object bytes to **N targets** (`os`, `s3`, `http`),
   implemented in `store/object/targets.go` (`os` writes files, `http` speaks
   `PUT`/`GET`/`DELETE`, `s3` reuses `fstree.NewS3FS`). Placement is a stable
@@ -348,6 +364,12 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
   (`ErrInvalidConfig`), and the outsourced layout writes
   `FormatVersionOutsourced` (4) so an older build refuses it instead of reading
   empty objects. Credentials are never persisted.
+- `__content_gen__` names the live generation of the outsourced content tree.
+  `RotateAll` re-keys it: each object is read from the target, opened, sealed
+  with the next key and written under the next generation, then the records, the
+  canary and the generation flip in one transaction and the previous generation
+  is dropped best effort. A failure or a crash before that commit leaves the
+  records, the content and the keys consistent on the old key.
 - `PutStream` needs the bytes locally, so it returns `ErrContentOutsourced` on an
   outsourced store; `Put`, `Get`, `GetRange` and `Delete` all work against the
   targets. Outsourcing is rejected together with dedup, and with ownership scope
@@ -377,6 +399,12 @@ is a standing design requirement, not an implementation detail:
 - A caller-supplied target cannot be serialised. Its *kind* is recorded, so the
   store still fails closed on a reopen, but the implementation must be supplied
   again on every open.
+- Both stores seal content with their own key before it reaches a target, and
+  re-key it on `RotateAll` by writing a new generation beside the live one. The
+  generation is persisted (`state/contentGen` for `fstree`, `__content_gen__`
+  for `object`), so a rotation can never overwrite the generation the live
+  records still point at, and one commit is the single moment the new one
+  becomes current.
 
 ### Compression and deduplication
 

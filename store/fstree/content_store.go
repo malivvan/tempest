@@ -4,6 +4,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"path"
+	"strconv"
+	"strings"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -12,6 +15,59 @@ import (
 // content lives. It sits next to the format version, so the layout travels with
 // the filesystem it describes.
 const contentLayoutKey = "contentTargets"
+
+// contentGenKey is the state-bucket record naming the live generation of the
+// external content tree. It is absent for a filesystem whose content has never
+// been rotated, which keeps the original "/XX/XXXX" layout readable.
+const contentGenKey = "contentGen"
+
+// contentPath returns the target-side name for ino's content.
+func (fs *FS) contentPath(ino uint64) string {
+	gen, _ := fs.contentGen.Load().(string)
+	return contentPathIn(gen, ino)
+}
+
+// contentPathIn returns the target-side name for ino's content in generation
+// gen. An empty generation is the un-rotated layout, so a filesystem keeps its
+// original paths until its first rotation.
+func contentPathIn(gen string, ino uint64) string {
+	base := inoToPath(ino)
+	if gen == "" {
+		return base
+	}
+	return path.Join("/", gen, base)
+}
+
+// nextContentGen names the generation a rotation writes beside the live one. The
+// previous generation stays untouched until the rotation commits, so a failure
+// or a crash leaves the filesystem readable under its current key.
+func nextContentGen(gen string) (string, error) {
+	if gen == "" {
+		return "g1", nil
+	}
+	if !strings.HasPrefix(gen, "g") {
+		return "", fmt.Errorf("%w: unknown content generation %q", ErrInvalidConfig, gen)
+	}
+	n, err := strconv.ParseUint(gen[1:], 10, 64)
+	if err != nil || n == 0 {
+		return "", fmt.Errorf("%w: unknown content generation %q", ErrInvalidConfig, gen)
+	}
+	return "g" + strconv.FormatUint(n+1, 10), nil
+}
+
+// readContentGen returns the live generation recorded in state, if any.
+func (fs *FS) readContentGen() (string, error) {
+	var gen string
+	err := fs.view(func(tx *bolt.Tx) error {
+		b, err := fs.openFsBucket(tx)
+		if err != nil || b == nil {
+			return err
+		}
+		gen = string(b.state.Get([]byte(contentGenKey)))
+		return nil
+	})
+	return gen, err
+}
 
 // FormatVersionOutsourced is written when a filesystem keeps its content outside
 // bbolt. A build that does not know it refuses the open instead of reading every
@@ -126,32 +182,3 @@ func (s *Store) OpenWithContentTargets(name string, cfg ContentConfig) (*FS, err
 // ErrContentLayoutMissing reports a filesystem that claims the outsourced
 // revision but carries no layout record.
 var ErrContentLayoutMissing = errors.New("fstree: filesystem is outsourced but has no content layout")
-
-// ErrContentOutsourced reports an operation the store cannot perform while
-// content lives outside the database, such as re-keying: the objects are sealed
-// before they reach the target, so a rotation here would leave them behind.
-var ErrContentOutsourced = errors.New("fstree: filesystem outsources its content")
-
-// refuseOutsourcedRotation fails a rotation when any filesystem stores its
-// content outside the database. Refusing is the safe choice: rotating anyway
-// would re-key the database and strand the target objects under the old key.
-func (s *Store) refuseOutsourcedRotation() error {
-	names, err := s.FileSystems()
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		fs, err := newFSReadOnly(s.db, s.bucketPath(name), s.encState(), s.obs)
-		if err != nil {
-			return err
-		}
-		raw, err := fs.readContentLayout()
-		if err != nil {
-			return err
-		}
-		if raw != nil {
-			return fmt.Errorf("%w: filesystem %q; re-key the target separately before rotating", ErrContentOutsourced, name)
-		}
-	}
-	return nil
-}

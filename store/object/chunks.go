@@ -416,7 +416,7 @@ func (s *Store) recordData(tx *bolt.Tx, rec *record) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("object: read outsourced content %q: %w", rec.Content, err)
 		}
-		return data, nil
+		return s.openContent(data)
 	}
 	if rec.ChunkSize > 0 {
 		var out bytes.Buffer
