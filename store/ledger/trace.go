@@ -24,7 +24,7 @@ import (
 	"github.com/malivvan/tempest/internal"
 	"time"
 
-	"github.com/malivvan/tempest/internal/slip10"
+	"github.com/malivvan/tempest/internal/crypto/slip10"
 	bolt "go.etcd.io/bbolt"
 )
 

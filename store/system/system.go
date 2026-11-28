@@ -17,7 +17,7 @@ import (
 	"runtime"
 
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/slip21"
+	"github.com/malivvan/tempest/internal/crypto/slip21"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
 )
