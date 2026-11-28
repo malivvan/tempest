@@ -311,6 +311,10 @@ func (h *Graph[K]) Import(r io.Reader) error {
 	return nil
 }
 
+// Layers returns the number of layers in the graph, which is the depth a
+// persisted snapshot reports. A graph with no nodes has no layers.
+func (h *Graph[K]) Layers() int { return len(h.layers) }
+
 // SavedGraph is a wrapper around a graph that persists
 // changes to a file upon calls to Save. It is more convenient
 // but less powerful than calling Graph.Export and Graph.Import

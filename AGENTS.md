@@ -223,6 +223,10 @@ Inside the configured root:
 __collections_meta__/         collection metadata records
 <collection>/                 one bucket per collection (name may be encrypted)
   <point ID>                  encoded StoredPoint (payload may hold __expires_at__)
+  __index__/                  optional persisted index snapshot
+    meta                      sealed description (format, kind, metric, dims,
+                              HNSW parameters, points, layers, digest)
+    graph                     sealed HNSW topology and vectors
 ```
 
 - Point values use the hand-written, positional binary format documented in
@@ -239,8 +243,19 @@ __collections_meta__/         collection metadata records
 - `CollectionMeta.Model` and `AllowMixedModels` record embedding provenance; a
   re-embedded point carries `payload["__model__"]`. A collection with mixed
   model stamps refuses search unless it allows them.
-- Search indexes (Flat or HNSW) live in memory. Opening a collection reloads
-  its points from disk into the index.
+- Search indexes (Flat or HNSW) live in memory. Opening a collection loads the
+  persisted snapshot when it describes the stored points exactly, and otherwise
+  rebuilds the index from them.
+- An index snapshot is opt-in (`CollectionOptions.Index.Persist`, persisted as
+  `CollectionMeta.IndexPersist`) and HNSW-only: a flat index is a copy of the
+  points, so a snapshot would cost bytes and save no work. The snapshot names
+  `IndexFormatVersion`; a mismatch, a corrupt `graph` or a digest that does not
+  match the stored (id, version) pairs makes opening drop the snapshot and
+  rebuild, so a stale graph can never hide a point written after it. `meta` and
+  `graph` are written in one transaction, so a crash leaves one snapshot or the
+  other. `Close`, `CompactIndex` and `RebuildAfter` write it; `RotateAll` drops
+  it because re-sealing the graph costs more than rebuilding it. The reserved
+  sub-bucket name is refused as a point id.
 - `Upsert` updates the in-memory index immediately and appends to a buffer.
   When the buffer reaches `DefaultFlushThreshold` (64 points), the batch is
   written in one transaction; `Flush` forces the same path.

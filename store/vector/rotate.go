@@ -374,6 +374,13 @@ func (r *rotation) collection(tx *bbolt.Tx, physicalName string) error {
 		return nil
 	}
 
+	// The index snapshot is sealed with the store key and describes a point set
+	// that is about to be re-keyed. It is cheaper to rebuild it than to re-seal
+	// the graph, so a rotation drops it and the next open rebuilds the index.
+	if err := dropIndexSnapshot(b); err != nil {
+		return err
+	}
+
 	// A renamed collection needs a new bucket: bbolt cannot rename one.
 	newPhysical := []byte(physicalName)
 	if r.old.encNames || r.next.encNames {

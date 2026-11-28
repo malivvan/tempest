@@ -1041,6 +1041,10 @@ func (s *Store) LoadCollection(colName string) (map[string]*PointStruct, error) 
 		}
 
 		return b.ForEach(func(k, v []byte) error {
+			if v == nil {
+				// A sub-bucket holds the persisted index snapshot, not a point.
+				return nil
+			}
 			p, err := s.decodePointValue(v)
 			if err != nil {
 				return fmt.Errorf("failed to decode point %q: %w", k, err)

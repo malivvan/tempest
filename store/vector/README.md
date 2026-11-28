@@ -452,6 +452,62 @@ returns `vector.ErrInvalidConfig`. Plaintext stores cannot be migrated in place.
 
 See [Encryption](../../README.md#encryption) and [AGENTS.md](../../AGENTS.md#encryption-internals).
 
+## Index persistence and rebuild
+
+Opening an HNSW collection builds the graph one node at a time, which is the
+expensive part of a reopen. A collection can keep an index snapshot instead, so
+the topology and vectors are read back in one decode and the stored points are
+attached without inserting a single node:
+
+```go
+col, err := vstore.NewCollectionWithOptions(vector.CollectionOptions{
+	Name:      "docs",
+	VectorLen: 768,
+	Metric:    vector.Cosine,
+	UseHNSW:   true,
+	Index:     vector.IndexOptions{Persist: true, RebuildAfter: 10_000},
+})
+```
+
+- `IndexOptions.Persist` keeps a snapshot. It is written by `Collection.Close`,
+  by `Collection.CompactIndex` and by `RebuildIndex` with
+  `RebuildOptions.Persist`. The setting is saved with the collection, so a
+  reopen keeps it.
+- `IndexOptions.RebuildAfter` rewrites the snapshot once that many index writes
+  have been flushed, which is what a collection that writes continuously needs.
+  Zero leaves the snapshot until the next `CompactIndex` or `Close`.
+- The snapshot records a digest of the point set it was built from (the sorted
+  id/version pairs). A snapshot that does not describe the stored points is
+  stale, and opening ignores and deletes it instead of loading a graph that
+  hides a newer point. A corrupt snapshot, or one written by another
+  `vector.IndexFormatVersion`, is treated the same way: the index is rebuilt.
+- `Collection.IndexStats` reports the index and the snapshot:
+
+  ```go
+  stats := col.IndexStats()
+  // stats.Kind      "hnsw" or "flat"
+  // stats.Points    points in the index
+  // stats.Layers    depth of the HNSW graph
+  // stats.Bytes     size of the persisted snapshot
+  // stats.Stale     a write landed since the snapshot, or none exists
+  // stats.Persisted the collection keeps a snapshot
+  ```
+
+- `Collection.CompactIndex` flushes the buffered writes and then writes the
+  snapshot, so the two never disagree.
+- `Collection.RebuildIndex` discards the index and rebuilds it from the stored
+  points — the recovery path after a corrupt snapshot or a long run of deletes.
+  It builds a fresh index and installs it only once it is complete, so a
+  cancelled or failed rebuild leaves the collection serving the index it had.
+- A flat collection keeps no snapshot: loading a flat index copies the points
+  rather than constructing a graph, so a snapshot would cost bytes and save no
+  work. `IndexStats` reports `Persisted: false` for it and `CompactIndex` is a
+  no-op. `RebuildIndex` still re-reads the points.
+- The snapshot lives in a reserved `__index__` sub-bucket of the collection
+  bucket and is sealed like a point value. A point id may not be `__index__`;
+  such an upsert fails with `vector.ErrInvalidConfig`. `RotateAll` drops the
+  snapshot rather than re-sealing the graph: the next open rebuilds it.
+
 ## Persistence format
 
 - Point values use the hand-written positional format in `store/vector/binary.go`.
@@ -460,7 +516,14 @@ See [Encryption](../../README.md#encryption) and [AGENTS.md](../../AGENTS.md#enc
   Reopening detects a reordered or incompatible codec instead of misreading old
   blobs.
 - Collections are buckets; each point is keyed by its ID.
-- Search indexes live in memory and are rebuilt from stored points on open.
+- Search indexes live in memory. On open a collection loads the persisted
+  snapshot when it describes the stored points, and otherwise rebuilds the index
+  from them (see [Index persistence and rebuild](#index-persistence-and-rebuild)).
+- The reserved `__index__` sub-bucket of a collection bucket holds the snapshot:
+  `meta` describes it (format version, kind, metric, dimensions, HNSW parameters,
+  point count, layers, digest) and `graph` is the encoded HNSW topology. Both are
+  written in one transaction, so a crash leaves the previous snapshot or the new
+  one, never a mixture. `docs/`-style point keys never collide with it.
 
 ## Errors
 

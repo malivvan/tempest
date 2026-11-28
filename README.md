@@ -828,6 +828,27 @@ the last `NewCollection` argument for HNSW; pass `false` for exact flat search.
 Results are ordered by relevance: descending for Cosine/Dot, ascending for
 Euclid.
 
+An HNSW collection can keep an index snapshot so a reopen loads the graph
+instead of rebuilding it:
+
+```go
+docs, err := store.Vector().NewCollectionWithOptions(vector.CollectionOptions{
+	Name:      "docs",
+	VectorLen: 3,
+	Metric:    vector.Cosine,
+	UseHNSW:   true,
+	Index:     vector.IndexOptions{Persist: true},
+})
+stats := docs.IndexStats() // Points, Layers, Bytes, Stale, Kind, Persisted
+```
+
+The snapshot records a digest of the point set it was built from, so a stale,
+corrupt or foreign snapshot is ignored and the index is rebuilt rather than
+serving a graph that hides a newer point. `Collection.CompactIndex` writes it on
+demand and `Collection.RebuildIndex` rebuilds the index from the stored points;
+flat collections keep no snapshot, because loading one is a copy rather than a
+graph construction.
+
 ### Filters
 
 ```go

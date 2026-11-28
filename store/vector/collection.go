@@ -48,6 +48,19 @@ type Collection struct {
 	// scope reports whether the collection stamps and filters ownership scope.
 	// It is fixed at open and validated against the persisted metadata.
 	scope bool
+
+	// indexOpts configures index persistence (see IndexOptions).
+	indexOpts IndexOptions
+	// Index snapshot bookkeeping, guarded by mu. indexDirty records that a write
+	// landed since the snapshot was taken and indexWrites counts them, which is
+	// what RebuildAfter measures.
+	indexDirty      bool
+	indexWrites     int
+	snapshotPresent bool
+	snapshotBytes   int64
+	snapshotLayers  int
+	snapshotPoints  int
+	snapshotDigest  string
 }
 
 // DefaultFlushThreshold is the default write-buffer threshold in points. Once
@@ -84,6 +97,9 @@ type CollectionOptions struct {
 	// context scope on each point and return only the points the reading scope
 	// may see. The context-less methods then fail closed with ErrScopeRequired.
 	Scope bool
+	// Index configures index persistence for the collection. It is saved with
+	// the collection, so a reopen keeps the choice.
+	Index IndexOptions
 }
 
 // resolve validates the options and fills in defaults.
@@ -105,6 +121,11 @@ func (o CollectionOptions) resolve() (CollectionOptions, error) {
 	if o.FlushThreshold <= 0 {
 		o.FlushThreshold = DefaultFlushThreshold
 	}
+	index, err := o.Index.resolve()
+	if err != nil {
+		return o, err
+	}
+	o.Index = index
 	return o, nil
 }
 
@@ -181,6 +202,7 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 
 		writeBuf:       make([]PointStruct, 0),
 		flushThreshold: opts.FlushThreshold,
+		indexOpts:      opts.Index,
 	}
 
 	if s != nil {
@@ -246,8 +268,21 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 		}
 
 		if len(batch) > 0 {
-			if err := col.index.Upsert(batch); err != nil {
-				return nil, fmt.Errorf("failed to load initial points into index: %w", err)
+			// A persisted index snapshot describes the point set exactly (it
+			// carries a digest of it), so loading it replaces the graph
+			// construction. A stale, corrupt or foreign snapshot is ignored and
+			// the index is rebuilt from the points instead.
+			loadedFromSnapshot := false
+			if useHNSW {
+				loadedFromSnapshot, err = col.loadPersistedIndex(loadedPoints)
+				if err != nil {
+					return nil, fmt.Errorf("failed to load the index snapshot for %s: %w", name, err)
+				}
+			}
+			if !loadedFromSnapshot {
+				if err := col.index.Upsert(batch); err != nil {
+					return nil, fmt.Errorf("failed to load initial points into index: %w", err)
+				}
 			}
 			if !existingAllow && existingModel.ID != "" {
 				for i := range batch {
@@ -261,6 +296,11 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 		col.allowMixed = existingAllow || opts.AllowMixedModels
 		col.mixed = mixedCollection && !col.allowMixed
 		col.scope = opts.Scope
+		// A collection that kept an index snapshot keeps doing so: dropping the
+		// setting would have a reopened collection rebuild what it still has.
+		if existing != nil && existing.IndexPersist {
+			col.indexOpts.Persist = true
+		}
 
 		// Save collection metadata last, once the configuration is known to be
 		// consistent with what is stored.
@@ -276,6 +316,10 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 			Model:             existingModel,
 			AllowMixedModels:  existingAllow || opts.AllowMixedModels,
 			Scope:             opts.Scope,
+		}
+		if useHNSW {
+			meta.IndexFormatVersion = IndexFormatVersion
+			meta.IndexPersist = col.indexOpts.Persist
 		}
 		if !s.readOnly {
 			if err := s.SaveCollectionMeta(name, meta); err != nil {
@@ -347,6 +391,10 @@ func (c *Collection) upsert(points []PointStruct) error {
 	batch := make([]PointStruct, len(points))
 	for i := range points {
 		p := &points[i]
+		if reservedPointID(p.ID) {
+			c.mu.Unlock()
+			return fmt.Errorf("%w: point id %q is reserved for the index snapshot", ErrInvalidConfig, p.ID)
+		}
 		if len(p.Vector) != c.VectorLen {
 			c.mu.Unlock()
 			return fmt.Errorf("point %s has invalid vector length %d, expected %d", p.ID, len(p.Vector), c.VectorLen)
@@ -368,7 +416,11 @@ func (c *Collection) upsert(points []PointStruct) error {
 		return fmt.Errorf("failed to update memory index: %w", err)
 	}
 
-	// 3. Buffer for bbolt persistence, batching to reduce fsyncs.
+	// 3. The index no longer matches the persisted snapshot.
+	c.indexDirty = true
+	c.indexWrites += len(batch)
+
+	// 4. Buffer for bbolt persistence, batching to reduce fsyncs.
 	c.writeBuf = append(c.writeBuf, batch...)
 	if c.storage == nil || len(c.writeBuf) < c.flushThreshold {
 		c.mu.Unlock()
@@ -393,7 +445,22 @@ func (c *Collection) upsert(points []PointStruct) error {
 		return fmt.Errorf("failed to flush buffer to bbolt: %w", err)
 	}
 	c.clearTombstones()
-	return nil
+	return c.maybePersistIndex()
+}
+
+// maybePersistIndex rewrites the index snapshot once the collection has written
+// RebuildAfter times since the last one. A failure here does not undo the flush:
+// the points are durable and the previous snapshot simply stays stale.
+func (c *Collection) maybePersistIndex() error {
+	c.mu.RLock()
+	persist := c.indexOpts.Persist
+	threshold := c.indexOpts.RebuildAfter
+	writes := c.indexWrites
+	c.mu.RUnlock()
+	if !persist || threshold <= 0 || writes < threshold {
+		return nil
+	}
+	return c.persistIndexSnapshot()
 }
 
 // Flush writes every buffered point in writeBuf to bbolt. It returns ErrClosed
@@ -469,11 +536,23 @@ func (c *Collection) Close() error {
 	c.closed = true
 	flush := c.writeBuf
 	c.writeBuf = nil
+	// A collection that keeps an index snapshot writes the last one on Close, so
+	// the next open loads the graph instead of rebuilding it.
+	persist := c.indexOpts.Persist && (c.indexDirty || !c.snapshotPresent)
 	if c.storage == nil || len(flush) == 0 {
 		c.mu.Unlock()
-		if c.storage != nil {
-			c.storage.untrackCollection(c.Name)
+		if c.storage == nil {
+			return nil
 		}
+		if persist {
+			if err := c.persistIndexSnapshot(); err != nil {
+				c.mu.Lock()
+				c.closed = false
+				c.mu.Unlock()
+				return err
+			}
+		}
+		c.storage.untrackCollection(c.Name)
 		return nil
 	}
 
@@ -485,6 +564,14 @@ func (c *Collection) Close() error {
 		c.closed = false
 		c.mu.Unlock()
 		return err
+	}
+	if persist {
+		if err := c.persistIndexSnapshot(); err != nil {
+			c.mu.Lock()
+			c.closed = false
+			c.mu.Unlock()
+			return err
+		}
 	}
 	c.storage.untrackCollection(c.Name)
 	return nil
@@ -845,6 +932,13 @@ func (c *Collection) Delete(points []string, filter *Filter) (int, error) {
 				successCount++
 			}
 		}
+	}
+
+	if successCount > 0 {
+		// Deleted points leave the persisted snapshot behind, so it is stale
+		// from here on.
+		c.indexDirty = true
+		c.indexWrites += successCount
 	}
 
 	// 3. Only now drop the IDs from the write buffer, so a flush cannot

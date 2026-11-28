@@ -1,6 +1,7 @@
 package vector
 
 import (
+	"bytes"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
 	"math"
@@ -106,22 +107,7 @@ func NewHNSWIndexWithParams(metric Distance, params HNSWParams) *HNSWIndex {
 	// direct call. Vectors are normalized for cosine, making its distance a
 	// single dot product; Euclid ranks by squared distance and only the final
 	// top-K scores take the square root.
-	switch metric {
-	case Euclid:
-		g.Distance = euclideanDistanceSquared
-	case Dot:
-		g.Distance = func(a, b []float32) float32 {
-			// hnsw minimizes distance, so we invert the dot product.
-			return -dotProduct(a, b)
-		}
-	case Cosine:
-		fallthrough
-	default:
-		// Vectors are unit length, so 1 - dot is the cosine distance.
-		g.Distance = func(a, b []float32) float32 {
-			return 1 - dotProduct(a, b)
-		}
-	}
+	g.Distance = distanceFuncFor(metric)
 
 	// Set HNSW parameters. EfConstruction is what Graph.Add uses to pick the
 	// neighbors of a new node; EfSearch keeps its role on the query path.
@@ -210,6 +196,89 @@ func (h *HNSWIndex) upsertOwned(points []PointStruct) error {
 		h.points[points[i].ID] = &points[i]
 	}
 	return nil
+}
+
+// Snapshot serializes the graph topology and vectors. A snapshot is what lets a
+// reopened collection skip the per-point insertion that builds the graph, so it
+// must be paired with a digest of the point set it was taken from.
+func (h *HNSWIndex) Snapshot() ([]byte, int, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.graph == nil {
+		return nil, 0, fmt.Errorf("HNSW graph is nil, cannot snapshot")
+	}
+	var buf bytes.Buffer
+	if err := h.graph.Export(&buf); err != nil {
+		return nil, 0, fmt.Errorf("export index snapshot: %w", err)
+	}
+	return buf.Bytes(), h.graph.Layers(), nil
+}
+
+// LoadSnapshot installs a serialized graph and attaches the stored points for
+// payload lookup. It inserts no node: the topology and vectors come from the
+// snapshot, so loading costs one decode per point instead of a graph
+// construction per point.
+//
+// The caller is responsible for having verified that the snapshot belongs to the
+// point set: this method only checks that the graph and the points agree on the
+// dimension and the ids.
+func (h *HNSWIndex) LoadSnapshot(data []byte, points []PointStruct) error {
+	if len(data) == 0 {
+		return fmt.Errorf("%w: empty index snapshot", ErrInvalidConfig)
+	}
+	g := hnsw.NewGraph[string]()
+	g.M = h.params.M
+	g.EfSearch = h.params.EfSearch
+	g.EfConstruction = h.params.EfConstruction
+	if err := g.Import(bytes.NewReader(data)); err != nil {
+		return fmt.Errorf("%w: decode index snapshot: %v", ErrInvalidConfig, err)
+	}
+	dims := g.Dims()
+	loaded := make(map[string]*PointStruct, len(points))
+	for i := range points {
+		if dims > 0 && len(points[i].Vector) != dims {
+			return fmt.Errorf("%w: point %s has dimension %d, the index has %d",
+				ErrInvalidConfig, points[i].ID, len(points[i].Vector), dims)
+		}
+		loaded[points[i].ID] = &points[i]
+	}
+	if len(loaded) != len(points) {
+		return fmt.Errorf("%w: index snapshot has duplicate point ids", ErrInvalidConfig)
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.graph == nil {
+		return fmt.Errorf("HNSW graph is nil, cannot load a snapshot")
+	}
+	h.graph = g
+	h.points = loaded
+	return nil
+}
+
+// pointCount reports how many points the index holds.
+func (h *HNSWIndex) pointCount() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.points)
+}
+
+// pointDigest hashes the point set the index holds, which is what an index
+// snapshot records so a stale one is never loaded.
+func (h *HNSWIndex) pointDigest() string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return pointSetDigest(h.points)
+}
+
+// layers reports the depth of the graph, or 0 when no graph is loaded.
+func (h *HNSWIndex) layers() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.graph == nil {
+		return 0
+	}
+	return h.graph.Layers()
 }
 
 // Search performs an approximate nearest neighbor search using the HNSW algorithm.

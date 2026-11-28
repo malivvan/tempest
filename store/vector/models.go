@@ -121,6 +121,12 @@ type CollectionMeta struct {
 	// Scope records whether points carry ownership stamped from the context. A
 	// collection written with it refuses to open without it and vice versa.
 	Scope bool `json:"scope,omitempty"`
+
+	// IndexFormatVersion is the revision of the persisted index snapshot, and
+	// IndexPersist records that the collection keeps one. A snapshot written by
+	// another revision is ignored (and the index rebuilt) rather than read.
+	IndexFormatVersion uint32 `json:"index_format_version,omitempty"`
+	IndexPersist       bool   `json:"index_persist,omitempty"`
 }
 
 // CollectionFormatVersion is the on-disk collection metadata revision this
