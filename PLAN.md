@@ -1899,6 +1899,45 @@ updates in that package:
 JSON stays where it is an interop or human format on purpose: the graphs JSON
 interchange and the backup manifest sidecar.
 
+## Done — repository layout consolidation
+
+A pass over the internal packages removed wrappers that had stopped earning
+their own directory, and gave the rest names that say what they hold. Each move
+is one commit and leaves the tree green.
+
+| Before | After | Why |
+|---|---|---|
+| `internal/cpu` | `internal/cpuid` | Only the Argon2/BLAKE2b code reads it, and `cpu` collided with plain variables of that name. |
+| `internal/compress` | `internal/zstd` | It only ever implemented Zstandard, and `compress` was also the name of every store's codec field. |
+| `internal/argon2` | merged into `internal/crypto` | One caller (`store/system`), and `crypto` already owns the rest of the derivation pipeline. `blake2b` stays as `internal/crypto/blake2b`. |
+| `internal/evals` | merged into `store/vector` | The harness only gates the vector index quality, so it lives with the index it measures. |
+| `internal/bucket` | merged into `internal` | It was only the persisted bucket-name strings, which belong with the other module-private constants. |
+| `internal/scope` | merged into `internal` | The ownership scope is a shared internal primitive; `record` keeps its public re-exports. |
+| `internal/codec` | removed, `internal/msgp` owns the profile | `msgp`'s `Reset` now installs the deterministic profile (sorted map keys, `json` tag fallback), so no wrapper is needed. |
+| `backup/blobstore` | merged into `backup` | A 90-line adapter for `backup.ObjectStore`; it is now `backup.BlobStore`/`backup.NewBlobStore`. |
+
+### Remaining — dissolve `internal/absfs` into `store/fstree`
+
+This one is **not** a rename. `internal/absfs` and `store/fstree` overlap by
+design (fstree vendored a subset of the abstraction and then grew its own
+copies), so moving the files in as-is redeclares identifiers:
+
+- `absfs.File` (the rich file interface) collides with `fstree.File` (the
+  concrete file), so it has to become something like `fstree.AbsFile`;
+- `absfs_filesystem.go` redeclares `subFS`, which `fstree/fs.go` already has;
+- `absfs_flags.go` redeclares `O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_APPEND`,
+  `O_CREATE`, `O_EXCL`, `O_SYNC` and `O_TRUNC`, which `fstree/fs.go` already
+  defines;
+- `absfs_symlink_extend.go` redeclares `dirReader`, which `fstree/walk.go`
+  already has.
+
+The work is therefore a merge, not a move: delete the duplicates from one side
+(keeping the fstree definitions where they are load-bearing), rename `File` to
+`AbsFile` through the 14 fstree files that use it, and prefix the 17 moved test
+files' `Test*`/`Benchmark*`/`Fuzz*`/`Example*` names so they do not collide with
+the fstree suite. The two attempts so far were reverted rather than left
+half-applied; the tree builds without them.
+
 ## Backlog — content outsourcing (N target stores)
 
 Not part of the GAP audit; recorded so the requirement and its decisions survive.
