@@ -926,8 +926,25 @@ hits, err := idx.Search(ctx, "vectors", 10) // []search.Hit, best first
 Two tokenizers are built in: `search.Words()` (the default) splits on Unicode
 letters and digits and lowercases; `search.WordsWithCJK()` adds overlapping
 trigrams for Han, Hiragana, Katakana and Hangul so CJK text matches substrings
-without a dictionary segmenter. The tokenizer and BM25 parameters (`K1` 1.2,
-`B` 0.75 by default) are fixed when an index is created and checked on reopen.
+without a dictionary segmenter. The analyzer, tokenizer and BM25 parameters
+(`K1` 1.2, `B` 0.75 by default) are fixed when an index is created and checked
+on reopen.
+
+Wrap a tokenizer in an `Analyzer` to add stopword, stemmer or synonym filters;
+the chain runs on both the indexed text and the query:
+
+```go
+idx, err := store.Search().Open("articles", search.Config{
+	Analyzer:  search.NewAnalyzer(search.Words(), search.Stopwords("en"), search.Stemmer("en")),
+	StoreText: true, // keep the text so Reindex can rebuild the index later
+})
+```
+
+Changing the analyzer of an existing index fails with
+`search.ErrInvalidConfig`. Open it with `AllowAnalyzerChange` and call
+`Index.Reindex` to rebuild every posting list from the retained text; without
+`StoreText` the text is not kept and `Reindex` returns
+`search.ErrTextUnavailable`.
 
 Values are sealed when value encryption is enabled, following the
 `EncryptRecordValues` flag. Term keys are plaintext unless `Config.EncryptTokens` is
@@ -1563,10 +1580,13 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
   destination; the events are re-signed there, so the audit content is
   preserved but the chain is not byte-for-byte identical.
 - Full-text export is **postings-level**: documents (id, length, term
-  frequencies), posting lists and corpus statistics. The original text was never
-  stored, so it cannot be recovered. A custom tokenizer cannot be reconstructed
-  from its name; import such an index with
-  `ImportOptions.SearchTokenizer`, or it fails with `ErrInvalidConfig`.
+  frequencies), posting lists, corpus statistics and the analyzer name. The
+  document text is included only when the index was created with
+  `search.Config.StoreText`, so a reindexable index stays reindexable across the
+  round trip; otherwise it was never stored and cannot be recovered. A custom
+  analyzer or tokenizer cannot be reconstructed from its name; import such an
+  index with `ImportOptions.SearchTokenizer`, or it fails with
+  `ErrInvalidConfig`.
 - Graph export is **live-only**: nodes and edges are carried, not the closed
   bitemporal version history. In-process history migration between layouts stays
   available through `graphs.Copy` and `Store.MigrateFromRecord`.

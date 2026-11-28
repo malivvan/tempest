@@ -201,10 +201,12 @@ Inside the configured root:
 
 ```text
 <index>/
-  __version__                8-byte format revision (1)
+  __version__                8-byte format revision (1, 2 or 3)
   __mode__                   plaintext encryption-mode bits
-  __meta__                   document count, total length, K1/B, tokenizer name
-  docs/<id>                  document length and term frequencies
+  __meta__                   document count, total length, K1/B, tokenizer and
+                             analyzer name, text-retention flag
+  docs/<id>                  document length and term frequencies (and the text
+                             when Config.StoreText is on)
   terms/<term>               posting list (term keys may be deterministically encrypted)
 __expiry__/at/<time><id>   expiry sweep index (format 2)
 __expiry__/byid/<id>       per-document expiry lookup (format 2)
@@ -214,10 +216,17 @@ __expiry__/byid/<id>       per-document expiry lookup (format 2)
   encryption is enabled; the root store follows `EncryptRecordValues`.
 - Term keys are plaintext by default. `Config.EncryptTokens` encrypts them with
   AES-SIV, which hides the vocabulary but leaks term equality and result sizes.
-- The tokenizer and BM25 parameters are persisted and checked on reopen; a
-  mismatch is `ErrInvalidConfig`.
-- Expiry metadata upgrades an index to format 2. Version 1 indexes still open;
-  an older build refuses 2, so it cannot serve expired documents unfiltered.
+- The tokenizer, the `Config.Analyzer` chain and the BM25 parameters are
+  persisted and checked on reopen; a mismatch is `ErrInvalidConfig`. Only a
+  non-default analyzer name is written, so a default index keeps its format 1
+  metadata byte for byte.
+- Expiry metadata upgrades an index to format 2. A non-default analyzer or
+  retained document text upgrades it to format 3. Older indexes still open; an
+  older build refuses a newer revision, so it cannot serve expired documents
+  unfiltered or score terms a different analyzer produced.
+- `Index.Reindex` re-analyzes the retained text and rewrites every posting list
+  in one transaction; it is the migration path after `AllowAnalyzerChange` and
+  returns `ErrTextUnavailable` for an index created without `Config.StoreText`.
 - `Upsert` removes the previous postings before adding the new ones and adjusts
   the document count and total length in one transaction.
 

@@ -37,7 +37,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-11 | done | `store/rag` splitter, offsets/digests, provenance keys, window filter |
 | GAP-12 | done | collection model metadata, mixed-model guard, `StalePoints` and resumable `Reembed` |
 | GAP-13 | pending | |
-| GAP-14 | pending | |
+| GAP-14 | done | analyzer chain (tokenizer → filters), persisted analyzer name, `StoreText`/`Reindex`, format 3 fail-closed |
 | GAP-15 | pending | |
 | GAP-16 | pending | |
 | GAP-17 | done | search/vector explain APIs and the root retrieval-event sink |
@@ -1770,7 +1770,7 @@ new `internal/evals` (or `store/vector/quality`), CI workflow, benchmarks.
 | GAP-11 | none | — |
 | GAP-12 | collection meta `model` | additive JSON |
 | GAP-13 | positions + prefix index | `search.FormatVersion` 2 + rebuild |
-| GAP-14 | analyzer metadata | additive (default implicit) |
+| GAP-14 | analyzer metadata + retained text | additive; `search.FormatVersionAnalyzer` (3) when opted in |
 | GAP-15 | index snapshot bucket | additive, digest-validated |
 | GAP-16 | named/sparse vectors | `CollectionFormatVersion` bump |
 | GAP-17 | none | — |

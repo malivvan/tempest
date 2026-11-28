@@ -510,8 +510,10 @@ func (im *importer) applySearchIndex(rec exportRecord) error {
 		K1:        rec.K1,
 		B:         rec.B,
 		Tokenizer: rec.Tokenizer,
+		Analyzer:  rec.Analyzer,
 		DocCount:  rec.DocCount,
 		TotalLen:  rec.TotalLen,
+		StoreText: rec.StoreText,
 	}
 	return nil
 }

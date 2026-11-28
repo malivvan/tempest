@@ -36,6 +36,11 @@ const FormatVersion uint64 = 1
 // builds, so expired documents cannot be served by a build without the filter.
 const FormatVersionExpiry uint64 = 2
 
+// FormatVersionAnalyzer is written when an index uses a non-default analyzer
+// or carries document text for reindexing. Older builds refuse it instead of
+// scoring terms produced by a different analyzer.
+const FormatVersionAnalyzer uint64 = 3
+
 // Default BM25 parameters.
 const (
 	DefaultK1 = 1.2
@@ -74,6 +79,10 @@ var (
 
 	// ErrInvalidKey is returned for a missing or malformed encryption key.
 	ErrInvalidKey = crypto.ErrInvalidKey
+
+	// ErrTextUnavailable reports a reindex of an index that did not retain the
+	// document text it would rebuild from.
+	ErrTextUnavailable = errors.New("search: document text is not stored")
 )
 
 // Config configures a Store or an Index.
@@ -82,8 +91,26 @@ type Config struct {
 	// database root. The root package sets [store.SEARCH].
 	Root [][]byte
 
-	// Tokenizer splits text into terms. A nil Tokenizer selects Words.
+	// Tokenizer splits text into terms. A nil Tokenizer selects Words. It is
+	// ignored when Analyzer has a Tokenizer.
 	Tokenizer Tokenizer
+
+	// Analyzer is a tokenizer plus filters. A zero Analyzer uses Tokenizer (or
+	// Words). A non-zero Analyzer must match the persisted analyzer unless
+	// AllowAnalyzerChange is set.
+	Analyzer Analyzer
+
+	// AllowAnalyzerChange opens an existing index with a different analyzer so
+	// the caller can run Reindex. Until Reindex runs, searches use the new
+	// analyzer over the old terms and may return wrong results.
+	AllowAnalyzerChange bool
+
+	// StoreText keeps the analyzed document text in the index so Reindex can
+	// rebuild it after an analyzer change. It upgrades the index to format 3
+	// and stores the text like any other value (sealed when value encryption is
+	// enabled), so it is off by default. An index that was created with it
+	// keeps retaining text.
+	StoreText bool
 
 	// K1 and B are the BM25 parameters. Zero selects the defaults. They are
 	// fixed when an index is created and checked on reopen.

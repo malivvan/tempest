@@ -164,6 +164,8 @@ type exportRecord struct {
 	K1        float64            `json:"k1,omitempty"`
 	B         float64            `json:"b,omitempty"`
 	Tokenizer string             `json:"tokenizer,omitempty"`
+	Analyzer  string             `json:"analyzer,omitempty"`
+	StoreText bool               `json:"store_text,omitempty"`
 	DocCount  int64              `json:"doc_count,omitempty"`
 	TotalLen  int64              `json:"total_len,omitempty"`
 	Docs      []search.DocEntry  `json:"docs,omitempty"`
@@ -608,8 +610,9 @@ func (e *exporter) exportVec() error {
 // and posting lists in bounded batches. The index record comes first so an
 // import can materialize the index before applying its contents.
 //
-// The original document text is not part of the index and is therefore not
-// exported: search is exported at the postings level.
+// The document text is exported only when the index retained it
+// (Config.StoreText), so a reindexable index stays reindexable after a round
+// trip; otherwise search is exported at the postings level.
 func (e *exporter) exportSearch() error {
 	names, err := e.src.Search().Indexes(e.ctx)
 	if err != nil {
@@ -634,6 +637,8 @@ func (e *exporter) exportSearch() error {
 			K1:        meta.K1,
 			B:         meta.B,
 			Tokenizer: meta.Tokenizer,
+			Analyzer:  meta.Analyzer,
+			StoreText: meta.StoreText,
 			DocCount:  meta.DocCount,
 			TotalLen:  meta.TotalLen,
 		}); err != nil {

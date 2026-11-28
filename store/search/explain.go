@@ -30,7 +30,7 @@ func (idx *Index) SearchExplain(ctx context.Context, query string, limit int) ([
 	if err != nil || len(hits) == 0 {
 		return nil, err
 	}
-	terms := uniqueTerms(idx.tokenizer.Tokenize(query))
+	terms := uniqueTerms(idx.analyzer.Analyze(query))
 	if len(terms) == 0 {
 		return nil, nil
 	}

@@ -32,12 +32,15 @@ type indexMeta struct {
 	K1        float64 `json:"k1"`
 	B         float64 `json:"b"`
 	Tokenizer string  `json:"tokenizer"`
+	Analyzer  string  `json:"analyzer,omitempty"`
+	StoreText bool    `json:"store_text,omitempty"`
 }
 
 // docRecord is one indexed document.
 type docRecord struct {
 	Length    int            `json:"len"`
 	TF        map[string]int `json:"tf"`
+	Text      string         `json:"text,omitempty"`
 	ExpiresAt int64          `json:"expires_at,omitempty"`
 }
 
@@ -51,6 +54,8 @@ type Index struct {
 	store     *Store
 	name      string
 	tokenizer Tokenizer
+	analyzer  Analyzer
+	storeText bool
 	k1        float64
 	b         float64
 }
@@ -77,10 +82,15 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 	idx := &Index{
 		store:     s,
 		name:      name,
-		tokenizer: resolveTokenizer(cfg.Tokenizer),
+		analyzer:  cfg.Analyzer,
+		storeText: cfg.StoreText,
 		k1:        cfg.K1,
 		b:         cfg.B,
 	}
+	if idx.analyzer.Tokenizer == nil {
+		idx.analyzer = NewAnalyzer(resolveTokenizer(cfg.Tokenizer), idx.analyzer.Filters...)
+	}
+	idx.tokenizer = idx.analyzer.Tokenizer
 	if idx.k1 == 0 {
 		idx.k1 = DefaultK1
 	}
@@ -135,21 +145,43 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 			meta = indexMeta{
 				K1:        idx.k1,
 				B:         idx.b,
-				Tokenizer: tokenizerName(cfg.Tokenizer),
+				Tokenizer: tokenizerName(idx.analyzer.Tokenizer),
+				StoreText: idx.storeText,
+			}
+			if name := idx.analyzer.Name(); name != analyzerDefault {
+				meta.Analyzer = name
 			}
 			created = true
-			return s.saveMeta(b, meta)
+			if err := s.saveMeta(b, meta); err != nil {
+				return err
+			}
+			return idx.upgradeAnalyzerVersion(b, meta)
 		}
-		// A caller that did not ask for a tokenizer gets the persisted built-in
-		// one, so opening an index for export or verification does not need to
-		// know how it was created. A custom tokenizer cannot be reconstructed
-		// by name and keeps the default until the caller supplies it.
-		if cfg.Tokenizer == nil {
-			if tok, ok := tokenizerByName(meta.Tokenizer); ok {
-				idx.tokenizer = tok
+		persisted := meta.Analyzer
+		if persisted == "" {
+			persisted = meta.Tokenizer
+		}
+		requested := cfg.Analyzer.Tokenizer != nil || len(cfg.Analyzer.Filters) > 0 || cfg.Tokenizer != nil
+		if requested {
+			if persisted != "" && persisted != analyzerCustom && idx.analyzer.Name() != persisted && !cfg.AllowAnalyzerChange {
+				return fmt.Errorf("%w: index %q uses analyzer %q, not %q", ErrInvalidConfig, name, persisted, idx.analyzer.Name())
+			}
+		} else {
+			// A caller that did not ask for an analyzer gets the persisted
+			// built-in one, so opening an index for export or verification does
+			// not need to know how it was created.
+			if analyzer, ok := analyzerByName(persisted); ok {
+				idx.analyzer = analyzer
+				idx.tokenizer = analyzer.Tokenizer
 			}
 		}
-		return idx.adoptMeta(meta)
+		// An index that retained document text keeps doing so: dropping it
+		// would make an already stored document unreindexable.
+		idx.storeText = idx.storeText || meta.StoreText
+		if err := idx.adoptMeta(meta, cfg.AllowAnalyzerChange); err != nil {
+			return err
+		}
+		return idx.upgradeAnalyzerVersion(b, meta)
 	})
 	if err != nil {
 		return nil, err
@@ -163,20 +195,39 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 }
 
 // adoptMeta validates persisted settings against the requested ones.
-func (idx *Index) adoptMeta(meta indexMeta) error {
+func (idx *Index) adoptMeta(meta indexMeta, allowAnalyzerChange bool) error {
 	if meta.K1 > 0 {
 		idx.k1 = meta.K1
 	}
 	if meta.B > 0 {
 		idx.b = meta.B
 	}
-	if meta.Tokenizer != "" && meta.Tokenizer != "custom" {
-		if got := tokenizerName(idx.tokenizer); got != "custom" && got != meta.Tokenizer {
+	if meta.Tokenizer != "" && meta.Tokenizer != analyzerCustom {
+		if got := tokenizerName(idx.tokenizer); got != analyzerCustom && got != meta.Tokenizer {
 			return fmt.Errorf("%w: index %q uses tokenizer %q, not %q",
 				ErrInvalidConfig, idx.name, meta.Tokenizer, got)
 		}
 	}
+	if !allowAnalyzerChange && meta.Analyzer != "" && meta.Analyzer != analyzerCustom {
+		if got := idx.analyzer.Name(); got != analyzerCustom && got != meta.Analyzer {
+			return fmt.Errorf("%w: index %q uses analyzer %q, not %q",
+				ErrInvalidConfig, idx.name, meta.Analyzer, got)
+		}
+	}
 	return nil
+}
+
+// upgradeAnalyzerVersion writes format 3 when the index no longer scores like a
+// default index: a non-default analyzer or retained document text. An older
+// build refuses that revision instead of querying terms it cannot reproduce.
+func (idx *Index) upgradeAnalyzerVersion(b *bolt.Bucket, meta indexMeta) error {
+	if meta.Analyzer == "" && !meta.StoreText {
+		return nil
+	}
+	if idx.store.readOnly || (idx.store.tx != nil && !idx.store.tx.Writable()) {
+		return nil
+	}
+	return idx.store.setVersion(b, FormatVersionAnalyzer)
 }
 
 // validateBM25 checks the BM25 parameter range.
@@ -211,8 +262,8 @@ func (s *Store) checkVersion(b *bolt.Bucket, readOnly bool) error {
 	for i := len(raw) - 1; i >= 0; i-- {
 		v = v<<8 | uint64(raw[i])
 	}
-	if v != FormatVersion && v != FormatVersionExpiry {
-		return fmt.Errorf("%w: index format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionExpiry)
+	if v != FormatVersion && v != FormatVersionExpiry && v != FormatVersionAnalyzer {
+		return fmt.Errorf("%w: index format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionAnalyzer)
 	}
 	return nil
 }
@@ -432,7 +483,7 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		return fmt.Errorf("%w: document id is required", ErrNilParam)
 	}
 
-	tokens := idx.tokenizer.Tokenize(text)
+	tokens := idx.analyzer.Analyze(text)
 	tf := make(map[string]int, len(tokens))
 	for _, term := range tokens {
 		tf[term]++
@@ -473,7 +524,11 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		if err := idx.clearExpiry(tx, b, id); err != nil {
 			return err
 		}
-		if err := idx.saveDoc(docs, id, docRecord{Length: len(tokens), TF: tf}); err != nil {
+		rec := docRecord{Length: len(tokens), TF: tf}
+		if idx.storeText {
+			rec.Text = text
+		}
+		if err := idx.saveDoc(docs, id, rec); err != nil {
 			return err
 		}
 		meta.DocCount++
@@ -483,6 +538,127 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		return err
 	}
 	return idx.store.traceEntry("upsert", idx.name+":"+id, digestEvent(id, text))
+}
+
+// Reindex rebuilds every document record and posting list from the text the
+// index retained, using the index's current analyzer. It is the migration path
+// after an analyzer change: open the index with Config.AllowAnalyzerChange, run
+// Reindex, and search again. The whole rebuild runs in one write transaction, so
+// a failure leaves the previous index intact.
+//
+// Reindex needs the document text. An index opened without Config.StoreText
+// never kept it, so Reindex returns ErrTextUnavailable and writes nothing;
+// export the postings and re-upsert the documents with StoreText instead.
+func (idx *Index) Reindex(ctx context.Context) (int, error) {
+	if ctx == nil {
+		return 0, ErrNilContext
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	type pending struct {
+		id        string
+		text      string
+		expiresAt int64
+		old       map[string]int
+	}
+	reindexed := 0
+	if err := idx.store.update(func(tx *bolt.Tx) error {
+		reindexed = 0
+		b, docs, terms, err := idx.bucket(tx)
+		if err != nil {
+			return err
+		}
+		meta, found, err := idx.store.loadMeta(b)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("%w: %q", ErrIndexNotFound, idx.name)
+		}
+		if !meta.StoreText && !idx.storeText {
+			return fmt.Errorf("%w: index %q", ErrTextUnavailable, idx.name)
+		}
+
+		// Collect first: rewriting values while iterating a bucket would move
+		// the cursor.
+		var work []pending
+		if err := docs.ForEach(func(k, _ []byte) error {
+			doc, exists, err := idx.loadDoc(docs, string(k))
+			if err != nil || !exists {
+				return err
+			}
+			if doc.Text == "" && doc.Length > 0 {
+				return fmt.Errorf("%w: document %q predates text retention", ErrTextUnavailable, string(k))
+			}
+			work = append(work, pending{
+				id:        string(k),
+				text:      doc.Text,
+				expiresAt: doc.ExpiresAt,
+				old:       doc.TF,
+			})
+			return nil
+		}); err != nil {
+			return err
+		}
+
+		total := int64(0)
+		for i, doc := range work {
+			if i%256 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			for term := range doc.old {
+				if err := idx.removePosting(terms, term, doc.id); err != nil {
+					return err
+				}
+			}
+			tokens := idx.analyzer.Analyze(doc.text)
+			tf := make(map[string]int, len(tokens))
+			for _, term := range tokens {
+				tf[term]++
+			}
+			for term := range tf {
+				if err := idx.addPosting(terms, term, doc.id); err != nil {
+					return err
+				}
+			}
+			if err := idx.saveDoc(docs, doc.id, docRecord{
+				Length:    len(tokens),
+				TF:        tf,
+				Text:      doc.text,
+				ExpiresAt: doc.expiresAt,
+			}); err != nil {
+				return err
+			}
+			total += int64(len(tokens))
+		}
+
+		meta.TotalLen = total
+		meta.Tokenizer = tokenizerName(idx.analyzer.Tokenizer)
+		meta.Analyzer = idx.analyzer.Name()
+		if meta.Analyzer == analyzerDefault {
+			meta.Analyzer = ""
+		}
+		meta.StoreText = true
+		idx.storeText = true
+		if err := idx.store.saveMeta(b, meta); err != nil {
+			return err
+		}
+		if err := idx.upgradeAnalyzerVersion(b, meta); err != nil {
+			return err
+		}
+		reindexed = len(work)
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	if err := idx.store.traceEntry("reindex", idx.name, nil); err != nil {
+		return reindexed, err
+	}
+	return reindexed, nil
 }
 
 // Delete removes documents from the index. Unknown ids are ignored.
@@ -566,7 +742,7 @@ func (idx *Index) Search(ctx context.Context, query string, limit int) ([]Hit, e
 		return nil, err
 	}
 
-	terms := uniqueTerms(idx.tokenizer.Tokenize(query))
+	terms := uniqueTerms(idx.analyzer.Analyze(query))
 	if len(terms) == 0 {
 		return nil, nil
 	}
@@ -764,12 +940,14 @@ func (s *Store) Close() error {
 }
 
 // DocEntry is one indexed document's logical record: its length in tokens and
-// its term frequencies. The original text is never stored, so it cannot be
-// recovered from an index or an export.
+// its term frequencies. The original text is only present when the index was
+// opened with Config.StoreText; otherwise it cannot be recovered from an index
+// or an export.
 type DocEntry struct {
 	ID        string         `json:"id"`
 	Length    int            `json:"len"`
 	TF        map[string]int `json:"tf"`
+	Text      string         `json:"text,omitempty"`
 	ExpiresAt int64          `json:"expires_at,omitempty"`
 }
 
@@ -784,8 +962,10 @@ type IndexMeta struct {
 	K1        float64 `json:"k1"`
 	B         float64 `json:"b"`
 	Tokenizer string  `json:"tokenizer"`
+	Analyzer  string  `json:"analyzer,omitempty"`
 	DocCount  int64   `json:"docs"`
 	TotalLen  int64   `json:"total_len"`
+	StoreText bool    `json:"store_text,omitempty"`
 }
 
 // Meta returns the persisted index metadata.
@@ -816,8 +996,10 @@ func (idx *Index) Meta(ctx context.Context) (IndexMeta, error) {
 			K1:        meta.K1,
 			B:         meta.B,
 			Tokenizer: meta.Tokenizer,
+			Analyzer:  meta.Analyzer,
 			DocCount:  meta.DocCount,
 			TotalLen:  meta.TotalLen,
+			StoreText: meta.StoreText,
 		}
 		return nil
 	})
@@ -849,7 +1031,7 @@ func (idx *Index) Docs(ctx context.Context) ([]DocEntry, error) {
 			if !found {
 				return nil
 			}
-			out = append(out, DocEntry{ID: string(k), Length: doc.Length, TF: doc.TF, ExpiresAt: doc.ExpiresAt})
+			out = append(out, DocEntry{ID: string(k), Length: doc.Length, TF: doc.TF, Text: doc.Text, ExpiresAt: doc.ExpiresAt})
 			return nil
 		})
 	})
@@ -903,10 +1085,11 @@ func (idx *Index) Terms(ctx context.Context) ([]TermEntry, error) {
 
 // RestoreIndex creates or replaces the named index from a logical snapshot in
 // one write transaction: the version and mode records, the metadata, every
-// document and every posting list. cfg supplies the tokenizer when the snapshot
-// was taken from an index with a custom tokenizer; built-in tokenizers are
-// resolved by name and a conflicting custom tokenizer is rejected. K1 and B in
-// meta always win. Everything is written under the store's current encryption.
+// document and every posting list. cfg supplies the analyzer when the snapshot
+// was taken from an index with a custom analyzer; built-in analyzers and
+// tokenizers are resolved by name and a conflicting custom one is rejected. K1
+// and B in meta always win. Everything is written under the store's current
+// encryption.
 func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta IndexMeta, docs []DocEntry, terms []TermEntry) error {
 	if ctx == nil {
 		return ErrNilContext
@@ -926,11 +1109,19 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 	if err := validateBM25(meta.K1, meta.B); err != nil {
 		return err
 	}
-	tokenizer, err := restoreTokenizer(cfg.Tokenizer, meta.Tokenizer)
+	analyzer, err := restoreAnalyzer(cfg, meta)
 	if err != nil {
 		return err
 	}
-	idx := &Index{store: s, name: name, tokenizer: tokenizer, k1: meta.K1, b: meta.B}
+	idx := &Index{
+		store:     s,
+		name:      name,
+		analyzer:  analyzer,
+		tokenizer: analyzer.Tokenizer,
+		storeText: meta.StoreText,
+		k1:        meta.K1,
+		b:         meta.B,
+	}
 	if idx.k1 == 0 {
 		idx.k1 = DefaultK1
 	}
@@ -954,13 +1145,21 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 		if err := s.checkMode(b, false); err != nil {
 			return err
 		}
-		if err := s.saveMeta(b, indexMeta{
+		stored := indexMeta{
 			DocCount:  meta.DocCount,
 			TotalLen:  meta.TotalLen,
 			K1:        idx.k1,
 			B:         idx.b,
-			Tokenizer: tokenizerName(tokenizer),
-		}); err != nil {
+			Tokenizer: tokenizerName(analyzer.Tokenizer),
+			StoreText: meta.StoreText,
+		}
+		if restored := indexAnalyzerName(meta); restored != analyzerDefault {
+			stored.Analyzer = restored
+		}
+		if err := s.saveMeta(b, stored); err != nil {
+			return err
+		}
+		if err := idx.upgradeAnalyzerVersion(b, stored); err != nil {
 			return err
 		}
 		docsB := b.Bucket([]byte(docsBucket))
@@ -973,7 +1172,7 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 			if tf == nil {
 				tf = map[string]int{}
 			}
-			if err := idx.saveDoc(docsB, doc.ID, docRecord{Length: doc.Length, TF: tf, ExpiresAt: doc.ExpiresAt}); err != nil {
+			if err := idx.saveDoc(docsB, doc.ID, docRecord{Length: doc.Length, TF: tf, Text: doc.Text, ExpiresAt: doc.ExpiresAt}); err != nil {
 				return err
 			}
 			if doc.ExpiresAt != 0 {
@@ -1044,6 +1243,54 @@ func (s *Store) Drop(ctx context.Context, name string) error {
 func digestEvent(id, text string) []byte {
 	sum := sha256.Sum256([]byte(id + "\x00" + text))
 	return sum[:]
+}
+
+// indexAnalyzerName is the analyzer an IndexMeta names, falling back to the
+// tokenizer name for snapshots written before analyzers were persisted.
+func indexAnalyzerName(meta IndexMeta) string {
+	if meta.Analyzer != "" {
+		return meta.Analyzer
+	}
+	if meta.Tokenizer == "" {
+		return analyzerDefault
+	}
+	return meta.Tokenizer
+}
+
+// restoreAnalyzer resolves the analyzer for a restored index. A built-in
+// analyzer round-trips by name; a custom one requires the caller to supply the
+// analyzer or its tokenizer.
+func restoreAnalyzer(cfg Config, meta IndexMeta) (Analyzer, error) {
+	name := indexAnalyzerName(meta)
+	requested := ""
+	switch {
+	case cfg.Analyzer.Tokenizer != nil || len(cfg.Analyzer.Filters) > 0:
+		requested = NewAnalyzer(cfg.Analyzer.Tokenizer, cfg.Analyzer.Filters...).Name()
+	case cfg.Tokenizer != nil:
+		requested = tokenizerName(cfg.Tokenizer)
+	}
+	if name == analyzerCustom {
+		// A custom analyzer or tokenizer cannot be described by name, so the
+		// caller has to supply the same kind of one back.
+		if requested == "" {
+			return Analyzer{}, fmt.Errorf("%w: index uses a custom analyzer; supply Analyzer or Tokenizer to restore it", ErrInvalidConfig)
+		}
+		if requested != analyzerCustom {
+			return Analyzer{}, fmt.Errorf("%w: index uses a custom analyzer, not %q", ErrInvalidConfig, requested)
+		}
+		if cfg.Analyzer.Tokenizer != nil {
+			return NewAnalyzer(cfg.Analyzer.Tokenizer, cfg.Analyzer.Filters...), nil
+		}
+		return NewAnalyzer(cfg.Tokenizer), nil
+	}
+	if requested == analyzerCustom || (requested != "" && requested != name) {
+		return Analyzer{}, fmt.Errorf("%w: index uses analyzer %q, not %q", ErrInvalidConfig, name, requested)
+	}
+	analyzer, ok := analyzerByName(name)
+	if !ok {
+		return Analyzer{}, fmt.Errorf("%w: unknown analyzer %q", ErrInvalidConfig, name)
+	}
+	return analyzer, nil
 }
 
 // restoreTokenizer resolves the tokenizer for a restored index. Built-in
