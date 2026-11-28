@@ -393,3 +393,120 @@ func TestRestoreBackupCanceledContext(t *testing.T) {
 	_, statErr := os.Stat(dst)
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
+
+// rewriteManifestTime pins a backup's manifest instant so a point-in-time test
+// does not depend on the wall clock.
+func rewriteManifestTime(t *testing.T, path string, at time.Time) {
+	t.Helper()
+	manifest, ok, err := readBackupManifest(path)
+	require.NoError(t, err)
+	require.True(t, ok, "backup %s has no manifest", path)
+	manifest.CreatedAt = at
+	require.NoError(t, writeBackupManifest(path, manifest.BackupInfo))
+}
+
+// TestBackupEncryptKey pins the independent-key backup: the result opens with
+// the backup key, not the live password, and restores with it.
+func TestBackupEncryptKey(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "source.db")
+	store := mustOpen(t, src, "live-password")
+	seedBackup(t, store)
+
+	key := make([]byte, KeySize)
+	key[0] = 7
+	backupPath := filepath.Join(dir, "backup.db")
+	info, err := store.BackupFileWithKey(ctx, backupPath, "live-password", key, BackupOptions{Manifest: true})
+	require.NoError(t, err)
+	require.Equal(t, BackupKeyID(key), info.KeyID, "the manifest records the key digest")
+	require.Equal(t, store.Flags(), info.Flags)
+	require.NoError(t, store.Close())
+
+	// The backup opens with the derived password and reports the key id.
+	verified, err := VerifyBackup(ctx, backupPath, BackupPassword(key), testOptions(BackupPassword(key)))
+	require.NoError(t, err)
+	require.Equal(t, BackupKeyID(key), verified.KeyID)
+	require.NotEmpty(t, verified.SHA256)
+
+	// The live password does not open it.
+	_, err = VerifyBackup(ctx, backupPath, "live-password", testOptions("live-password"))
+	require.ErrorIs(t, err, ErrInvalidPassword)
+
+	// Restoring it brings the data back under the backup password.
+	dst := filepath.Join(dir, "restored.db")
+	_, err = RestoreBackup(ctx, backupPath, dst, BackupPassword(key), testOptions(BackupPassword(key)), RestoreOptions{})
+	require.NoError(t, err)
+	restored := mustOpen(t, dst, BackupPassword(key))
+	var rec txRecord
+	require.NoError(t, restored.Record().One(ctx, "ID", "b1", &rec))
+	require.Equal(t, "backup", rec.Name)
+	require.NoError(t, restored.Close())
+}
+
+// TestBackupManifestRecordsLiveKey pins that a normal backup is marked as
+// opening with the store's own password.
+func TestBackupManifestRecordsLiveKey(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	store := mustOpen(t, filepath.Join(dir, "source.db"), "pw")
+	seedBackup(t, store)
+	path := filepath.Join(dir, "backup.db")
+	_, err := store.BackupFile(ctx, path, BackupOptions{Manifest: true})
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+
+	manifest, ok, err := readBackupManifest(path)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "live", manifest.KeyID)
+}
+
+// TestRestoreAtGranularity pins point-in-time recovery: the newest backup at or
+// before the instant is restored, and an instant before every backup reports
+// ErrNoBackup instead of silently picking one.
+func TestRestoreAtGranularity(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	store := mustOpen(t, filepath.Join(dir, "source.db"), "pw")
+	seedBackup(t, store)
+	backups := filepath.Join(dir, "backups")
+	require.NoError(t, os.Mkdir(backups, 0o700))
+
+	early := filepath.Join(backups, "early.db")
+	_, err := store.BackupFile(ctx, early, BackupOptions{Manifest: true})
+	require.NoError(t, err)
+
+	require.NoError(t, store.Record().Save(ctx, &txRecord{ID: "b2", Name: "later"}))
+	late := filepath.Join(backups, "late.db")
+	_, err = store.BackupFile(ctx, late, BackupOptions{Manifest: true})
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+
+	earlyAt := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	lateAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	rewriteManifestTime(t, early, earlyAt)
+	rewriteManifestTime(t, late, lateAt)
+
+	// An instant between the two restores the earlier backup.
+	dst := filepath.Join(dir, "restored.db")
+	_, err = RestoreAt(ctx, backups, dst, "pw", earlyAt.Add(time.Hour), testOptions("pw"), RestoreOptions{})
+	require.NoError(t, err)
+	restored := mustOpen(t, dst, "pw")
+	var rec txRecord
+	require.NoError(t, restored.Record().One(ctx, "ID", "b1", &rec))
+	require.Error(t, restored.Record().One(ctx, "ID", "b2", &rec), "b2 was written after the selected backup")
+	require.NoError(t, restored.Close())
+
+	// An instant before every backup has nothing to restore.
+	_, err = RestoreAt(ctx, backups, filepath.Join(dir, "none.db"), "pw", earlyAt.Add(-time.Hour), testOptions("pw"), RestoreOptions{})
+	require.ErrorIs(t, err, ErrNoBackup)
+
+	// A zero instant selects the newest backup.
+	newestDst := filepath.Join(dir, "restored-newest.db")
+	_, err = RestoreAt(ctx, backups, newestDst, "pw", time.Time{}, testOptions("pw"), RestoreOptions{})
+	require.NoError(t, err)
+	newest := mustOpen(t, newestDst, "pw")
+	require.NoError(t, newest.Record().One(ctx, "ID", "b2", &rec))
+	require.NoError(t, newest.Close())
+}

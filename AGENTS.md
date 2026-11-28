@@ -1144,6 +1144,22 @@ sub-store's marker and version through the normal `record.Open`/`fstree.Open`/`s
 with `OpenReadOnly` per name. The manifest is a sidecar, so the backup bytes are
 unchanged. Verification never mutates the copy.
 
+`BackupFileWithKey(ctx, path, currentPassword, backupKey, opts)` writes a backup
+that opens with `BackupPassword(backupKey)` instead of the store's password: the
+image is copied, then the copy is re-keyed through the same crash-safe rotation
+path, so the result is a normal encrypted store under a different password. The
+manifest records `KeyID`, a digest of the key (never the key itself), and the
+live password is not accepted afterwards. The store deliberately does not retain
+its password, which is why this call takes `currentPassword` for that one
+operation.
+
+`RestoreAt(ctx, dir, dst, password, at, opts, RestoreOptions)` is point-in-time
+recovery over a directory of backups: it restores the newest backup whose
+manifest is at or before `at` (a zero instant selects the newest), ignores files
+without a sidecar rather than guessing from their modification time, and returns
+`ErrNoBackup` when nothing qualifies. `BackupOptions.ParentSHA256` records the
+backup a new one follows, so the chain a restore walks is explicit.
+
 `RestoreBackup(ctx, src, dst, password, opts, RestoreOptions)` verifies `src`
 with `VerifyBackup` and then restores it atomically: the bytes are copied to a
 temporary file in `dst`'s directory through a context-aware writer, hashed,

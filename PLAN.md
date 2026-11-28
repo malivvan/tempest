@@ -54,7 +54,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-28 | done | container v2 with per-section counts/checksums, `ExportFile` with `Resume`, `Selector`, verified section import |
 | GAP-29 | done | `QueryEvents`, `Export`, anchor-preserving `Prune` and `ApplyRetention` |
 | GAP-30 | pending | |
-| GAP-31 | pending | |
+| GAP-31 | done | `Store.BackupFileWithKey` copies the image and re-keys the copy through the rotation path, so it opens only with `BackupPassword(backupKey)`; the manifest records a `KeyID` digest (never the key) and `BackupOptions.ParentSHA256` links the chain. `RestoreAt` picks the newest manifest at or before the instant (zero = newest) and returns `ErrNoBackup` rather than guessing. Tests: keyed backup opens with the backup key and not the live password, the manifest key id, restore-with-key, and point-in-time selection (between two backups, before any, zero). |
 | GAP-32 | done | typed record schemas (required/enums/defaults), `Validate`, transactional `MigrateTypes` |
 | GAP-33 | done | `internal/evals` metrics/corpus and the HNSW recall floor in `store/vector/quality_test.go` |
 

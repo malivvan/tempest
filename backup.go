@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/malivvan/tempest/store/fstree"
@@ -45,6 +46,11 @@ type BackupInfo struct {
 	Flags uint16 `json:"flags"`
 	// Version is the db store format version.
 	Version string `json:"version"`
+	// KeyID identifies what the backup opens with: "live" for the store's own
+	// password, or the digest of the backup key for a re-keyed backup.
+	KeyID string `json:"key_id,omitempty"`
+	// ParentSHA256 links this backup to the one it follows in a chain.
+	ParentSHA256 string `json:"parent_sha256,omitempty"`
 }
 
 // BackupOptions tunes BackupFile.
@@ -55,6 +61,9 @@ type BackupOptions struct {
 	// Overwrite replaces an existing fstree at the destination. When false, an
 	// existing destination fails with os.ErrExist.
 	Overwrite bool
+	// ParentSHA256 records the checksum of the backup this one follows, so a
+	// caller can reconstruct the chain a point-in-time restore walks.
+	ParentSHA256 string
 }
 
 // backupManifest is the sidecar record written next to a backup.
@@ -120,12 +129,14 @@ func (s *Store) BackupFile(ctx context.Context, path string, opts BackupOptions)
 	}
 
 	info = BackupInfo{
-		Path:      path,
-		Size:      counter.n,
-		SHA256:    hex.EncodeToString(hasher.Sum(nil)),
-		CreatedAt: time.Now().UTC(),
-		Flags:     s.Flags(),
-		Version:   record.Version,
+		Path:         path,
+		Size:         counter.n,
+		SHA256:       hex.EncodeToString(hasher.Sum(nil)),
+		CreatedAt:    time.Now().UTC(),
+		Flags:        s.Flags(),
+		Version:      record.Version,
+		KeyID:        "live",
+		ParentSHA256: opts.ParentSHA256,
 	}
 	if opts.Manifest {
 		if err := writeBackupManifest(path, info); err != nil {
@@ -133,6 +144,149 @@ func (s *Store) BackupFile(ctx context.Context, path string, opts BackupOptions)
 		}
 	}
 	return info, nil
+}
+
+// backupPasswordPrefix namespaces a derived backup password, so a caller can
+// tell it apart from a password they chose.
+const backupPasswordPrefix = "tempest-backup-v1:"
+
+// ErrNoBackup reports a point-in-time restore with no backup at or before the
+// requested instant.
+var ErrNoBackup = errors.New("tempest: no backup at or before the requested instant")
+
+// BackupPassword derives the password a keyed backup opens with. The derivation
+// is fixed and documented, so the backup key alone is enough to restore and the
+// live password is not needed (or accepted).
+func BackupPassword(key []byte) string {
+	return backupPasswordPrefix + hex.EncodeToString(key)
+}
+
+// BackupKeyID returns the identifier a keyed backup records: a digest of the
+// key, never the key itself.
+func BackupKeyID(key []byte) string {
+	sum := sha256.Sum256(key)
+	return hex.EncodeToString(sum[:])
+}
+
+// BackupFileWithKey writes a backup that opens with BackupPassword(backupKey)
+// instead of the store's own password.
+//
+// The image is copied first, then the copy is re-keyed through the crash-safe
+// rotation path, so the produced file is a normal encrypted store under a
+// different password. The store deliberately does not retain its password, which
+// is why the caller supplies currentPassword for this one call.
+func (s *Store) BackupFileWithKey(ctx context.Context, path, currentPassword string, backupKey []byte, opts BackupOptions) (BackupInfo, error) {
+	var info BackupInfo
+	if path == "" {
+		return info, fmt.Errorf("tempest: backup: %w: path is required", ErrInvalidOptions)
+	}
+	if currentPassword == "" {
+		return info, fmt.Errorf("tempest: backup key: %w", ErrInvalidPassword)
+	}
+	if len(backupKey) != KeySize {
+		return info, fmt.Errorf("tempest: backup key: %w: key must be %d bytes, got %d", ErrInvalidOptions, KeySize, len(backupKey))
+	}
+
+	// The manifest is rewritten below, once the key is known and the file has
+	// been re-keyed.
+	copyOpts := opts
+	copyOpts.Manifest = false
+	info, err := s.BackupFile(ctx, path, copyOpts)
+	if err != nil {
+		return info, err
+	}
+
+	copied, err := Open(ctx, path, 0o600, &Options{Password: currentPassword})
+	if err != nil {
+		return info, fmt.Errorf("tempest: backup key: open copy: %w", err)
+	}
+	rotateErr := copied.Rotate(ctx, RotateOptions{
+		CurrentPassword: currentPassword,
+		NewPassword:     BackupPassword(backupKey),
+	})
+	closeErr := copied.Close()
+	if rotateErr != nil {
+		return info, fmt.Errorf("tempest: backup key: re-key copy: %w", rotateErr)
+	}
+	if closeErr != nil {
+		return info, fmt.Errorf("tempest: backup key: close copy: %w", closeErr)
+	}
+
+	size, sum, err := hashBackupFile(path)
+	if err != nil {
+		return info, err
+	}
+	info.Size, info.SHA256 = size, sum
+	info.KeyID = BackupKeyID(backupKey)
+	if opts.Manifest {
+		if err := writeBackupManifest(path, info); err != nil {
+			return info, err
+		}
+	}
+	return info, nil
+}
+
+// hashBackupFile returns the length and SHA-256 of a written backup.
+func hashBackupFile(path string) (int64, string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, "", fmt.Errorf("tempest: hash backup: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	hasher := sha256.New()
+	n, err := io.Copy(hasher, f)
+	if err != nil {
+		return 0, "", fmt.Errorf("tempest: hash backup: %w", err)
+	}
+	return n, hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+// RestoreAt restores the newest backup in dir whose manifest is at or before at,
+// which is point-in-time recovery over a directory of backups. The manifests
+// written by BackupFile are what make this exact: a file without a sidecar is
+// ignored rather than guessed at from its modification time. A zero instant
+// selects the newest backup.
+func RestoreAt(ctx context.Context, dir, dst, password string, at time.Time, opts *Options, rest RestoreOptions) (BackupInfo, error) {
+	var info BackupInfo
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return info, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return info, fmt.Errorf("tempest: restore at: %w", err)
+	}
+
+	const suffix = ".manifest.json"
+	var (
+		bestPath string
+		bestAt   time.Time
+	)
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), suffix) {
+			continue
+		}
+		path := filepath.Join(dir, strings.TrimSuffix(entry.Name(), suffix))
+		manifest, ok, err := readBackupManifest(path)
+		if err != nil {
+			return info, err
+		}
+		if !ok {
+			continue
+		}
+		if !at.IsZero() && manifest.CreatedAt.After(at) {
+			continue
+		}
+		if bestPath == "" || manifest.CreatedAt.After(bestAt) {
+			bestPath, bestAt = path, manifest.CreatedAt
+		}
+	}
+	if bestPath == "" {
+		return info, fmt.Errorf("tempest: restore at %s: %w", at.UTC().Format(time.RFC3339), ErrNoBackup)
+	}
+	return RestoreBackup(ctx, bestPath, dst, password, opts, rest)
 }
 
 // writeBackupManifest writes the sidecar atomically.
@@ -247,6 +401,8 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 		}
 		info.CreatedAt = manifest.CreatedAt
 		info.Flags = manifest.Flags
+		info.KeyID = manifest.KeyID
+		info.ParentSHA256 = manifest.ParentSHA256
 	}
 
 	bopts := opts.boltOptions()
