@@ -793,8 +793,7 @@ func (c *Collection) sortedFilterIDs(filter *Filter) []string {
 }
 
 // ListPoints returns points matching filter in ascending ID order, honoring
-// Offset and Limit. Only the selected page is materialized; the matching IDs
-// are sorted to make pagination stable.
+// Offset and Limit. The matching IDs are sorted to make pagination stable.
 func (c *Collection) ListPoints(filter *Filter, opts ListOptions) ([]PointStruct, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
@@ -807,15 +806,6 @@ func (c *Collection) ListPoints(filter *Filter, opts ListOptions) ([]PointStruct
 	}
 	ids := c.sortedFilterIDs(filter)
 	c.mu.RUnlock()
-
-	start := opts.Offset
-	if start > len(ids) {
-		start = len(ids)
-	}
-	end := len(ids)
-	if opts.Limit > 0 && start+opts.Limit < end {
-		end = start + opts.Limit
-	}
 
 	live := make([]PointStruct, 0, len(ids))
 	for _, id := range ids {
@@ -831,11 +821,11 @@ func (c *Collection) ListPoints(filter *Filter, opts ListOptions) ([]PointStruct
 		}
 		live = append(live, *point)
 	}
-	start = opts.Offset
+	start := opts.Offset
 	if start > len(live) {
 		start = len(live)
 	}
-	end = len(live)
+	end := len(live)
 	if opts.Limit > 0 && start+opts.Limit < end {
 		end = start + opts.Limit
 	}
