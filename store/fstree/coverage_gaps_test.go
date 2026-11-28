@@ -3,7 +3,6 @@ package fstree
 import (
 	"bytes"
 	"context"
-	"encoding/gob"
 	"errors"
 	"github.com/malivvan/tempest/internal"
 	"io"
@@ -582,7 +581,7 @@ func TestInoToPath(t *testing.T) {
 	require.Equal(t, "/ff/ffffffffffffffff", path.Clean(inoToPath(^uint64(0))))
 }
 
-func TestInodeGobRoundTrip(t *testing.T) {
+func TestInodeBinaryRoundTrip(t *testing.T) {
 	n := newInode(os.ModeDir | 0755)
 	n.Ino = 7
 	n.Nlink = 2
@@ -592,10 +591,10 @@ func TestInodeGobRoundTrip(t *testing.T) {
 	n.SetMtime(time.Unix(100, 0))
 	n.Children = entries{{Name: "a", Ino: 1}}
 
-	var buf bytes.Buffer
-	require.NoError(t, gob.NewEncoder(&buf).Encode(n))
+	raw, err := encodeInode(n)
+	require.NoError(t, err)
 	var out iNode
-	require.NoError(t, gob.NewDecoder(&buf).Decode(&out))
+	require.NoError(t, decodeInode(raw, &out))
 	require.Equal(t, uint64(7), out.Ino)
 	require.Equal(t, uint64(2), out.Nlink)
 	require.Equal(t, int64(42), out.Size)

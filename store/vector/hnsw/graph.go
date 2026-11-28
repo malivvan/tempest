@@ -449,7 +449,7 @@ type layer[K cmp.Ordered] struct {
 	// All nodes in a higher layer are also in the lower layers, an essential
 	// property of the graph.
 	//
-	// nodes is exported for interop with encoding/gob.
+	// nodes is exported so the exported encoder can walk the layers.
 	nodes map[K]*layerNode[K]
 }
 

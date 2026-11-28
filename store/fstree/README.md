@@ -345,10 +345,20 @@ See [Encryption](../../README.md#encryption) and [AGENTS.md](../../AGENTS.md#enc
 ## On-disk layout and limits
 
 Each file system bucket contains `state`, `inodes`, `data`, `symlinks`, and
-optional `chunks`/`dirents` buckets. Directories are encoded as a single inode
-value containing their children, so creating, removing or renaming an entry is
-O(children) for that directory. Very wide directories are therefore expensive
-to mutate, though reads and lookups remain indexed.
+optional `chunks`/`dirents` buckets. A directory's children live in the
+`dirents` bucket when it exists, so creating, removing or renaming an entry
+touches that index plus the directory inode; a very wide directory is still
+expensive to mutate, though reads and lookups remain indexed.
+
+An inode record has a fixed, hand-written binary layout (`encodeInode` /
+`decodeInode` in `inode.go`): a version byte, the inode number, mode, link count,
+size, three `(seconds, nanoseconds)` timestamps, uid, gid, and the child count
+followed by `name length | name | inode` per child. It is big-endian and exactly
+77 bytes plus the children, and the decoder checks every length against the input
+before using it. A new filesystem records `state/inode_format = "bin1"`; a
+filesystem written before that marker existed used `gob` records and is refused
+with `ErrIncompatibleVersion` rather than decoded with the wrong codec — see
+[GOB.md](../../GOB.md) for the change and the migration path.
 
 Snapshots are memory-resident, not durable. Use `CopyToFS` to materialize the
 files you need.

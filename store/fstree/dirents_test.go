@@ -2,7 +2,6 @@ package fstree
 
 import (
 	"bytes"
-	"encoding/gob"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
 	"testing"
@@ -61,7 +60,7 @@ func TestDirentsStoredSeparately(t *testing.T) {
 		raw := b.inodes.Get(i2b(node.Ino))
 		require.NotNil(t, raw)
 		var blob iNode
-		require.NoError(t, gob.NewDecoder(bytes.NewReader(raw)).Decode(&blob))
+		require.NoError(t, decodeInode(raw, &blob))
 		require.Empty(t, blob.Children, "children belong in the dirents bucket")
 		return nil
 	}))
@@ -112,11 +111,11 @@ func TestDirentsLegacyBlobFallback(t *testing.T) {
 			return err
 		}
 		b := newFsBucket(bb)
-		var buf bytes.Buffer
-		if err := gob.NewEncoder(&buf).Encode(node); err != nil {
+		raw, err := encodeInode(node)
+		if err != nil {
 			return err
 		}
-		if err := b.inodes.Put(i2b(ino), buf.Bytes()); err != nil {
+		if err := b.inodes.Put(i2b(ino), raw); err != nil {
 			return err
 		}
 		return b.deleteDirents(ino)
