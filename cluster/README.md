@@ -220,6 +220,24 @@ err := leader.Leave(id)            // remove a voter (leader only)
   serializes the tempest store with `bbolt.Tx.WriteTo` and a joining node
   reopens over the restored bytes.
 
+## Append-only log
+
+`Node.Log()` replicates the append-only log store:
+
+```go
+seq, err := leader.Log().Append("events", payload, log.AppendOptions{Kind: "created", Key: "invoice-42"})
+removed, err := leader.Log().Trim("events", seq+1)
+```
+
+- `Append` returns the sequence number the leader assigned. Every replica stores
+  the same frame because the sequence is fixed by the replicated order and the
+  timestamp travels in the command rather than being read again on each node;
+  a follower rejects the call with `ErrNotLeader`.
+- `Trim` replicates the watermark, so every replica starts returning
+  `log.ErrTrimmed` for reads below it at the same point.
+- Subscriptions are local: each node reads its own replica with `Logs().Log(name)`,
+  which is why the log is the durable queue the subscription drains.
+
 ## Limitations (v1)
 
 - fs directory mtimes set by `Remove`/`Rename` use each node's wall clock; file

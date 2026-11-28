@@ -51,6 +51,10 @@ const (
 	opSearchDelete = "search.delete"
 	opSearchDrop   = "search.drop"
 
+	// log store
+	opLogAppend = "log.append"
+	opLogTrim   = "log.trim"
+
 	// graphs store
 	opGraphCreate     = "graph.create"
 	opGraphDrop       = "graph.drop"

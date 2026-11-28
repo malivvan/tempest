@@ -262,6 +262,20 @@ func (f *fsm) applyCommand(index uint64, c Command) any {
 		}
 		return f.applySearchDrop(ctx, a)
 
+	// log
+	case opLogAppend:
+		var a logAppendArg
+		if err := decodeArg(index, c, &a); err != nil {
+			return err
+		}
+		return f.applyLogAppend(ctx, a)
+	case opLogTrim:
+		var a logTrimArg
+		if err := decodeArg(index, c, &a); err != nil {
+			return err
+		}
+		return f.applyLogTrim(ctx, a)
+
 	// graphs
 	case opGraphCreate:
 		var a graphNameArg
