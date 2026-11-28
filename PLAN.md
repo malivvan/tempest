@@ -1938,6 +1938,48 @@ files' `Test*`/`Benchmark*`/`Fuzz*`/`Example*` names so they do not collide with
 the fstree suite. The two attempts so far were reverted rather than left
 half-applied; the tree builds without them.
 
+## Done — porting the filesystem wrappers from tmp/
+
+`tmp/` held eight absfs-compatible packages (`basefs`, `cachefs`, `corfs`,
+`lockfs`, `permfs`, `retryfs`, `switchfs`, `unionfs`, ~60k lines including
+tests), all written against the external `github.com/absfs/absfs` module, while
+tempest uses its own `internal/absfs`. Each was reviewed for fit, size and
+dependencies; one was ported, the rest were not, and `tmp/` is removed.
+
+### Ported: corfs → `store/fstree` copy-on-read
+
+`store/fstree/copyonread.go` adds `CopyOnReadFS`/`NewCopyOnReadFS`: a two-tier
+file system that serves reads from a primary filer and copies every successful
+read into a cache filer, falling back to the cache when the primary cannot
+answer. It is the layer that lets a slow content backend (`S3FS`, `HTTPFS`) sit
+behind a hot local one, which is the same story as the content targets.
+
+- It is rewritten against `internal/absfs`, and its `File`/`FileSystem` names
+  became `copyOnReadFile`/`CopyOnReadFS` because `fstree.File` and `fstree.FS`
+  already exist.
+- One real bug is fixed on the way: the original cached a whole file without
+  creating the cache's parent directories, so the cache silently stayed empty
+  whenever the path had a directory component. `corMkdirAll` creates them.
+- Writes go to the primary and are mirrored to the cache best-effort; a missing
+  cache entry is never a read error, because the primary is authoritative.
+- Tests use two bbolt-backed `*FS` tiers (the OS-backed one is not a sandbox),
+  and pin the cache fill, the write mirror and the stat/read fallback.
+
+### Not ported, and why
+
+| Package | Lines | Reason |
+|---|---|---|
+| `cachefs` | 2.3k | A multi-tier cache with its own metrics; overlaps the copy-on-read layer above and the inode cache `FS` already has. |
+| `lockfs` | 646 | A generic `RWMutex` wrapper; `*fstree.FS` already serializes its own cwd and inode mutations. |
+| `basefs` | 1.1k | Needs the external `osfs` module; `fstree` already enforces root containment and path validation. |
+| `permfs` | 4.4k | A full policy/audit/condition engine with its own adapter; policy belongs in the caller, not in a store. |
+| `retryfs` | 1.7k | Requires `prometheus/client_golang`, a new runtime dependency for an optional wrapper. |
+| `switchfs` | 2.3k | Requires `bmatcuk/doublestar` for glob routing, a new dependency. |
+| `unionfs` | 5k | Requires `absfs/inode` and `absfs/memfs`; a union of tempest stores needs its own design, not this one. |
+
+Adding a dependency for a wrapper is a decision for the module as a whole, so
+those four stay out until a caller needs them and the dependency is justified.
+
 ## Backlog — content outsourcing (N target stores)
 
 Not part of the GAP audit; recorded so the requirement and its decisions survive.
