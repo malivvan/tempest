@@ -239,6 +239,37 @@ removed, err := leader.Events().Trim("orders", seq+1)
   `Events().Stream(name)`, which is why the stream is the durable queue the
   subscription drains.
 
+## Read consistency and `Query`
+
+Reads are served from the local replica by default. That is fast and it is what
+a follower can always do, but a follower's view may lag the leader's committed
+writes. `ReadBarrier` and the `Query` facade make the stronger levels explicit:
+
+```go
+// ReadLocal (the default): serve from this replica, no coordination.
+err := node.ReadBarrier(ctx, cluster.ReadLocal)
+
+// ReadIndex / ReadLeader: require the leader, confirm leadership with a quorum
+// round-trip, and wait until every entry committed before the read is applied.
+err = node.ReadBarrier(ctx, cluster.ReadIndex)
+if errors.Is(err, cluster.ErrNotLeader) {
+    addr, _ := node.Leader() // redirect the caller
+}
+
+store, err := node.Query().WithConsistency(cluster.ReadIndex).Store(ctx)
+if err == nil {
+    err = store.Record().One(ctx, "ID", "u1", &got) // read through the barrier
+}
+```
+
+- `ReadLocal` never contacts the leader and never fails for a follower.
+- `ReadIndex`/`ReadLeader` return `ErrNotLeader` on a follower rather than
+  serving a stale read, and bound the wait by the context deadline, so a
+  partitioned leader reports the timeout instead of blocking forever.
+- `Query` is the read-only facade: it never proposes a write, and it hands out
+  the store only after the barrier succeeds. The write path stays on the node's
+  per-store facades (`Record()`, `Series()`, `Vector()`, …).
+
 ## Limitations (v1)
 
 - fs directory mtimes set by `Remove`/`Rename` use each node's wall clock; file
