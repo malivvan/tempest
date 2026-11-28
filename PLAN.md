@@ -1854,7 +1854,7 @@ companion fails the generality test and is out of scope.
 ## Done — msgp is the default encoding for records
 
 **Decision.** tempest encodes record entities with MessagePack, through the
-vendored reflection encoder in `internal/msgp` (a pruned copy of
+vendored reflection encoder in `codec/msgp` (a pruned copy of
 `vmihailenco/msgpack` v5: package renamed `msgp`, `msgpcode` folded in, struct
 tags parsed in the package, interning / query API / appengine extra removed).
 The reason to make it the default is that it is a reflect-based,
@@ -1869,7 +1869,7 @@ store written with another codec fails closed with `ErrDifferentCodec`.
 
 **Landing so far.**
 
-- `internal/msgp` is the vendored engine, green on its own suite.
+- `codec/msgp` is the vendored engine (public since the layout pass), green on its own suite.
 - `internal/codec` pins the profile: sorted map keys (deterministic bytes), the
   `json` struct tag as field-name fallback, re-applied after every `Reset`.
 - `store/record` writes `msgp` by default: values, history revisions, reference
@@ -1908,42 +1908,37 @@ is one commit and leaves the tree green.
 | Before | After | Why |
 |---|---|---|
 | `internal/cpu` | `internal/cpuid` | Only the Argon2/BLAKE2b code reads it, and `cpu` collided with plain variables of that name. |
+| `internal/cpuid` | merged into `internal/crypto` | One consumer; the child `blake2b` package receives the flags through `SetCPUFeatures`/`SetLSX`, since it cannot import its parent. |
+| `internal/slip10`, `internal/slip21` | `internal/crypto/slip10`, `internal/crypto/slip21` | Key-derivation primitives belong with the rest of `crypto`; the labels and derived keys are untouched. |
 | `internal/compress` | `internal/zstd` | It only ever implemented Zstandard, and `compress` was also the name of every store's codec field. |
 | `internal/argon2` | merged into `internal/crypto` | One caller (`store/system`), and `crypto` already owns the rest of the derivation pipeline. `blake2b` stays as `internal/crypto/blake2b`. |
 | `internal/evals` | merged into `store/vector` | The harness only gates the vector index quality, so it lives with the index it measures. |
 | `internal/bucket` | merged into `internal` | It was only the persisted bucket-name strings, which belong with the other module-private constants. |
 | `internal/scope` | merged into `internal` | The ownership scope is a shared internal primitive; `record` keeps its public re-exports. |
-| `internal/codec` | removed, `internal/msgp` owns the profile | `msgp`'s `Reset` now installs the deterministic profile (sorted map keys, `json` tag fallback), so no wrapper is needed. |
+| `internal/codec` | removed, `codec/msgp` owns the profile | `msgp`'s `Reset` installs the deterministic profile (sorted map keys, `json` tag fallback), so no wrapper is needed. |
+| `internal/msgp` | `codec/msgp` | Published so another project can encode with the same profile; the package name and API are unchanged. |
+| `internal/absfs` | `blobutil` | Published so a caller can implement a content backend against the same interfaces. |
 | `backup/blobstore` | merged into `backup` | A 90-line adapter for `backup.ObjectStore`; it is now `backup.BlobStore`/`backup.NewBlobStore`. |
 
-### Remaining — dissolve `internal/absfs` into `store/fstree`
+### Done — `internal/absfs` became the public `blobutil` package
 
-This one is **not** a rename. `internal/absfs` and `store/fstree` overlap by
-design (fstree vendored a subset of the abstraction and then grew its own
-copies), so moving the files in as-is redeclares identifiers:
+The earlier plan was to fold the vendored absfs layer into `store/fstree`. The
+better call was to publish it instead: a caller that implements a remote content
+backend (`fstree.ContentFS`, `object.ContentSource`) needs exactly those
+interfaces, and `internal/` made that impossible. `internal/absfs` is now
+`blobutil`, with the package clause, in-package qualifiers and the 17 importers
+updated; external test files keep their qualifiers (`blobutil.ParseFileMode`).
+The overlap between the two packages (a `File` type, `subFS`, the `O_*` flags)
+never had to be resolved, which is why this landed cleanly where the fold did
+not.
 
-- `absfs.File` (the rich file interface) collides with `fstree.File` (the
-  concrete file), so it has to become something like `fstree.AbsFile`;
-- `absfs_filesystem.go` redeclares `subFS`, which `fstree/fs.go` already has;
-- `absfs_flags.go` redeclares `O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_APPEND`,
-  `O_CREATE`, `O_EXCL`, `O_SYNC` and `O_TRUNC`, which `fstree/fs.go` already
-  defines;
-- `absfs_symlink_extend.go` redeclares `dirReader`, which `fstree/walk.go`
-  already has.
-
-The work is therefore a merge, not a move: delete the duplicates from one side
-(keeping the fstree definitions where they are load-bearing), rename `File` to
-`AbsFile` through the 14 fstree files that use it, and prefix the 17 moved test
-files' `Test*`/`Benchmark*`/`Fuzz*`/`Example*` names so they do not collide with
-the fstree suite. The two attempts so far were reverted rather than left
-half-applied; the tree builds without them.
 
 ## Done — porting the filesystem wrappers from tmp/
 
 `tmp/` held eight absfs-compatible packages (`basefs`, `cachefs`, `corfs`,
 `lockfs`, `permfs`, `retryfs`, `switchfs`, `unionfs`, ~60k lines including
 tests), all written against the external `github.com/absfs/absfs` module, while
-tempest uses its own `internal/absfs`. Each was reviewed for fit, size and
+tempest uses its own `blobutil`. Each was reviewed for fit, size and
 dependencies; one was ported, the rest were not, and `tmp/` is removed.
 
 ### Ported: corfs → `store/fstree` copy-on-read
@@ -1954,7 +1949,7 @@ read into a cache filer, falling back to the cache when the primary cannot
 answer. It is the layer that lets a slow content backend (`S3FS`, `HTTPFS`) sit
 behind a hot local one, which is the same story as the content targets.
 
-- It is rewritten against `internal/absfs`, and its `File`/`FileSystem` names
+- It is rewritten against `blobutil`, and its `File`/`FileSystem` names
   became `copyOnReadFile`/`CopyOnReadFS` because `fstree.File` and `fstree.FS`
   already exist.
 - One real bug is fixed on the way: the original cached a whole file without
@@ -1995,7 +1990,7 @@ the object store.
 - `internal/memfs` is dissolved: memory-backed user storage would contradict the
   durability guarantee. Nothing imported it.
 - The local-OS, HTTP and S3 backends are files of `store/fstree` (`OSFS`,
-  `HTTPFS`, `S3FS`) and build only against `internal/absfs`; no external
+  `HTTPFS`, `S3FS`) and build only against `blobutil`; no external
   `github.com/absfs/*` module is a dependency.
 - `HTTPFS` (`fstree.NewHTTPFS`) is a **serving** adapter: it wraps an
   `absfs.Filer` into a `net/http.FileSystem`, so it cannot be the storage side.

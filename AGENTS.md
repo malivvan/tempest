@@ -30,7 +30,9 @@ separate `docs/` tree.
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. The scheduler can be queue-backed (`Scheduler.Queue`), which makes the schedule durable and lets several processes run each interval exactly once. |
 | `.../internal/zstd` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
-| `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, the Zstandard codec (`zstd`), the MessagePack engine (`msgp`), shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, SLIP-0010/0021 and CPU detection (`cpuid`). Not public API. |
+| `.../codec/msgp` | The MessagePack codec: the vendored reflection encoder with tempest's deterministic profile (sorted map keys, `msgp`/`json` struct tags). Public on purpose, so another project can encode with the same rules. |
+| `.../blobutil` | The whole-object file-system abstraction behind fstree, its snapshots/walk helpers and the remote content targets, including the optional-capability interfaces a backend may implement. Public on purpose, so a caller implementing a content backend builds against the same types. |
+| `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, the Zstandard codec (`zstd`), shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, the SLIP-0010/0021 derivations and CPU feature detection. Not public API. |
 
 The stores are independent. The root package is a convenience composition,
 not a required layer: each store can be opened directly with a caller-owned
@@ -38,9 +40,10 @@ not a required layer: each store can be opened directly with a caller-owned
 
 `store/` holds only packages that implement a store: one that owns buckets and
 is opened over the shared handle. Any other package goes flat at the repository
-root when it is part of the public API, or flat under
-`internal/` when it is not (`internal`, `internal/zstd`, `internal/crypto`,
-`internal/msgp`, `internal/cpuid`). Do not nest a helper inside `store/` again.
+root when it is part of the public API (`codec/msgp` for the codec, `blobutil`
+for the file-system abstraction), or under `internal/` when it is not
+(`internal`, `internal/zstd`, and `internal/crypto` with its `slip10`, `slip21`
+and `blake2b` sub-packages). Do not nest a helper inside `store/` again.
 
 ## Architecture
 
@@ -466,7 +469,7 @@ is a standing design requirement, not an implementation detail:
 ### Encoding and codecs
 
 The record store encodes entities with **MessagePack**, through the vendored
-reflection encoder in `internal/msgp` (a pruned copy of `vmihailenco/msgpack`
+reflection encoder in `codec/msgp` (a pruned copy of `vmihailenco/msgpack`
 v5, package renamed `msgp`; interning, the query API and the appengine extra are
 removed, and the code constants and tag parsing live in the package).
 `msgp.Encoder.Reset`/`msgp.Decoder.Reset` pin the profile every user of that
@@ -686,9 +689,9 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
 - There is no plaintext ↔ encrypted in-place migration; use `Export`/`Import`
   or rotate through sub-stores opened with caller-managed keys.
 
-## internal/absfs
+## blobutil
 
-`internal/absfs` is the vendored abstraction layer behind `fstree`,
+`blobutil` is the vendored abstraction layer behind `fstree`,
 `fstree.Snapshot`, and `fstree.Walk`/`FastWalk`. It is internal: other modules cannot
 import it. The external-content hook is not part of it: `fstree.ContentFS` is an
 exported whole-object interface using standard library types only. The old
@@ -857,7 +860,7 @@ Platform summary:
   `Chmod` for isolation.
 - The abstraction layer does not encrypt data and does not trace operations.
   Encryption belongs to the tempest stores (`record`, `fstree`, `series`, `vector`); the
-  `internal/absfs` layer must remain a transparent pass-through.
+  `blobutil` layer must remain a transparent pass-through.
 - Apply resource limits where untrusted paths or sizes are accepted; do not log
   file contents, credentials or keys.
 - Permission constants are security-relevant. `OS_ALL_RWX` must be `0777`; a
