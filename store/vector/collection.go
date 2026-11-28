@@ -407,21 +407,6 @@ func (c *Collection) upsert(points []PointStruct) error {
 		batch[i].Version = version
 	}
 
-	// A point with named vectors raises the collection revision before the batch
-	// is buffered, so the stored layout never runs ahead of the metadata.
-	for i := range batch {
-		if len(batch[i].Vectors) > 0 {
-			c.mu.Unlock()
-			err := c.ensureNamedVectorFormat()
-			c.mu.Lock()
-			if err != nil {
-				c.mu.Unlock()
-				return err
-			}
-			break
-		}
-	}
-
 	// 2. Update the memory index immediately so searches see the new points. The in-tree
 	// indexes accept ownership of the already-cloned batch, avoiding a second
 	// deep copy per point.
@@ -985,24 +970,6 @@ func (c *Collection) validateNamedVectors(p *PointStruct) error {
 		}
 	}
 	return nil
-}
-
-// ensureNamedVectorFormat raises the collection revision the first time a point
-// with named vectors is written, so a build that cannot decode them refuses the
-// collection instead of dropping them.
-func (c *Collection) ensureNamedVectorFormat() error {
-	if c == nil || c.storage == nil {
-		return nil
-	}
-	meta, err := c.storage.LoadCollectionMeta(c.Name)
-	if err != nil {
-		return err
-	}
-	if meta.FormatVersion >= CollectionFormatVersionNamed {
-		return nil
-	}
-	meta.FormatVersion = CollectionFormatVersionNamed
-	return c.storage.SaveCollectionMeta(c.Name, *meta)
 }
 
 // validatePayloadKeys rejects payload keys that the storage layer owns.

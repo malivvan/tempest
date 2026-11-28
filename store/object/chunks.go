@@ -281,9 +281,6 @@ func (s *Store) PutStream(ctx context.Context, bucket, key string, r io.Reader, 
 		if err := b.Put([]byte(okey), value); err != nil {
 			return err
 		}
-		if err := s.setVersion(tx, FormatVersionChunked); err != nil {
-			return err
-		}
 		if s.trace != nil {
 			entries = append(entries, ledger.Entry{
 				Store:  ledger.StoreObject,

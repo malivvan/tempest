@@ -197,7 +197,7 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 			if rec.Format != exportFormat {
 				return ImportSummary{}, ErrExportFormat
 			}
-			if rec.Version != exportVersion && rec.Version != exportVersionLegacy {
+			if rec.Version != exportVersion {
 				return ImportSummary{}, fmt.Errorf("%w: version %d", ErrExportVersion, rec.Version)
 			}
 			header = true

@@ -35,12 +35,7 @@ import (
 // checksum of the header and record lines.
 const (
 	exportFormat  = "tempest-export"
-	exportVersion = 2
-
-	// exportVersionLegacy is still accepted on import: a version 1 container has
-	// no section framing, so its records are applied without the per-section
-	// checksums.
-	exportVersionLegacy = 1
+	exportVersion = 1
 
 	// exportBatch bounds how many time-series or vector points share one
 	// record, so lines and progress callbacks stay at a useful granularity.

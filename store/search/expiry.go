@@ -73,11 +73,8 @@ func parseExpiryAtKey(key []byte) (int64, string, bool) {
 	return int64(u), string(rest[i+1:]), true
 }
 
-// ensureExpiry upgrades an index to format 2 and creates the expiry buckets.
+// ensureExpiry creates the expiry buckets for an index.
 func (idx *Index) ensureExpiry(tx *bolt.Tx, b *bolt.Bucket) (*bolt.Bucket, error) {
-	if err := idx.store.raiseVersion(b, FormatVersionExpiry); err != nil {
-		return nil, err
-	}
 	eb, err := b.CreateBucketIfNotExists([]byte(expiryBucket))
 	if err != nil {
 		return nil, err

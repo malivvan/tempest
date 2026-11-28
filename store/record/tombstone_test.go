@@ -159,22 +159,6 @@ func TestPurgeDeleted(t *testing.T) {
 	require.ErrorIs(t, store.One(WithDeleted(ctx), "ID", "old", &softDoc{}), ErrNotFound)
 }
 
-func TestSoftDeleteCapabilitySurvivesReopenWithoutOption(t *testing.T) {
-	store, bdb := openTombstoneStore(t, Config{Tombstone: true})
-	ctx := context.Background()
-	now := fixedClock(t, store)
-
-	doc := &softDoc{ID: "a", Category: "x"}
-	require.NoError(t, store.Save(ctx, doc))
-	require.NoError(t, store.DeleteStructWith(ctx, doc, DeleteOptions{Soft: true, At: now}))
-
-	reopened, err := Open(ctx, bdb, Config{})
-	require.NoError(t, err)
-	require.ErrorIs(t, reopened.One(ctx, "ID", "a", &softDoc{}), ErrNotFound)
-	var seen softDoc
-	require.NoError(t, reopened.One(WithDeleted(ctx), "ID", "a", &seen))
-}
-
 func TestTombstoneDisabledByDefault(t *testing.T) {
 	store, _ := openTombstoneStore(t, Config{})
 	ctx := context.Background()

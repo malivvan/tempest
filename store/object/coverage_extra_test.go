@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest"
 	"github.com/malivvan/tempest/store/ledger"
 	"github.com/malivvan/tempest/store/object"
 )
@@ -256,31 +255,6 @@ func TestCloseThenUpdateRejected(t *testing.T) {
 	// update() runs checkOpen first, so writes fail once closed.
 	_, err = s.Put(ctx, "b", "k2", strings.NewReader("y"), 1, "")
 	require.Error(t, err)
-}
-
-func TestMigrateMissingBucket(t *testing.T) {
-	ctx := context.Background()
-	store, err := tempest.Open(ctx, filepath.Join(t.TempDir(), "tempest.db"), 0o600, &tempest.Options{
-		Password:   "object-password",
-		KDFTime:    1,
-		KDFMemory:  8 * tempest.MiB,
-		KDFThreads: 1,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-
-	fsys, err := store.Fstree().Open("objects")
-	require.NoError(t, err)
-
-	// A source bucket that does not exist migrates nothing and is not an error.
-	require.NoError(t, store.Objects().MigrateFromFile(ctx, fsys, "nonexistent"))
-	// A nil file system is rejected.
-	require.Error(t, store.Objects().MigrateFromFile(ctx, nil, "bucket"))
-	// An invalid bucket name is rejected.
-	require.ErrorIs(t, store.Objects().MigrateFromFile(ctx, fsys, "bad/name"), object.ErrInvalidBucket)
-	// A store without a database is rejected.
-	var ns *object.Store
-	require.ErrorIs(t, ns.MigrateFromFile(ctx, fsys, "bucket"), object.ErrNoStore)
 }
 
 func TestOpenReadOnlyMetaErrors(t *testing.T) {

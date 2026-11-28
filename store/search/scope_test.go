@@ -93,8 +93,8 @@ func TestScopeIsolationSearch(t *testing.T) {
 		for i := len(raw) - 1; i >= 0; i-- {
 			version = version<<8 | uint64(raw[i])
 		}
-		if version != FormatVersionScope {
-			t.Fatalf("version = %d, want %d", version, FormatVersionScope)
+		if version != FormatVersion {
+			t.Fatalf("version = %d, want %d", version, FormatVersion)
 		}
 		return nil
 	}); err != nil {

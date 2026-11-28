@@ -81,19 +81,6 @@ func TestHistoryDisabled(t *testing.T) {
 	require.ErrorIs(t, err, ErrHistoryDisabled)
 }
 
-func TestHistoryCapabilitySurvivesReopenWithoutOption(t *testing.T) {
-	store, bdb := openTombstoneStore(t, Config{History: true})
-	ctx := context.Background()
-	doc := &revisionDoc{ID: "a", Name: "one"}
-	require.NoError(t, store.Save(ctx, doc))
-
-	reopened, err := Open(ctx, bdb, Config{})
-	require.NoError(t, err)
-	h, err := reopened.History(ctx, doc)
-	require.NoError(t, err)
-	require.Len(t, h, 1)
-}
-
 func TestReIndexDoesNotAppendHistory(t *testing.T) {
 	store, _ := openTombstoneStore(t, Config{History: true})
 	ctx := context.Background()

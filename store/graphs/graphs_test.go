@@ -178,46 +178,6 @@ func TestGraphStoreEncryption(t *testing.T) {
 	require.ErrorIs(t, err, graphs.ErrWrongMode)
 }
 
-func TestMigrateFromRecordPreservesHistory(t *testing.T) {
-	ctx := context.Background()
-	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "migrate.db"), 0o600, &bolt.Options{Timeout: time.Second})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = bdb.Close() })
-
-	rec, err := hrecord.Open(ctx, bdb, hrecord.Config{Root: [][]byte{[]byte(internal.RECORD)}})
-	require.NoError(t, err)
-	clock := func() time.Time { return time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC) }
-	legacy := graphs.New(rec, graphs.WithClock(clock))
-	require.NoError(t, legacy.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person", Content: "v1"}))
-	require.NoError(t, legacy.UpsertNode(ctx, &graphs.Node{ID: "b", Type: "person"}))
-	require.NoError(t, legacy.UpsertEdge(ctx, &graphs.Edge{ID: "e", From: "a", To: "b"}))
-	// Move the clock and update to create a closed version.
-	later := func() time.Time { return time.Date(2026, 2, 2, 12, 0, 0, 0, time.UTC) }
-	legacy.SetClock(later)
-	require.NoError(t, legacy.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person", Content: "v2"}))
-
-	gs, err := graphs.Open(ctx, bdb, graphs.Config{Root: [][]byte{[]byte(internal.GRAPHS)}})
-	require.NoError(t, err)
-	require.NoError(t, gs.MigrateFromRecord(ctx, "migrated", rec))
-
-	migrated, err := gs.Open("migrated")
-	require.NoError(t, err)
-	got, err := migrated.GetNode(ctx, "a")
-	require.NoError(t, err)
-	require.Equal(t, "v2", got.Content)
-	edges, err := migrated.GetEdges(ctx, "a", "out")
-	require.NoError(t, err)
-	require.Len(t, edges, 1)
-	history, err := migrated.NodeHistory(ctx, "a")
-	require.NoError(t, err)
-	require.Len(t, history, 1, "the closed version must migrate with the live record")
-
-	// Legacy data is still readable; migration never mutates or abandons it.
-	still, err := legacy.GetNode(ctx, "a")
-	require.NoError(t, err)
-	require.Equal(t, "v2", still.Content)
-}
-
 func TestFormatVersionFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	s, bdb := openDirect(t, graphs.Config{})

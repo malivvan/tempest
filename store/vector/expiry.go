@@ -77,10 +77,7 @@ func (c *Collection) SetExpiry(id string, at time.Time) error {
 		payload[ExpiryPayloadKey] = at.UnixNano()
 	}
 	updated.Payload = payload
-	if err := c.Upsert([]PointStruct{updated}); err != nil {
-		return err
-	}
-	return c.ensureExpiryFormat()
+	return c.Upsert([]PointStruct{updated})
 }
 
 // Expiry returns the stored expiry for one point.
@@ -131,24 +128,6 @@ func (c *Collection) SweepExpired(now time.Time, limit int) (int, error) {
 		return 0, nil
 	}
 	return c.Delete(ids, nil)
-}
-
-// ensureExpiryFormat upgrades the collection metadata to the version that
-// makes an older build refuse to open it. A build that does not know the
-// expiry payload key must not serve expired points.
-func (c *Collection) ensureExpiryFormat() error {
-	if c == nil || c.storage == nil {
-		return nil
-	}
-	meta, err := c.storage.LoadCollectionMeta(c.Name)
-	if err != nil {
-		return err
-	}
-	if meta.FormatVersion >= CollectionFormatVersionExpiry {
-		return nil
-	}
-	meta.FormatVersion = CollectionFormatVersionExpiry
-	return c.storage.SaveCollectionMeta(c.Name, *meta)
 }
 
 // filterExpiredScored removes expired hits from a search result.

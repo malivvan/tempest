@@ -115,7 +115,7 @@ func TestNamedVectorValidation(t *testing.T) {
 
 	meta, err := store.LoadCollectionMeta("docs")
 	require.NoError(t, err)
-	require.Equal(t, CollectionFormatVersionNamed, meta.FormatVersion)
+	require.Equal(t, CollectionFormatVersion, meta.FormatVersion)
 
 	// It survives a reopen.
 	reopened, err := store.Collection("docs")

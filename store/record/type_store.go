@@ -357,9 +357,6 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 	}
 
 	if n.s.scoped {
-		if err := n.ensureCapability(ctx, tx, CapScope); err != nil {
-			return err
-		}
 		if err := n.stampScope(ctx, bucket, id, data); err != nil {
 			return err
 		}

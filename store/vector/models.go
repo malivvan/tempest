@@ -172,19 +172,6 @@ type CollectionMeta struct {
 // value fails the load with ErrInvalidConfig.
 const CollectionFormatVersion uint32 = 1
 
-// CollectionFormatVersionNamed is written when a collection stores named
-// vectors. A point that only has the default vector is still encoded in the
-// original layout, so a collection without named vectors keeps revision 1 (or
-// its expiry revision); an older build refuses revision 3 instead of dropping the
-// vectors it cannot decode.
-const CollectionFormatVersionNamed uint32 = 3
-
-// CollectionFormatVersionExpiry is written when a collection carries point
-// expiry metadata. Version 1 collections still open; version 2 is refused by
-// older builds, which is what keeps expired points from being served by a
-// build that does not implement the filter.
-const CollectionFormatVersionExpiry uint32 = 2
-
 // MatchFilter evaluates whether a given payload matches the filter criteria.
 // It returns true if:
 //   - The filter is nil (no filtering)

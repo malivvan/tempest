@@ -203,48 +203,6 @@ func TestScopeZeroValueIdentical(t *testing.T) {
 	require.Empty(t, note.Tenant)
 	require.Empty(t, note.Subject)
 	require.Empty(t, note.Visible)
-	require.Zero(t, store.caps)
-
-	var caps []byte
-	require.NoError(t, bdb.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(databaseInfo))
-		if b == nil {
-			return nil
-		}
-		caps = append(caps, b.Get([]byte(capabilitiesKey))...)
-		return nil
-	}))
-	require.Empty(t, caps)
-}
-
-func TestScopeStoresFailClosedOnReopen(t *testing.T) {
-	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "caps.db"), 0o600, &bolt.Options{Timeout: time.Second})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = bdb.Close() })
-
-	ctx := context.Background()
-	store, err := Open(ctx, bdb, Config{
-		ScopeFields: ScopeFields{Tenant: "Tenant", Subject: "Subject", Visible: "Visible"},
-	})
-	require.NoError(t, err)
-	require.NoError(t, store.Save(bobCtx(ctx), &scopeNote{ID: "n1", Title: "x"}))
-
-	// A build that opens the store without the field names cannot filter reads,
-	// so it refuses to open instead of serving every tenant's rows.
-	_, err = Open(ctx, bdb, Config{})
-	require.ErrorIs(t, err, ErrScopeRequired)
-
-	// A bit this build does not implement is refused as well.
-	require.NoError(t, bdb.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(databaseInfo))
-		raw := b.Get([]byte(capabilitiesKey))
-		require.Len(t, raw, 8)
-		return b.Put([]byte(capabilitiesKey), []byte{0x80, 0, 0, 0, 0, 0, 0, 1})
-	}))
-	_, err = Open(ctx, bdb, Config{
-		ScopeFields: ScopeFields{Tenant: "Tenant", Subject: "Subject", Visible: "Visible"},
-	})
-	require.ErrorIs(t, err, ErrIncompatibleVersion)
 }
 
 func TestScopeConcurrentIsolation(t *testing.T) {

@@ -111,15 +111,9 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 		return nil, wrapError("open", err)
 	}
 
-	if err := s.checkCapabilities(ctx); err != nil {
-		return nil, wrapError("open", err)
-	}
-	s.expiry = cfg.Expiry || s.caps&CapExpiry != 0
-	s.tombstone = cfg.Tombstone || s.caps&CapTombstone != 0
-	s.history = cfg.History || s.caps&CapHistory != 0
-	if err := s.checkScopeConfigured(); err != nil {
-		return nil, wrapError("open", err)
-	}
+	s.expiry = cfg.Expiry
+	s.tombstone = cfg.Tombstone
+	s.history = cfg.History
 
 	if sealedFieldsConfigured(cfg.Fields) {
 		// The field cipher is derived from the store key but is not the value
@@ -191,9 +185,8 @@ type Store struct {
 	// mutated.
 	obs metrics.Observer
 
-	// caps is the validated persisted capability bitmask; expiry, tombstone
-	// and history report which features are active. All are set at Open.
-	caps      uint64
+	// expiry, tombstone and history report which features are active for
+	// this open. They are set at Open from Config.
 	expiry    bool
 	tombstone bool
 	history   bool

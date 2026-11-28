@@ -84,14 +84,6 @@ const (
 	// inodeChildMinSize is the smallest possible child record: a zero-length name
 	// and its inode number.
 	inodeChildMinSize = 4 + 8
-
-	// inodeFormatKey records which inode record layout a filesystem uses. It was
-	// introduced when the gob encoding was replaced, so a filesystem written by an
-	// older build (no marker) is refused instead of being decoded as binary.
-	inodeFormatKey = "inode_format"
-
-	// inodeFormatBinary is the value written by this build.
-	inodeFormatBinary = "bin1"
 )
 
 // appendInodeTime writes one timestamp as seconds and nanoseconds.

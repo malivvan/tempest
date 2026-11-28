@@ -170,7 +170,7 @@ func (n *node) DeleteStructWith(ctx context.Context, data any, opts DeleteOption
 		if err := m.setTombstone(id, at); err != nil {
 			return err
 		}
-		return n.ensureCapability(ctx, tx, CapTombstone)
+		return nil
 	})
 	if err != nil {
 		return wrapError("delete struct", err)

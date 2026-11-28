@@ -121,8 +121,8 @@ func TestSearchPositionsFormatVersion(t *testing.T) {
 	if err := positioned.Upsert(ctx, "b", "green apple"); err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
-	if v := indexVersion(t, bdb, "positioned"); v != FormatVersionPositions {
-		t.Fatalf("version = %d, want %d", v, FormatVersionPositions)
+	if v := indexVersion(t, bdb, "positioned"); v != FormatVersion {
+		t.Fatalf("version = %d, want %d", v, FormatVersion)
 	}
 
 	// Positions survive a reopen, and the meta reports them.

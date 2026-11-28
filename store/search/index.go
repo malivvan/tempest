@@ -172,7 +172,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 			if err := s.saveMeta(b, meta); err != nil {
 				return err
 			}
-			return idx.upgradeFormatVersion(b, meta)
+			return nil
 		}
 		persisted := meta.Analyzer
 		if persisted == "" {
@@ -208,7 +208,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 		if err := idx.adoptMeta(meta, cfg.AllowAnalyzerChange); err != nil {
 			return err
 		}
-		return idx.upgradeFormatVersion(b, meta)
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -244,34 +244,6 @@ func (idx *Index) adoptMeta(meta indexMeta, allowAnalyzerChange bool) error {
 	return nil
 }
 
-// upgradeFormatVersion writes the format revision the index's persisted
-// features require. Each feature is refused by an older build that does not
-// implement it, so a feature added after open must raise the revision in the
-// same transaction as the data that uses it:
-//
-//	5  positions (phrase queries)
-//	4  ownership scope
-//	3  non-default analyzer or retained document text
-//
-// Compression is self-describing and needs no revision.
-func (idx *Index) upgradeFormatVersion(b *bolt.Bucket, meta indexMeta) error {
-	version := uint64(0)
-	switch {
-	case meta.Positions:
-		version = FormatVersionPositions
-	case meta.Scope:
-		version = FormatVersionScope
-	case meta.Analyzer != "" || meta.StoreText:
-		version = FormatVersionAnalyzer
-	default:
-		return nil
-	}
-	if idx.store.readOnly || (idx.store.tx != nil && !idx.store.tx.Writable()) {
-		return nil
-	}
-	return idx.store.raiseVersion(b, version)
-}
-
 // validateBM25 checks the BM25 parameter range.
 func validateBM25(k1, b float64) error {
 	if k1 < 0 {
@@ -304,44 +276,10 @@ func (s *Store) checkVersion(b *bolt.Bucket, readOnly bool) error {
 	for i := len(raw) - 1; i >= 0; i-- {
 		v = v<<8 | uint64(raw[i])
 	}
-	if v != FormatVersion && v != FormatVersionExpiry && v != FormatVersionAnalyzer &&
-		v != FormatVersionScope && v != FormatVersionPositions {
-		return fmt.Errorf("%w: index format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionPositions)
+	if v != FormatVersion {
+		return fmt.Errorf("%w: index format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersion)
 	}
 	return nil
-}
-
-// version returns the persisted format revision, or 0 when the record is
-// absent or malformed.
-func (s *Store) version(b *bolt.Bucket) uint64 {
-	raw := b.Get([]byte(versionKey))
-	if len(raw) != 8 {
-		return 0
-	}
-	var v uint64
-	for i := len(raw) - 1; i >= 0; i-- {
-		v = v<<8 | uint64(raw[i])
-	}
-	return v
-}
-
-// raiseVersion writes version when it is newer than the persisted one. A
-// feature must never lower the revision another feature already raised, so
-// every feature marker goes through here rather than writing its own number.
-func (s *Store) raiseVersion(b *bolt.Bucket, version uint64) error {
-	if s.version(b) >= version {
-		return nil
-	}
-	return s.setVersion(b, version)
-}
-
-// setVersion writes the on-disk format revision.
-func (s *Store) setVersion(b *bolt.Bucket, version uint64) error {
-	var buf [8]byte
-	for i := range buf {
-		buf[i] = byte(version >> (8 * i))
-	}
-	return b.Put([]byte(versionKey), buf[:])
 }
 
 // checkMode validates the plaintext encryption-mode record.
@@ -635,7 +573,7 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		if err := idx.store.saveMeta(b, meta); err != nil {
 			return err
 		}
-		return idx.upgradeFormatVersion(b, meta)
+		return nil
 	}); err != nil {
 		return err
 	}
@@ -759,9 +697,6 @@ func (idx *Index) Reindex(ctx context.Context) (int, error) {
 		idx.storeText = true
 		idx.positions = meta.Positions
 		if err := idx.store.saveMeta(b, meta); err != nil {
-			return err
-		}
-		if err := idx.upgradeFormatVersion(b, meta); err != nil {
 			return err
 		}
 		reindexed = len(work)
@@ -1340,9 +1275,6 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 			stored.Analyzer = restored
 		}
 		if err := s.saveMeta(b, stored); err != nil {
-			return err
-		}
-		if err := idx.upgradeFormatVersion(b, stored); err != nil {
 			return err
 		}
 		docsB := b.Bucket([]byte(docsBucket))

@@ -161,7 +161,7 @@ func TestPutStreamVersionIsTwo(t *testing.T) {
 		for i := len(raw) - 1; i >= 0; i-- {
 			v = v<<8 | uint64(raw[i])
 		}
-		require.Equal(t, object.FormatVersionChunked, v)
+		require.Equal(t, object.FormatVersion, v)
 		return nil
 	}))
 }

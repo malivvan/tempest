@@ -249,7 +249,7 @@ func TestImportRejectsIncompatibleVersion(t *testing.T) {
 	lines := bytes.SplitN(data, []byte("\n"), 2)
 	require.Len(t, lines, 2)
 
-	header := bytes.Replace(lines[0], []byte(`"version":2`), []byte(`"version":99`), 1)
+	header := bytes.Replace(lines[0], []byte(`"version":1`), []byte(`"version":99`), 1)
 	require.NotEqual(t, lines[0], header)
 	mutated := append(append([]byte{}, header...), '\n')
 	mutated = append(mutated, lines[1]...)

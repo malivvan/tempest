@@ -68,10 +68,6 @@ const (
 // so a reopen restores the layout instead of silently reading empty objects.
 const contentTargetsKey = "__content_targets__"
 
-// FormatVersionOutsourced is written when object content lives outside bbolt.
-// Older builds refuse it: they would read an outsourced object as empty.
-const FormatVersionOutsourced uint64 = 4
-
 // OSTarget writes content as files below Root.
 type OSTarget struct {
 	// Root is the directory that holds the content tree.
@@ -592,26 +588,10 @@ func (s *Store) openContentTargets(ctx context.Context, cfg ContentConfig) (*con
 			return nil, err
 		}
 	}
-	if !s.readOnly && s.tx == nil {
-		if err := s.markOutsourced(); err != nil {
-			_ = set.close()
-			return nil, err
-		}
+	if s.scoped {
+		_ = set.close()
+		return nil, fmt.Errorf("%w: outsourced content cannot be combined with ownership scope yet", ErrInvalidConfig)
 	}
 	_ = ctx
 	return set, nil
-}
-
-// markOutsourced writes the outsourced format revision, so a build that does not
-// know it refuses the store instead of reading outsourced objects as empty.
-func (s *Store) markOutsourced() error {
-	if s.scoped {
-		return fmt.Errorf("%w: outsourced content cannot be combined with ownership scope yet", ErrInvalidConfig)
-	}
-	return s.db.Update(func(tx *bolt.Tx) error {
-		if err := s.setVersion(tx, FormatVersionOutsourced); err != nil {
-			return err
-		}
-		return nil
-	})
 }

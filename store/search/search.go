@@ -32,25 +32,6 @@ import (
 // accepts. Any other value fails the open with ErrIncompatibleVersion.
 const FormatVersion uint64 = 1
 
-// FormatVersionExpiry is written when an index carries document expiry
-// metadata. Version 1 indexes still open; version 2 is refused by older
-// builds, so expired documents cannot be served by a build without the filter.
-const FormatVersionExpiry uint64 = 2
-
-// FormatVersionAnalyzer is written when an index uses a non-default analyzer
-// or carries document text for reindexing. Older builds refuse it instead of
-// scoring terms produced by a different analyzer.
-const FormatVersionAnalyzer uint64 = 3
-
-// FormatVersionScope is written when an index stamps ownership scope on its
-// documents. Older builds refuse it instead of serving every tenant's rows.
-const FormatVersionScope uint64 = 4
-
-// FormatVersionPositions is written when an index stores term positions, which
-// phrase queries need. Older builds refuse it instead of returning every
-// document that holds the phrase's terms without checking adjacency.
-const FormatVersionPositions uint64 = 5
-
 // Default BM25 parameters.
 const (
 	DefaultK1 = 1.2

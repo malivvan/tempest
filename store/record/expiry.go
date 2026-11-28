@@ -231,7 +231,7 @@ func (n *node) SetExpiry(ctx context.Context, data any, at time.Time) error {
 				return err
 			}
 		}
-		return n.ensureCapability(ctx, tx, CapExpiry)
+		return nil
 	})
 	if err != nil {
 		return wrapError("set expiry", err)

@@ -82,9 +82,6 @@ func (n *node) appendRevision(ctx context.Context, tx *bolt.Tx, bucket *bolt.Buc
 	if n == nil || n.s == nil || !n.s.history || n.skipHistory {
 		return nil
 	}
-	if err := n.ensureCapability(ctx, tx, CapHistory); err != nil {
-		return err
-	}
 	if at.IsZero() {
 		at = n.s.now()
 	}

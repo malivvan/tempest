@@ -113,7 +113,7 @@ func TestSearchExpiryUpgradesFormatAndReopens(t *testing.T) {
 		}
 		return nil
 	}))
-	require.Equal(t, FormatVersionExpiry, version)
+	require.Equal(t, FormatVersion, version)
 
 	reopened, err := Open(ctx, store.db, Config{})
 	require.NoError(t, err)

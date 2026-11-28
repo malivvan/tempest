@@ -76,19 +76,6 @@ func (f ScopeFields) scopeFieldNames() [3]string {
 	return [3]string{f.Tenant, f.Subject, f.Visible}
 }
 
-// checkScopeConfigured fails closed when the store persisted the scope
-// capability but was opened without ScopeFields: without the field names the
-// reads could not be filtered, so serving data would leak rows across tenants.
-func (s *Store) checkScopeConfigured() error {
-	if s == nil || s.scoped {
-		return nil
-	}
-	if s.caps&CapScope != 0 {
-		return fmt.Errorf("%w: store was written with scoping; set Config.ScopeFields", ErrScopeRequired)
-	}
-	return nil
-}
-
 // scopeGate returns the scope for a scoped operation. An opted-in store without
 // a context scope fails closed instead of returning every tenant's rows.
 func (n *node) scopeGate(ctx context.Context) (Scope, error) {

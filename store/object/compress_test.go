@@ -3,14 +3,12 @@ package object_test
 import (
 	"context"
 	"github.com/malivvan/tempest/internal"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest"
 	"github.com/malivvan/tempest/store/object"
 )
 
@@ -100,30 +98,4 @@ func TestObjectCompressPlaintextAndRotation(t *testing.T) {
 	data, err = again.ReadAll(ctx, "tenant", "k")
 	require.NoError(t, err)
 	require.Equal(t, compressContent(), string(data))
-}
-
-func TestObjectCompressMigrateFromFile(t *testing.T) {
-	ctx := context.Background()
-	st, err := tempest.Open(ctx, filepath.Join(t.TempDir(), "tempest.db"), 0o600, &tempest.Options{
-		Password:   "object-password",
-		KDFTime:    1,
-		KDFMemory:  8 * tempest.MiB,
-		KDFThreads: 1,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
-
-	fsys, err := st.Fstree().Open("blobs")
-	require.NoError(t, err)
-	require.NoError(t, fsys.MkdirAll("/bucket", 0o755))
-	f, err := fsys.Create("/bucket/note.txt")
-	require.NoError(t, err)
-	_, err = f.Write([]byte("hello"))
-	require.NoError(t, err)
-	require.NoError(t, f.Close())
-
-	require.NoError(t, st.Objects().MigrateFromFile(ctx, fsys, "bucket"))
-	data, err := st.Objects().ReadAll(ctx, "bucket", "note.txt")
-	require.NoError(t, err)
-	require.Equal(t, "hello", string(data))
 }

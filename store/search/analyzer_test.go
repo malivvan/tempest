@@ -197,7 +197,7 @@ func TestAnalyzerChangeFailsClosedAndReindex(t *testing.T) {
 		// d1 -> runner, run (the/was are stopwords); d2 -> dog, run, fast.
 		t.Fatalf("Meta.TotalLen = %d, want 5", meta.TotalLen)
 	}
-	// The reindexed index is format 3, so an older build refuses it.
+	// Every index is format 1.
 	if err := bdb.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(internal.SEARCH)).Bucket([]byte("docs"))
 		raw := b.Get([]byte(versionKey))
@@ -205,8 +205,8 @@ func TestAnalyzerChangeFailsClosedAndReindex(t *testing.T) {
 		for i := len(raw) - 1; i >= 0; i-- {
 			version = version<<8 | uint64(raw[i])
 		}
-		if version != FormatVersionAnalyzer {
-			t.Fatalf("version = %d, want %d", version, FormatVersionAnalyzer)
+		if version != FormatVersion {
+			t.Fatalf("version = %d, want %d", version, FormatVersion)
 		}
 		return nil
 	}); err != nil {

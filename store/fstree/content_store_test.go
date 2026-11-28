@@ -98,8 +98,8 @@ func TestContentLayoutPersists(t *testing.T) {
 		t.Fatalf("different layout = %v, want ErrInvalidConfig", err)
 	}
 
-	// The filesystem declares the outsourced revision, so an older build
-	// refuses it rather than reading every file as empty.
+	// The filesystem keeps its layout in the state bucket, so a reopen knows
+	// where its content lives without a format bump.
 	var version uint64
 	if err := db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte("fstree")).Bucket([]byte("docs")).Bucket([]byte("state"))
@@ -111,27 +111,8 @@ func TestContentLayoutPersists(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("read version: %v", err)
 	}
-	if version != FormatVersionOutsourced {
-		t.Fatalf("format version = %d, want %d", version, FormatVersionOutsourced)
-	}
-}
-
-func TestContentLayoutMissingFailsClosed(t *testing.T) {
-	store, db := openContentStore(t)
-	if _, err := store.Open("docs"); err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	// Claim the outsourced revision without a layout record.
-	if err := db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte("fstree")).Bucket([]byte("docs")).Bucket([]byte("state"))
-		var version [8]byte
-		binary.BigEndian.PutUint64(version[:], FormatVersionOutsourced)
-		return b.Put([]byte(formatVersionKey), version[:])
-	}); err != nil {
-		t.Fatalf("write version: %v", err)
-	}
-	if _, err := store.Open("docs"); err != nil {
-		t.Fatalf("Open without a layout = %v, want success with content in bbolt", err)
+	if version != FormatVersion {
+		t.Fatalf("format version = %d, want %d", version, FormatVersion)
 	}
 }
 

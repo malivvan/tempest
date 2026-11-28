@@ -84,9 +84,6 @@ func (g *graphStorage) CreatePropertyIndex(ctx context.Context, spec PropertyInd
 		if err := kindB.Put([]byte(spec.Key), raw); err != nil {
 			return err
 		}
-		if err := g.store.markIndexed(tx); err != nil {
-			return err
-		}
 		w := &writer{reader: reader{store: g.store, b: b, ctx: ctx}}
 		return w.backfill(spec.Kind)
 	})

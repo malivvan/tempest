@@ -112,7 +112,7 @@ func TestVectorExpiryPersistsAndUpgradesFormat(t *testing.T) {
 
 	meta, err := store.LoadCollectionMeta("docs")
 	require.NoError(t, err)
-	require.Equal(t, CollectionFormatVersionExpiry, meta.FormatVersion)
+	require.Equal(t, CollectionFormatVersion, meta.FormatVersion)
 
 	// Reopening the same database sees the expiry and still filters once the
 	// clock passes it.

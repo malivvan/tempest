@@ -2,7 +2,6 @@ package record
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -154,43 +153,6 @@ func TestExpiryDisabledByDefault(t *testing.T) {
 	require.NoError(t, store.One(ctx, "ID", "a", &got))
 }
 
-func TestExpiryCapabilitySurvivesReopenWithoutOption(t *testing.T) {
-	store, bdb := openExpiryStore(t, Config{Expiry: true})
-	ctx := context.Background()
-	now := fixedClock(t, store)
-
-	doc := &expiryDoc{ID: "a", Category: "x"}
-	require.NoError(t, store.Save(ctx, doc))
-	require.NoError(t, store.SetExpiry(ctx, doc, now.Add(-time.Minute)))
-
-	// A build that forgets Config.Expiry still filters, because the capability
-	// bit records that the store contains expiring records.
-	reopened, err := Open(ctx, bdb, Config{})
-	require.NoError(t, err)
-	reopened.SetNow(func() time.Time { return now })
-	err = reopened.One(ctx, "ID", "a", &expiryDoc{})
-	require.ErrorIs(t, err, ErrNotFound)
-}
-
-func TestExpiryUnknownCapabilityFailsClosed(t *testing.T) {
-	store, bdb := openExpiryStore(t, Config{Expiry: true})
-	ctx := context.Background()
-	doc := &expiryDoc{ID: "a", Category: "x"}
-	require.NoError(t, store.Save(ctx, doc))
-	require.NoError(t, store.SetExpiry(ctx, doc, time.Now().Add(time.Hour)))
-
-	raw, err := store.GetBytes(ctx, databaseInfo, capabilitiesKey)
-	require.NoError(t, err)
-	require.Len(t, raw, 8)
-	caps := binary.BigEndian.Uint64(raw) | (1 << 40)
-	raw = make([]byte, 8)
-	binary.BigEndian.PutUint64(raw, caps)
-	require.NoError(t, store.SetBytes(ctx, databaseInfo, capabilitiesKey, raw))
-
-	_, err = Open(ctx, bdb, Config{})
-	require.ErrorIs(t, err, ErrIncompatibleVersion)
-}
-
 func TestExpiryUpdateStillWorksOnExpiredRecord(t *testing.T) {
 	store, _ := openExpiryStore(t, Config{Expiry: true})
 	ctx := context.Background()
@@ -224,7 +186,7 @@ func TestExpiryEncryptedMetadata(t *testing.T) {
 	require.NoError(t, store.Save(ctx, doc))
 	require.NoError(t, store.SetExpiry(ctx, doc, now.Add(time.Hour)))
 
-	reopened, err := Open(ctx, bdb, Config{Secret: secret, EncryptValues: true, EncryptMetadata: true})
+	reopened, err := Open(ctx, bdb, Config{Secret: secret, EncryptValues: true, EncryptMetadata: true, Expiry: true})
 	require.NoError(t, err)
 	reopened.SetNow(func() time.Time { return now })
 	at, ok, err := reopened.Expiry(ctx, doc)

@@ -43,11 +43,6 @@ const (
 	// no children in its blob (they live in the dirents bucket), so a snapshot
 	// without this bucket would restore an unreadable tree.
 	snapshotDirentsBucket = "dirents"
-
-	// FormatVersionSnapshots is written when a filesystem carries durable
-	// snapshots. An older build refuses it instead of restoring an empty
-	// filesystem.
-	FormatVersionSnapshots uint64 = 3
 )
 
 // ErrSnapshotUnsupported reports a snapshot request on a filesystem whose content
@@ -174,22 +169,6 @@ func (b *fsBucket) readSnapshotManifest(snap *bolt.Bucket) (snapshotManifest, er
 	return m, nil
 }
 
-// ensureSnapshotFormat raises the filesystem revision the first time a snapshot is
-// written, so a build without snapshot support refuses the filesystem instead of
-// restoring an empty one.
-func (b *fsBucket) ensureSnapshotFormat() error {
-	if !b.state.Writable() {
-		return nil
-	}
-	raw := b.state.Get([]byte(formatVersionKey))
-	if len(raw) == 8 && binary.BigEndian.Uint64(raw) >= FormatVersionSnapshots {
-		return nil
-	}
-	var buf [8]byte
-	binary.BigEndian.PutUint64(buf[:], FormatVersionSnapshots)
-	return b.state.Put([]byte(formatVersionKey), buf[:])
-}
-
 // writeSnapshot copies the live inodes, symlink targets and ordered content hashes
 // into a new snapshot bucket and pins every chunk it references. The caller
 // supplies the manifest fields it knows; the counts and version are filled in here.
@@ -288,9 +267,6 @@ func (b *fsBucket) writeSnapshot(id string, m snapshotManifest) (snapshotManifes
 	m.Inodes = inodeCount
 	m.Chunks = chunkCount
 	if err := b.putSnapshotManifest(snap, m); err != nil {
-		return m, err
-	}
-	if err := b.ensureSnapshotFormat(); err != nil {
 		return m, err
 	}
 	return m, nil

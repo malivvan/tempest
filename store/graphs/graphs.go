@@ -52,15 +52,8 @@ import (
 	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
-	hrecord "github.com/malivvan/tempest/store/record"
 	bolt "go.etcd.io/bbolt"
 )
-
-// FormatVersionIndexed is the graph-store format revision that records a
-// declared property index. It is written only when an index is created, so a
-// graph without indexes keeps revision 1 byte-identically; an older build
-// refuses it instead of ignoring the index.
-const FormatVersionIndexed uint64 = 2
 
 // FormatVersion is the on-disk graph-store format revision this build writes
 // and accepts.
@@ -450,20 +443,6 @@ func (s *Store) ensureMeta(ctx context.Context) error {
 	})
 }
 
-// markIndexed raises the graph-store format revision to the indexed one. It runs
-// inside the transaction that declares the first index.
-func (s *Store) markIndexed(tx *bolt.Tx) error {
-	root := s.rootBucket(tx)
-	if root == nil {
-		return fmt.Errorf("%w: missing root bucket", ErrIncompatibleVersion)
-	}
-	var buf [8]byte
-	for i := range buf {
-		buf[i] = byte(FormatVersionIndexed >> (8 * i))
-	}
-	return root.Put([]byte(versionKey), buf[:])
-}
-
 func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 	raw := root.Get([]byte(versionKey))
 	if raw == nil {
@@ -485,8 +464,8 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 		for i := len(raw) - 1; i >= 0; i-- {
 			v = v<<8 | uint64(raw[i])
 		}
-		if v != FormatVersion && v != FormatVersionIndexed {
-			return fmt.Errorf("%w: graph format %d, this build supports %d and %d", ErrIncompatibleVersion, v, FormatVersion, FormatVersionIndexed)
+		if v != FormatVersion {
+			return fmt.Errorf("%w: graph format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersion)
 		}
 	}
 
@@ -667,24 +646,6 @@ func (s *Store) Drop(ctx context.Context, name string) error {
 		}
 	}
 	return nil
-}
-
-// MigrateFromRecord copies a graph that was stored in the legacy record-backed
-// layout into the named independent graph. It copies live records and the full
-// closed-version history, and is idempotent.
-//
-// The legacy data is read with New, which pins the original bucket names
-// and codec; this package never reinterprets it in place.
-func (s *Store) MigrateFromRecord(ctx context.Context, name string, rec *hrecord.Store, prefix ...string) error {
-	if rec == nil {
-		return ErrNilParam
-	}
-	src := New(rec, WithPrefix(prefix...))
-	dst, err := s.Open(name)
-	if err != nil {
-		return err
-	}
-	return Copy(ctx, src, dst)
 }
 
 // digestOf returns the SHA-256 of data, or nil when empty.

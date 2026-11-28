@@ -225,45 +225,6 @@ func TestRootStoreAccessAndTransactions(t *testing.T) {
 	}
 }
 
-func TestMigrateFromFile(t *testing.T) {
-	ctx := context.Background()
-	store, err := tempest.Open(ctx, filepath.Join(t.TempDir(), "tempest.db"), 0o600, &tempest.Options{
-		Password:   "object-password",
-		KDFTime:    1,
-		KDFMemory:  8 * tempest.MiB,
-		KDFThreads: 1,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-
-	fsys, err := store.Fstree().Open("objects")
-	require.NoError(t, err)
-	require.NoError(t, fsys.MkdirAll("/bucket/dir", 0o755))
-	for name, body := range map[string]string{
-		"/bucket/a.txt":     "alpha",
-		"/bucket/dir/b.txt": "beta",
-	} {
-		f, err := fsys.Create(name)
-		require.NoError(t, err)
-		_, err = f.Write([]byte(body))
-		require.NoError(t, err)
-		require.NoError(t, f.Close())
-	}
-
-	require.NoError(t, store.Objects().MigrateFromFile(ctx, fsys, "bucket"))
-	got, err := store.Objects().ReadAll(ctx, "bucket", "a.txt")
-	require.NoError(t, err)
-	require.Equal(t, "alpha", string(got))
-	got, err = store.Objects().ReadAll(ctx, "bucket", "dir/b.txt")
-	require.NoError(t, err)
-	require.Equal(t, "beta", string(got))
-
-	// The source is untouched.
-	body, err := fsys.ReadFile("/bucket/a.txt")
-	require.NoError(t, err)
-	require.Equal(t, "alpha", string(body))
-}
-
 func TestEncryptionAndVersion(t *testing.T) {
 	ctx := context.Background()
 	secret := []byte("0123456789abcdef0123456789abcdef")

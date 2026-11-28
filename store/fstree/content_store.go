@@ -1,7 +1,6 @@
 package fstree
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"path"
@@ -69,11 +68,6 @@ func (fs *FS) readContentGen() (string, error) {
 	return gen, err
 }
 
-// FormatVersionOutsourced is written when a filesystem keeps its content outside
-// bbolt. A build that does not know it refuses the open instead of reading every
-// file as empty.
-const FormatVersionOutsourced uint64 = 2
-
 // readContentLayout returns the stored layout, if any.
 func (fs *FS) readContentLayout() (raw []byte, err error) {
 	err = fs.view(func(tx *bolt.Tx) error {
@@ -89,9 +83,8 @@ func (fs *FS) readContentLayout() (raw []byte, err error) {
 	return raw, err
 }
 
-// writeContentLayout stores the layout and raises the format revision in one
-// transaction, so a filesystem never claims to be outsourced without saying
-// where its content is.
+// writeContentLayout stores the layout in one transaction, so a filesystem
+// never claims to be outsourced without saying where its content is.
 func (fs *FS) writeContentLayout(cfg ContentConfig) error {
 	raw, err := cfg.Encode()
 	if err != nil {
@@ -105,12 +98,7 @@ func (fs *FS) writeContentLayout(cfg ContentConfig) error {
 		if b == nil {
 			return fmt.Errorf("%w: filesystem bucket missing", ErrInvalidConfig)
 		}
-		if err := b.state.Put([]byte(contentLayoutKey), raw); err != nil {
-			return err
-		}
-		var version [8]byte
-		binary.BigEndian.PutUint64(version[:], FormatVersionOutsourced)
-		return b.state.Put([]byte(formatVersionKey), version[:])
+		return b.state.Put([]byte(contentLayoutKey), raw)
 	})
 }
 

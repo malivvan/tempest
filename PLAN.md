@@ -249,6 +249,11 @@ Notes:
 
 ## 4. Phase 0 — versioning reset to a single v1
 
+**Status:** done. `record`, `fstree`, `search`, `vector`, `graphs`, `object` and
+the export container each write and accept a single v1; the capability bitmask,
+the extra format revisions, the inode-format marker and the legacy migration
+readers (`MigrateFromRecord`, `MigrateFromFile`) are gone.
+
 **Goal:** delete every multi-version path, migration and legacy codec so each
 store has exactly one `FormatVersion == 1` and writes it unconditionally. The
 pre-release flag means breaking old on-disk data is fine.

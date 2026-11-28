@@ -534,15 +534,13 @@ func TestValidateName(t *testing.T) {
 	require.NoError(t, validateName("ok"))
 }
 
-// TestCopyAndMigrateGuards locks in the nil-argument guards of Copy and
-// MigrateFromRecord.
-func TestCopyAndMigrateGuards(t *testing.T) {
+// TestCopyGuards locks in the nil-argument guards of Copy.
+func TestCopyGuards(t *testing.T) {
 	ctx := context.Background()
 	require.ErrorIs(t, Copy(ctx, nil, nil), ErrInvalidRequest)
-	g, s, _, _ := newBoltGraph(t)
+	g, _, _, _ := newBoltGraph(t)
 	require.ErrorIs(t, Copy(ctx, g, nil), ErrInvalidRequest)
 	require.ErrorIs(t, Copy(ctx, &Graph{}, g), ErrInvalidRequest)
-	require.ErrorIs(t, s.MigrateFromRecord(ctx, "x", nil), ErrNilParam)
 }
 
 // TestStoreMetaMalformed locks in that malformed version and mode records fail

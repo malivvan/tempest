@@ -1295,8 +1295,8 @@ func (s *Store) LoadCollectionMeta(name string) (*CollectionMeta, error) {
 		if err := json.Unmarshal(plain, &meta); err != nil {
 			return err
 		}
-		if meta.FormatVersion > CollectionFormatVersionNamed {
-			return fmt.Errorf("%w: collection %q has format version %d, this build supports %d", ErrInvalidConfig, name, meta.FormatVersion, CollectionFormatVersionNamed)
+		if meta.FormatVersion > CollectionFormatVersion {
+			return fmt.Errorf("%w: collection %q has format version %d, this build supports %d", ErrInvalidConfig, name, meta.FormatVersion, CollectionFormatVersion)
 		}
 		return nil
 	})

@@ -10,8 +10,7 @@
 // existed: Put
 // installs a complete object atomically, Get returns a reader, Delete is a
 // no-op for a missing key, Move relocates one key, and Stat/List report the
-// size and ETag. Existing file-backed blobs are not abandoned: the fstree store
-// still holds them and MigrateFromFile copies a bucket into this store.
+// size and ETag.
 package object
 
 import (
@@ -35,7 +34,6 @@ import (
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
-	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
 )
@@ -43,14 +41,6 @@ import (
 // FormatVersion is the on-disk object-store format revision this build writes
 // and accepts.
 const FormatVersion uint64 = 1
-
-// FormatVersionChunked is written when objects may be stored as chunks. Older
-// builds refuse it, so they cannot read a chunked object as an empty blob.
-const FormatVersionChunked uint64 = 2
-
-// FormatVersionScoped is written when object records carry ownership scope.
-// Older builds refuse it instead of serving every tenant's objects.
-const FormatVersionScoped uint64 = 3
 
 // DefaultChunkSize is the plaintext chunk size used by PutStream.
 const DefaultChunkSize = 1 << 20
@@ -507,13 +497,9 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 		if readOnly {
 			return fmt.Errorf("%w: missing version record", ErrIncompatibleVersion)
 		}
-		version := FormatVersion
-		if s.scoped {
-			version = FormatVersionScoped
-		}
 		var buf [8]byte
 		for i := range buf {
-			buf[i] = byte(version >> (8 * i))
+			buf[i] = byte(FormatVersion >> (8 * i))
 		}
 		if err := root.Put([]byte(versionKey), buf[:]); err != nil {
 			return err
@@ -526,19 +512,8 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 		for i := len(raw) - 1; i >= 0; i-- {
 			v = v<<8 | uint64(raw[i])
 		}
-		if v != FormatVersion && v != FormatVersionChunked && v != FormatVersionScoped && v != FormatVersionOutsourced {
-			return fmt.Errorf("%w: object format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionOutsourced)
-		}
-		if s.readOnly || s.tx != nil {
-			// A read-only or bound view still refuses a mismatch, it just
-			// cannot rewrite the record.
-			if (v == FormatVersionScoped) != s.scoped {
-				return fmt.Errorf("%w: object store was created with Scope=%t", ErrInvalidConfig, v == FormatVersionScoped)
-			}
-		} else if v != FormatVersionScoped && s.scoped {
-			return fmt.Errorf("%w: object store was not created with scoping", ErrInvalidConfig)
-		} else if v == FormatVersionScoped && !s.scoped {
-			return fmt.Errorf("%w: object store was created with Scope=true", ErrInvalidConfig)
+		if v != FormatVersion {
+			return fmt.Errorf("%w: object format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersion)
 		}
 	}
 
@@ -1093,44 +1068,6 @@ func (s *Store) replay(entries []ledger.Entry) error {
 		}
 	}
 	return nil
-}
-
-// MigrateFromFile copies every object in a file-backed blob bucket into this
-// store. The fstree store continues to hold the originals; nothing is deleted.
-// It is the explicit migration path for data written by the previous blob
-// implementation.
-func (s *Store) MigrateFromFile(ctx context.Context, fsys *fstree.FS, bucket string) error {
-	if s == nil || s.db == nil {
-		return ErrNoStore
-	}
-	if fsys == nil {
-		return errors.New("object: migrate: file system is required")
-	}
-	if err := validateBucket(bucket); err != nil {
-		return err
-	}
-	root := path.Join("/", bucket)
-	if _, err := fsys.Stat(root); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("object: migrate %q: %w", bucket, err)
-	}
-	return fstree.Walk(fsys, root, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		data, err := fsys.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		key := strings.TrimPrefix(p, root+"/")
-		_, err = s.Put(ctx, bucket, key, bytes.NewReader(data), int64(len(data)), "")
-		return err
-	})
 }
 
 func ctxErr(ctx context.Context) error {
