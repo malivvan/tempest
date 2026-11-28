@@ -1916,7 +1916,7 @@ The object store ports the same idea onto `ContentFS`-style targets:
   (`OSTarget{Root, Perm}`), `s3` (`S3Target{Bucket, Region, Endpoint, Prefix,
   UsePathStyle, credentials}`) and `http` (`HTTPTarget{BaseURL, Token, Timeout,
   Client}`), implemented in `store/object/targets.go` (`s3` reuses
-  `store/fstree/s3fs`).
+  `fstree.NewS3FS`).
 - Placement is a stable FNV-1a hash of `bucket/key` modulo the target count, so
   an object always resolves to the same target and appending a target never
   moves existing content.
