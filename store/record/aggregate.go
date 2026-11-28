@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/malivvan/tempest/internal/codec"
+	"github.com/malivvan/tempest/internal/msgp"
 	"math"
 	"sort"
 	"time"
@@ -478,7 +478,7 @@ func percentile(values []float64, p float64) float64 {
 
 // canonicalKey encodes group-by values into a stable map key.
 func canonicalKey(values []any) string {
-	raw, err := codec.Marshal(values)
+	raw, err := msgp.Marshal(values)
 	if err != nil {
 		// Fall back to a type-tagged rendering for values JSON cannot encode.
 		out := make([]string, len(values))

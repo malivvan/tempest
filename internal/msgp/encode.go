@@ -94,10 +94,15 @@ func (e *Encoder) Writer() io.Writer {
 }
 
 // Reset discards any buffered data, resets all state, and switches the writer to write to w.
+//
+// The reset installs tempest's profile: map keys are sorted so a value encodes
+// deterministically, and the `json` struct tag is used as a field-name fallback
+// (a `msgp` tag wins). Both are cleared by nothing else, so a caller cannot lose
+// them by reusing an encoder.
 func (e *Encoder) Reset(w io.Writer) {
 	e.ResetWriter(w)
-	e.flags = 0
-	e.structTag = ""
+	e.flags = sortMapKeysFlag
+	e.structTag = "json"
 }
 
 func (e *Encoder) ResetWriter(w io.Writer) {

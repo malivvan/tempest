@@ -89,7 +89,9 @@ func NewDecoder(r io.Reader) *Decoder {
 func (d *Decoder) Reset(r io.Reader) {
 	d.ResetReader(r)
 	d.flags = 0
-	d.structTag = ""
+	// The decoder mirrors the encoder's field-name rule: a `msgp` tag wins, the
+	// `json` tag is the fallback.
+	d.structTag = "json"
 }
 
 func (d *Decoder) ResetReader(r io.Reader) {

@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/malivvan/tempest/internal/codec"
+	"github.com/malivvan/tempest/internal/msgp"
 )
 
 // msgpCodecName is the stable identifier stored in bucket metadata. It must not
@@ -29,12 +29,12 @@ type msgpCodec struct{}
 
 // Marshal encodes v.
 func (msgpCodec) Marshal(v interface{}) ([]byte, error) {
-	return codec.Marshal(v)
+	return msgp.Marshal(v)
 }
 
 // Unmarshal decodes b into v.
 func (msgpCodec) Unmarshal(b []byte, v interface{}) error {
-	return codec.Unmarshal(b, v)
+	return msgp.Unmarshal(b, v)
 }
 
 // Name returns the codec identifier stored in tempest metadata.
@@ -44,15 +44,15 @@ func (msgpCodec) Name() string {
 
 // UnmarshalProjected decodes only the requested top-level fields.
 func (msgpCodec) UnmarshalProjected(b []byte, fields []string, v any) error {
-	var raw map[string]codec.RawMessage
-	if err := codec.Unmarshal(b, &raw); err != nil {
+	var raw map[string]msgp.RawMessage
+	if err := msgp.Unmarshal(b, &raw); err != nil {
 		return err
 	}
 	dest := reflect.ValueOf(v)
 	if !dest.IsValid() || dest.Kind() != reflect.Pointer || dest.IsNil() || dest.Elem().Kind() != reflect.Struct {
 		// The caller expects a struct; decode the whole value instead of
 		// guessing at a projection.
-		return codec.Unmarshal(b, v)
+		return msgp.Unmarshal(b, v)
 	}
 	elem := dest.Elem()
 	elem.Set(reflect.Zero(elem.Type()))
@@ -71,7 +71,7 @@ func (msgpCodec) UnmarshalProjected(b []byte, fields []string, v any) error {
 		if !target.CanAddr() {
 			return fmt.Errorf("record: projected field %q is not settable", requested)
 		}
-		if err := codec.Unmarshal(rawValue, target.Addr().Interface()); err != nil {
+		if err := msgp.Unmarshal(rawValue, target.Addr().Interface()); err != nil {
 			return err
 		}
 	}

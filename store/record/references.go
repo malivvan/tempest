@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/malivvan/tempest/internal/codec"
+	"github.com/malivvan/tempest/internal/msgp"
 	"reflect"
 
 	bolt "go.etcd.io/bbolt"
@@ -74,7 +74,7 @@ func (n *node) registerRefSchema(tx *bolt.Tx, cfg *structConfig) error {
 	if cfg.ID != nil {
 		schema.IDField = cfg.ID.Name
 	}
-	raw, err := codec.Marshal(schema)
+	raw, err := msgp.Marshal(schema)
 	if err != nil {
 		return fmt.Errorf("record: encode reference schema: %w", err)
 	}
@@ -123,7 +123,7 @@ func (n *node) inboundRefs(tx *bolt.Tx, targetBucket string) ([]refRelation, err
 			return nil
 		}
 		var schema refSchema
-		if err := codec.Unmarshal(v, &schema); err != nil {
+		if err := msgp.Unmarshal(v, &schema); err != nil {
 			return fmt.Errorf("record: decode reference schema %q: %w", k, err)
 		}
 		source := string(k[len(refSchemaPrefix):])

@@ -1,8 +1,10 @@
-package codec
+package msgp_test
 
 import (
 	"bytes"
 	"testing"
+
+	"github.com/malivvan/tempest/internal/msgp"
 	"time"
 )
 
@@ -14,25 +16,25 @@ type chatty struct {
 
 // TestMarshalIsDeterministic pins the reason the profile exists: the same value
 // encodes to the same bytes every time, whatever order a map was built in.
-func TestMarshalIsDeterministic(t *testing.T) {
+func TestProfileMarshalIsDeterministic(t *testing.T) {
 	first := chatty{Name: "a", Age: 3, Tags: map[string]string{"z": "1", "a": "2", "m": "3"}}
 	second := chatty{Name: "a", Age: 3, Tags: map[string]string{"m": "3", "z": "1", "a": "2"}}
 
-	a, err := Marshal(first)
+	a, err := msgp.Marshal(first)
 	if err != nil {
-		t.Fatalf("Marshal: %v", err)
+		t.Fatalf("msgp.Marshal: %v", err)
 	}
-	b, err := Marshal(second)
+	b, err := msgp.Marshal(second)
 	if err != nil {
-		t.Fatalf("Marshal: %v", err)
+		t.Fatalf("msgp.Marshal: %v", err)
 	}
 	if !bytes.Equal(a, b) {
 		t.Fatalf("map key order leaked into the encoding:\n%x\n%x", a, b)
 	}
 	for i := 0; i < 3; i++ {
-		again, err := Marshal(first)
+		again, err := msgp.Marshal(first)
 		if err != nil {
-			t.Fatalf("Marshal: %v", err)
+			t.Fatalf("msgp.Marshal: %v", err)
 		}
 		if !bytes.Equal(a, again) {
 			t.Fatalf("encoding is not stable across calls")
@@ -42,14 +44,14 @@ func TestMarshalIsDeterministic(t *testing.T) {
 
 // TestJSONTagFallback pins the field-naming rule: the json tag names the field
 // when there is no msgpack tag.
-func TestJSONTagFallback(t *testing.T) {
-	raw, err := Marshal(&chatty{Name: "alice", Age: 30})
+func TestProfileJSONTagFallback(t *testing.T) {
+	raw, err := msgp.Marshal(&chatty{Name: "alice", Age: 30})
 	if err != nil {
-		t.Fatalf("Marshal: %v", err)
+		t.Fatalf("msgp.Marshal: %v", err)
 	}
 	var decoded map[string]any
-	if err := Unmarshal(raw, &decoded); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
+	if err := msgp.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("msgp.Unmarshal: %v", err)
 	}
 	for _, key := range []string{"name", "age"} {
 		if _, ok := decoded[key]; !ok {
@@ -60,7 +62,7 @@ func TestJSONTagFallback(t *testing.T) {
 
 // TestRoundTrip covers values the record store persists: scalars, slices, maps
 // and timestamps.
-func TestRoundTrip(t *testing.T) {
+func TestProfileRoundTrip(t *testing.T) {
 	type value struct {
 		At    time.Time         `json:"at"`
 		Names []string          `json:"names"`
@@ -73,13 +75,13 @@ func TestRoundTrip(t *testing.T) {
 		Meta:  map[string]string{"k": "v"},
 		Count: -42,
 	}
-	raw, err := Marshal(in)
+	raw, err := msgp.Marshal(in)
 	if err != nil {
-		t.Fatalf("Marshal: %v", err)
+		t.Fatalf("msgp.Marshal: %v", err)
 	}
 	var out value
-	if err := Unmarshal(raw, &out); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
+	if err := msgp.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("msgp.Unmarshal: %v", err)
 	}
 	if !in.At.Equal(out.At) {
 		t.Fatalf("At = %v, want %v", out.At, in.At)
@@ -90,18 +92,18 @@ func TestRoundTrip(t *testing.T) {
 }
 
 // TestRawMessage pins the deferred-decoding helper used by projections.
-func TestRawMessage(t *testing.T) {
-	raw, err := Marshal(&chatty{Name: "alice", Age: 30})
+func TestProfileRawMessage(t *testing.T) {
+	raw, err := msgp.Marshal(&chatty{Name: "alice", Age: 30})
 	if err != nil {
-		t.Fatalf("Marshal: %v", err)
+		t.Fatalf("msgp.Marshal: %v", err)
 	}
-	var fields map[string]RawMessage
-	if err := Unmarshal(raw, &fields); err != nil {
-		t.Fatalf("Unmarshal into RawMessage map: %v", err)
+	var fields map[string]msgp.RawMessage
+	if err := msgp.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("msgp.Unmarshal into msgp.RawMessage map: %v", err)
 	}
 	var name string
-	if err := Unmarshal(fields["name"], &name); err != nil {
-		t.Fatalf("Unmarshal field: %v", err)
+	if err := msgp.Unmarshal(fields["name"], &name); err != nil {
+		t.Fatalf("msgp.Unmarshal field: %v", err)
 	}
 	if name != "alice" {
 		t.Fatalf("name = %q", name)
@@ -110,21 +112,21 @@ func TestRawMessage(t *testing.T) {
 
 // TestStreamMatchesMarshal pins that the stream helpers use the same profile as
 // the slice helpers.
-func TestStreamMatchesMarshal(t *testing.T) {
+func TestProfileStreamMatchesMarshal(t *testing.T) {
 	in := chatty{Name: "a", Age: 1, Tags: map[string]string{"z": "1", "a": "2"}}
-	want, err := Marshal(in)
+	want, err := msgp.Marshal(in)
 	if err != nil {
-		t.Fatalf("Marshal: %v", err)
+		t.Fatalf("msgp.Marshal: %v", err)
 	}
 	var buf bytes.Buffer
-	if err := NewEncoder(&buf).Encode(in); err != nil {
+	if err := msgp.NewEncoder(&buf).Encode(in); err != nil {
 		t.Fatalf("Encode: %v", err)
 	}
 	if !bytes.Equal(want, buf.Bytes()) {
-		t.Fatalf("stream bytes differ from Marshal bytes")
+		t.Fatalf("stream bytes differ from msgp.Marshal bytes")
 	}
 	var out chatty
-	if err := NewDecoder(bytes.NewReader(buf.Bytes())).Decode(&out); err != nil {
+	if err := msgp.NewDecoder(bytes.NewReader(buf.Bytes())).Decode(&out); err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
 	if out.Name != "a" || out.Tags["a"] != "2" {
