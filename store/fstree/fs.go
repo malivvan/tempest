@@ -198,6 +198,9 @@ func initFS(db *bolt.DB, bound *bolt.Tx, forceReadOnly bool, bucketpath string, 
 		}
 		b := newFsBucket(bb)
 		b.enc = enc
+		if err := checkInodeFormat(b, readOnly); err != nil {
+			return err
+		}
 		if err := checkFormatVersion(b); err != nil {
 			return err
 		}
@@ -301,6 +304,29 @@ func (fs *FS) Close() error {
 // BoltDB. Call this before any file operations.
 func (fs *FS) SetContentFS(contentFS ContentFS) {
 	fs.contentFS = contentFS
+}
+
+// checkInodeFormat validates the persisted inode-record layout, writing the
+// current marker for a brand-new filesystem. A filesystem that already carries
+// a format version but no marker was written with the older gob inode encoding,
+// which this build no longer reads: it is refused rather than misdecoded.
+func checkInodeFormat(b *fsBucket, readOnly bool) error {
+	raw := b.state.Get([]byte(inodeFormatKey))
+	if raw != nil {
+		if string(raw) != inodeFormatBinary {
+			return fmt.Errorf("%w: unknown inode format %q", ErrIncompatibleVersion, raw)
+		}
+		return nil
+	}
+	if b.state.Get([]byte(formatVersionKey)) != nil {
+		return fmt.Errorf("%w: filesystem predates the binary inode codec", ErrIncompatibleVersion)
+	}
+	if readOnly {
+		// A read-only open cannot write the marker, and a filesystem with
+		// neither a version nor an inode format has not been initialized yet.
+		return fmt.Errorf("%w: filesystem predates the binary inode codec", ErrIncompatibleVersion)
+	}
+	return b.state.Put([]byte(inodeFormatKey), []byte(inodeFormatBinary))
 }
 
 // checkFormatVersion validates the persisted format revision, writing the
