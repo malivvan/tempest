@@ -6,13 +6,13 @@
 
 package blake2b
 
-import "github.com/malivvan/tempest/internal/cpu"
+import "github.com/malivvan/tempest/internal/cpuid"
 
 //go:noescape
 func hashBlocksVX(h *[8]uint64, c *[2]uint64, flag uint64, blocks []byte)
 
 func hashBlocks(h *[8]uint64, c *[2]uint64, flag uint64, blocks []byte) {
-	if cpu.Loong64.HasLSX {
+	if cpuid.Loong64.HasLSX {
 		hashBlocksVX(h, c, flag, blocks)
 	} else {
 		hashBlocksGeneric(h, c, flag, blocks)

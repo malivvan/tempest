@@ -5,7 +5,7 @@
 // Package cpu provides the small subset of processor feature detection that
 // the in-tree Argon2 and BLAKE2b implementations need. It replaces the
 // external CPU feature-detection package for those packages.
-package cpu
+package cpuid
 
 // X86 contains the x86/amd64 features used by the bundled hash code. Flags
 // are false on non-x86 platforms or when the compiler/runtime combination does

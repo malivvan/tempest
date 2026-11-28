@@ -6,13 +6,13 @@
 
 package argon2
 
-import "github.com/malivvan/tempest/internal/cpu"
+import "github.com/malivvan/tempest/internal/cpuid"
 
 func init() {
 	// useLSX (declared in blamka_generic.go) gates the LSX vector path.
 	// If the running CPU lacks LSX support, processBlockVX falls back
 	// to processBlockGeneric.
-	useLSX = cpu.Loong64.HasLSX
+	useLSX = cpuid.Loong64.HasLSX
 }
 
 //go:noescape

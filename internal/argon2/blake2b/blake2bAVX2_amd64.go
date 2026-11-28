@@ -6,12 +6,12 @@
 
 package blake2b
 
-import "github.com/malivvan/tempest/internal/cpu"
+import "github.com/malivvan/tempest/internal/cpuid"
 
 func init() {
-	useAVX2 = cpu.X86.HasAVX2
-	useAVX = cpu.X86.HasAVX
-	useSSE4 = cpu.X86.HasSSE41
+	useAVX2 = cpuid.X86.HasAVX2
+	useAVX = cpuid.X86.HasAVX
+	useSSE4 = cpuid.X86.HasSSE41
 }
 
 //go:noescape

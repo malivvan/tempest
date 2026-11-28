@@ -1,4 +1,4 @@
-package cpu
+package cpuid
 
 import "testing"
 
