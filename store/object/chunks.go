@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
 )
@@ -238,6 +239,33 @@ func (s *Store) PutStream(ctx context.Context, bucket, key string, r io.Reader, 
 		if err != nil {
 			return err
 		}
+		value := sealed
+		if s.scoped {
+			if old := b.Get([]byte(okey)); old != nil {
+				var previous record
+				if err := s.recordFromRaw(old, &previous); err != nil {
+					return err
+				}
+				if err := s.requireVisible(ctx, previous); err != nil {
+					return err
+				}
+				rec.Tenant, rec.Subject, rec.Visible = previous.Tenant, previous.Subject, previous.Visible
+			} else {
+				sc, err := scope.Require(ctx)
+				if err != nil {
+					return err
+				}
+				values := sc.Values()
+				rec.Tenant, rec.Subject, rec.Visible = values.Tenant, values.Subject, values.Visible
+			}
+			raw, err := json.Marshal(rec)
+			if err != nil {
+				return err
+			}
+			if value, err = s.seal(raw); err != nil {
+				return err
+			}
+		}
 		if old := b.Get([]byte(okey)); old != nil {
 			var previous record
 			if err := s.recordFromRaw(old, &previous); err != nil {
@@ -247,7 +275,7 @@ func (s *Store) PutStream(ctx context.Context, bucket, key string, r io.Reader, 
 				return err
 			}
 		}
-		if err := b.Put([]byte(okey), sealed); err != nil {
+		if err := b.Put([]byte(okey), value); err != nil {
 			return err
 		}
 		if err := s.setVersion(tx, FormatVersionChunked); err != nil {
@@ -297,6 +325,9 @@ func (s *Store) GetRange(ctx context.Context, bucket, key string, off, n int64) 
 		}
 		var rec record
 		if err := s.getRecord(b, okey, &rec); err != nil {
+			return err
+		}
+		if err := s.requireVisible(ctx, rec); err != nil {
 			return err
 		}
 		out, err = s.readRange(tx, &rec, off, n)

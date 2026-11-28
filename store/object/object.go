@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/internal/compress"
+	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/fstree"
@@ -46,6 +47,10 @@ const FormatVersion uint64 = 1
 // FormatVersionChunked is written when objects may be stored as chunks. Older
 // builds refuse it, so they cannot read a chunked object as an empty blob.
 const FormatVersionChunked uint64 = 2
+
+// FormatVersionScoped is written when object records carry ownership scope.
+// Older builds refuse it instead of serving every tenant's objects.
+const FormatVersionScoped uint64 = 3
 
 // DefaultChunkSize is the plaintext chunk size used by PutStream.
 const DefaultChunkSize = 1 << 20
@@ -114,6 +119,12 @@ type Config struct {
 	// recorded in the store's mode byte and a mismatch fails closed.
 	Dedup bool
 
+	// Scope opts into store-enforced ownership: Put stamps the context scope on
+	// the object record and every read returns only the objects the reading
+	// scope may see. A scoped store without a context scope fails closed, and
+	// opening a scoped store without Scope (or vice versa) fails closed too.
+	Scope bool
+
 	// Trace, when non-nil, receives one entry per committed object write.
 	Trace ledger.Sink
 
@@ -148,6 +159,8 @@ type Store struct {
 	readOnly bool
 	// dedup stores object content content-addressed and reference-counted.
 	dedup bool
+	// scoped reports whether this open stamps and filters ownership scope.
+	scoped bool
 
 	// rotMu serializes rotation against normal operations.
 	rotMu sync.RWMutex
@@ -188,6 +201,9 @@ type record struct {
 	CreatedAt   time.Time         `json:"created_at,omitempty"`
 	ChunkSize   int               `json:"chunk_size,omitempty"`
 	Chunks      []string          `json:"chunks,omitempty"`
+	Tenant      string            `json:"tenant,omitempty"`
+	Subject     string            `json:"subject,omitempty"`
+	Visible     string            `json:"visible,omitempty"`
 }
 
 // Open creates a Store over an already-open bbolt database. The caller owns db
@@ -228,6 +244,7 @@ func open(ctx context.Context, bdb *bolt.DB, cfg Config, readOnly bool) (*Store,
 		obs:      cfg.Metrics,
 		readOnly: readOnly,
 		dedup:    cfg.Dedup,
+		scoped:   cfg.Scope,
 	}
 	s.enc.Store(enc)
 	if err := s.ensureMeta(ctx); err != nil {
@@ -322,6 +339,7 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		obs:      s.obs,
 		readOnly: s.readOnly,
 		dedup:    s.dedup,
+		scoped:   s.scoped,
 	}
 }
 
@@ -339,6 +357,7 @@ func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
 		obs:      s.obs,
 		readOnly: s.readOnly,
 		dedup:    s.dedup,
+		scoped:   s.scoped,
 	}
 }
 
@@ -467,9 +486,13 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 		if readOnly {
 			return fmt.Errorf("%w: missing version record", ErrIncompatibleVersion)
 		}
+		version := FormatVersion
+		if s.scoped {
+			version = FormatVersionScoped
+		}
 		var buf [8]byte
 		for i := range buf {
-			buf[i] = byte(FormatVersion >> (8 * i))
+			buf[i] = byte(version >> (8 * i))
 		}
 		if err := root.Put([]byte(versionKey), buf[:]); err != nil {
 			return err
@@ -482,8 +505,19 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 		for i := len(raw) - 1; i >= 0; i-- {
 			v = v<<8 | uint64(raw[i])
 		}
-		if v != FormatVersion && v != FormatVersionChunked {
-			return fmt.Errorf("%w: object format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionChunked)
+		if v != FormatVersion && v != FormatVersionChunked && v != FormatVersionScoped {
+			return fmt.Errorf("%w: object format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionScoped)
+		}
+		if s.readOnly || s.tx != nil {
+			// A read-only or bound view still refuses a mismatch, it just
+			// cannot rewrite the record.
+			if (v == FormatVersionScoped) != s.scoped {
+				return fmt.Errorf("%w: object store was created with Scope=%t", ErrInvalidConfig, v == FormatVersionScoped)
+			}
+		} else if v != FormatVersionScoped && s.scoped {
+			return fmt.Errorf("%w: object store was not created with scoping", ErrInvalidConfig)
+		} else if v == FormatVersionScoped && !s.scoped {
+			return fmt.Errorf("%w: object store was created with Scope=true", ErrInvalidConfig)
 		}
 	}
 
@@ -663,6 +697,38 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 		if err != nil {
 			return err
 		}
+		value := sealed
+		if s.scoped {
+			if old := b.Get([]byte(okey)); old != nil {
+				var previous record
+				if err := s.recordFromRaw(old, &previous); err != nil {
+					return err
+				}
+				if err := s.requireVisible(ctx, previous); err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						// A foreign object must look missing, not forbidden.
+						rec.Tenant, rec.Subject, rec.Visible = previous.Tenant, previous.Subject, previous.Visible
+						return fmt.Errorf("%w: object belongs to another scope", scope.ErrDenied)
+					}
+					return err
+				}
+				rec.Tenant, rec.Subject, rec.Visible = previous.Tenant, previous.Subject, previous.Visible
+			} else {
+				sc, err := scope.Require(ctx)
+				if err != nil {
+					return err
+				}
+				values := sc.Values()
+				rec.Tenant, rec.Subject, rec.Visible = values.Tenant, values.Subject, values.Visible
+			}
+			raw, err := json.Marshal(rec)
+			if err != nil {
+				return err
+			}
+			if value, err = s.seal(raw); err != nil {
+				return err
+			}
+		}
 		if old := b.Get([]byte(okey)); old != nil {
 			var previous record
 			if err := s.recordFromRaw(old, &previous); err != nil {
@@ -677,7 +743,7 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 				return err
 			}
 		}
-		if err := b.Put([]byte(okey), sealed); err != nil {
+		if err := b.Put([]byte(okey), value); err != nil {
 			return err
 		}
 		if s.trace != nil {
@@ -716,6 +782,9 @@ func (s *Store) Get(ctx context.Context, bucket, key string) (io.ReadCloser, int
 			return os.ErrNotExist
 		}
 		if err := s.getRecord(b, okey, &rec); err != nil {
+			return err
+		}
+		if err := s.requireVisible(ctx, rec); err != nil {
 			return err
 		}
 		data, err = s.recordData(tx, &rec)
@@ -764,6 +833,12 @@ func (s *Store) Delete(ctx context.Context, bucket, key string) error {
 		}
 		var rec record
 		if err := s.recordFromRaw(raw, &rec); err != nil {
+			return err
+		}
+		if err := s.requireVisible(ctx, rec); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		if err := b.Delete([]byte(okey)); err != nil {
@@ -851,7 +926,10 @@ func (s *Store) Stat(ctx context.Context, bucket, key string) (Info, bool, error
 		if b == nil {
 			return os.ErrNotExist
 		}
-		return s.getRecord(b, okey, &rec)
+		if err := s.getRecord(b, okey, &rec); err != nil {
+			return err
+		}
+		return s.requireVisible(ctx, rec)
 	})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -919,6 +997,13 @@ func (s *Store) ListWithOptions(ctx context.Context, bucket string, opts ListOpt
 				return err
 			}
 			if !metadataMatches(rec.Metadata, opts.Metadata) {
+				return nil
+			}
+			visible, err := s.readable(ctx, rec)
+			if err != nil {
+				return err
+			}
+			if !visible {
 				return nil
 			}
 			out = append(out, s.infoOf(key, rec))

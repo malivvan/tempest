@@ -8,6 +8,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -34,13 +35,18 @@ type indexMeta struct {
 	Tokenizer string  `json:"tokenizer"`
 	Analyzer  string  `json:"analyzer,omitempty"`
 	StoreText bool    `json:"store_text,omitempty"`
+	Scope     bool    `json:"scope,omitempty"`
 }
 
-// docRecord is one indexed document.
+// docRecord is one indexed document. The scope fields are present only when the
+// index is scoped.
 type docRecord struct {
 	Length    int            `json:"len"`
 	TF        map[string]int `json:"tf"`
 	Text      string         `json:"text,omitempty"`
+	Tenant    string         `json:"tenant,omitempty"`
+	Subject   string         `json:"subject,omitempty"`
+	Visible   string         `json:"visible,omitempty"`
 	ExpiresAt int64          `json:"expires_at,omitempty"`
 }
 
@@ -56,6 +62,7 @@ type Index struct {
 	tokenizer Tokenizer
 	analyzer  Analyzer
 	storeText bool
+	scope     bool
 	k1        float64
 	b         float64
 }
@@ -84,6 +91,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 		name:      name,
 		analyzer:  cfg.Analyzer,
 		storeText: cfg.StoreText,
+		scope:     cfg.Scope,
 		k1:        cfg.K1,
 		b:         cfg.B,
 	}
@@ -147,6 +155,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 				B:         idx.b,
 				Tokenizer: tokenizerName(idx.analyzer.Tokenizer),
 				StoreText: idx.storeText,
+				Scope:     idx.scope,
 			}
 			if name := idx.analyzer.Name(); name != analyzerDefault {
 				meta.Analyzer = name
@@ -174,6 +183,12 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 				idx.analyzer = analyzer
 				idx.tokenizer = analyzer.Tokenizer
 			}
+		}
+		if meta.Scope != idx.scope {
+			// Documents written under the other mode carry no scope (or carry
+			// one the caller is not filtering with), so serving them would leak
+			// or hide rows. The caller must export and re-import instead.
+			return fmt.Errorf("%w: index %q was created with Scope=%t", ErrInvalidConfig, name, meta.Scope)
 		}
 		// An index that retained document text keeps doing so: dropping it
 		// would make an already stored document unreindexable.
@@ -221,13 +236,17 @@ func (idx *Index) adoptMeta(meta indexMeta, allowAnalyzerChange bool) error {
 // default index: a non-default analyzer or retained document text. An older
 // build refuses that revision instead of querying terms it cannot reproduce.
 func (idx *Index) upgradeAnalyzerVersion(b *bolt.Bucket, meta indexMeta) error {
-	if meta.Analyzer == "" && !meta.StoreText {
+	if meta.Analyzer == "" && !meta.StoreText && !meta.Scope {
 		return nil
 	}
 	if idx.store.readOnly || (idx.store.tx != nil && !idx.store.tx.Writable()) {
 		return nil
 	}
-	return idx.store.setVersion(b, FormatVersionAnalyzer)
+	version := FormatVersionAnalyzer
+	if meta.Scope {
+		version = FormatVersionScope
+	}
+	return idx.store.setVersion(b, version)
 }
 
 // validateBM25 checks the BM25 parameter range.
@@ -262,8 +281,8 @@ func (s *Store) checkVersion(b *bolt.Bucket, readOnly bool) error {
 	for i := len(raw) - 1; i >= 0; i-- {
 		v = v<<8 | uint64(raw[i])
 	}
-	if v != FormatVersion && v != FormatVersionExpiry && v != FormatVersionAnalyzer {
-		return fmt.Errorf("%w: index format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionAnalyzer)
+	if v != FormatVersion && v != FormatVersionExpiry && v != FormatVersionAnalyzer && v != FormatVersionScope {
+		return fmt.Errorf("%w: index format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionScope)
 	}
 	return nil
 }
@@ -483,6 +502,15 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		return fmt.Errorf("%w: document id is required", ErrNilParam)
 	}
 
+	var owned scope.Values
+	if idx.scope {
+		sc, err := scope.Require(ctx)
+		if err != nil {
+			return err
+		}
+		owned = sc.Values()
+	}
+
 	tokens := idx.analyzer.Analyze(text)
 	tf := make(map[string]int, len(tokens))
 	for _, term := range tokens {
@@ -528,6 +556,9 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		if idx.storeText {
 			rec.Text = text
 		}
+		if idx.scope {
+			rec.Tenant, rec.Subject, rec.Visible = owned.Tenant, owned.Subject, owned.Visible
+		}
 		if err := idx.saveDoc(docs, id, rec); err != nil {
 			return err
 		}
@@ -560,6 +591,9 @@ func (idx *Index) Reindex(ctx context.Context) (int, error) {
 	type pending struct {
 		id        string
 		text      string
+		tenant    string
+		subject   string
+		visible   string
 		expiresAt int64
 		old       map[string]int
 	}
@@ -595,6 +629,9 @@ func (idx *Index) Reindex(ctx context.Context) (int, error) {
 			work = append(work, pending{
 				id:        string(k),
 				text:      doc.Text,
+				tenant:    doc.Tenant,
+				subject:   doc.Subject,
+				visible:   doc.Visible,
 				expiresAt: doc.ExpiresAt,
 				old:       doc.TF,
 			})
@@ -629,6 +666,9 @@ func (idx *Index) Reindex(ctx context.Context) (int, error) {
 				Length:    len(tokens),
 				TF:        tf,
 				Text:      doc.text,
+				Tenant:    doc.tenant,
+				Subject:   doc.subject,
+				Visible:   doc.visible,
 				ExpiresAt: doc.expiresAt,
 			}); err != nil {
 				return err
@@ -673,6 +713,15 @@ func (idx *Index) Delete(ctx context.Context, ids ...string) error {
 		return nil
 	}
 
+	var reader scope.Scope
+	if idx.scope {
+		sc, err := scope.Require(ctx)
+		if err != nil {
+			return err
+		}
+		reader = sc
+	}
+
 	if err := idx.store.update(func(tx *bolt.Tx) error {
 		b, docs, terms, err := idx.bucket(tx)
 		if err != nil {
@@ -698,6 +747,11 @@ func (idx *Index) Delete(ctx context.Context, ids ...string) error {
 			}
 			if !exists {
 				continue
+			}
+			if idx.scope {
+				if !docScope(doc).Readable(reader) {
+					continue
+				}
 			}
 			for term := range doc.TF {
 				if err := idx.removePosting(terms, term, id); err != nil {
@@ -768,6 +822,15 @@ func (idx *Index) Search(ctx context.Context, query string, limit int) ([]Hit, e
 			avgdl = 1
 		}
 
+		var reader scope.Scope
+		if idx.scope {
+			sc, err := scope.Require(ctx)
+			if err != nil {
+				return err
+			}
+			reader = sc
+		}
+
 		scores := make(map[string]float64)
 		cache := make(map[string]docRecord)
 		for i, term := range terms {
@@ -799,6 +862,9 @@ func (idx *Index) Search(ctx context.Context, query string, limit int) ([]Hit, e
 					cache[id] = doc
 				}
 				if doc.ExpiresAt > 0 && doc.ExpiresAt <= nowNanos {
+					continue
+				}
+				if idx.scope && !docScope(doc).Readable(reader) {
 					continue
 				}
 				tf := float64(doc.TF[term])
@@ -948,7 +1014,15 @@ type DocEntry struct {
 	Length    int            `json:"len"`
 	TF        map[string]int `json:"tf"`
 	Text      string         `json:"text,omitempty"`
+	Tenant    string         `json:"tenant,omitempty"`
+	Subject   string         `json:"subject,omitempty"`
+	Visible   string         `json:"visible,omitempty"`
 	ExpiresAt int64          `json:"expires_at,omitempty"`
+}
+
+// docScope is the ownership recorded on a document.
+func docScope(doc docRecord) scope.Values {
+	return scope.Values{Tenant: doc.Tenant, Subject: doc.Subject, Visible: doc.Visible}
 }
 
 // TermEntry is one posting list, sorted by term.
@@ -966,6 +1040,7 @@ type IndexMeta struct {
 	DocCount  int64   `json:"docs"`
 	TotalLen  int64   `json:"total_len"`
 	StoreText bool    `json:"store_text,omitempty"`
+	Scope     bool    `json:"scope,omitempty"`
 }
 
 // Meta returns the persisted index metadata.
@@ -1000,6 +1075,7 @@ func (idx *Index) Meta(ctx context.Context) (IndexMeta, error) {
 			DocCount:  meta.DocCount,
 			TotalLen:  meta.TotalLen,
 			StoreText: meta.StoreText,
+			Scope:     meta.Scope,
 		}
 		return nil
 	})
@@ -1031,7 +1107,16 @@ func (idx *Index) Docs(ctx context.Context) ([]DocEntry, error) {
 			if !found {
 				return nil
 			}
-			out = append(out, DocEntry{ID: string(k), Length: doc.Length, TF: doc.TF, Text: doc.Text, ExpiresAt: doc.ExpiresAt})
+			out = append(out, DocEntry{
+				ID:        string(k),
+				Length:    doc.Length,
+				TF:        doc.TF,
+				Text:      doc.Text,
+				Tenant:    doc.Tenant,
+				Subject:   doc.Subject,
+				Visible:   doc.Visible,
+				ExpiresAt: doc.ExpiresAt,
+			})
 			return nil
 		})
 	})
@@ -1152,6 +1237,7 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 			B:         idx.b,
 			Tokenizer: tokenizerName(analyzer.Tokenizer),
 			StoreText: meta.StoreText,
+			Scope:     meta.Scope,
 		}
 		if restored := indexAnalyzerName(meta); restored != analyzerDefault {
 			stored.Analyzer = restored
@@ -1172,7 +1258,15 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 			if tf == nil {
 				tf = map[string]int{}
 			}
-			if err := idx.saveDoc(docsB, doc.ID, docRecord{Length: doc.Length, TF: tf, Text: doc.Text, ExpiresAt: doc.ExpiresAt}); err != nil {
+			if err := idx.saveDoc(docsB, doc.ID, docRecord{
+				Length:    doc.Length,
+				TF:        tf,
+				Text:      doc.Text,
+				Tenant:    doc.Tenant,
+				Subject:   doc.Subject,
+				Visible:   doc.Visible,
+				ExpiresAt: doc.ExpiresAt,
+			}); err != nil {
 				return err
 			}
 			if doc.ExpiresAt != 0 {

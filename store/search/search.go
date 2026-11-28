@@ -22,6 +22,7 @@ import (
 
 	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
+	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
@@ -40,6 +41,10 @@ const FormatVersionExpiry uint64 = 2
 // or carries document text for reindexing. Older builds refuse it instead of
 // scoring terms produced by a different analyzer.
 const FormatVersionAnalyzer uint64 = 3
+
+// FormatVersionScope is written when an index stamps ownership scope on its
+// documents. Older builds refuse it instead of serving every tenant's rows.
+const FormatVersionScope uint64 = 4
 
 // Default BM25 parameters.
 const (
@@ -83,6 +88,10 @@ var (
 	// ErrTextUnavailable reports a reindex of an index that did not retain the
 	// document text it would rebuild from.
 	ErrTextUnavailable = errors.New("search: document text is not stored")
+
+	// ErrNoScope is returned by a scoped index when the context carries no
+	// usable scope.
+	ErrNoScope = scope.ErrMissing
 )
 
 // Config configures a Store or an Index.
@@ -104,6 +113,12 @@ type Config struct {
 	// the caller can run Reindex. Until Reindex runs, searches use the new
 	// analyzer over the old terms and may return wrong results.
 	AllowAnalyzerChange bool
+
+	// Scope opts into store-enforced ownership: Upsert stamps the context scope
+	// on the document and Search returns only the documents the reading scope
+	// may see. A scoped index without a context scope fails closed. Opening a
+	// scoped index without Scope (or vice versa) fails with ErrInvalidConfig.
+	Scope bool
 
 	// StoreText keeps the analyzed document text in the index so Reindex can
 	// rebuild it after an analyzer change. It upgrades the index to format 3
