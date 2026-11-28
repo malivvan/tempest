@@ -280,6 +280,14 @@ __expiry__/byid/<id>       per-document expiry lookup (format 2)
   returns `ErrTextUnavailable` for an index created without `Config.StoreText`.
 - `Upsert` removes the previous postings before adding the new ones and adjusts
   the document count and total length in one transaction.
+- `Index.SearchQuery` runs a structured query: `Text` (analysed), `Terms`,
+  `Prefixes`, `Boost` and `Require`. The default is OR; `Require` makes it AND, so
+  a document must hold every term and every prefix. A prefix expands against the
+  terms bucket, so an index with `EncryptTokens` refuses it with
+  `ErrPrefixUnavailable`; an empty query, an empty term or a negative boost is
+  `ErrQuerySyntax` rather than a silently broader search. The query path applies
+  the same expiry and ownership gates as `Search`. Phrase matching needs term
+  positions and is the next step (a format bump plus a `Reindex` rebuild).
 
 ### graphs layout
 

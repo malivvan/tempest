@@ -80,6 +80,35 @@ idx, err := store.Search().Open("articles", search.Config{
   refuses the index instead of returning wrong results. A default (zero)
   `Config` still writes format 1 and byte-identical metadata.
 
+## Structured queries
+
+`Search` takes one string and treats its terms as OR. `SearchQuery` takes a
+structured query when the caller needs more control:
+
+```go
+hits, err := idx.SearchQuery(ctx, search.Query{
+    Text:     "apple pie",              // analysed like an indexed document
+    Terms:    []string{"cider"},        // used as written
+    Prefixes: []string{"crum"},         // a document must hold a term starting with it
+    Boost:    map[string]float64{"pie": 3},
+    Require:  true,                     // AND instead of the default OR
+}, 10)
+```
+
+- `Require` turns the query into an AND: a document must contain every term *and*
+  every prefix. Without it, any match is a hit.
+- A prefix expands to the terms the index actually holds, so the scan is bounded
+  by the vocabulary. On an index with `EncryptTokens` the term keys are
+  unreadable, so a prefix query returns `ErrPrefixUnavailable` instead of
+  matching nothing.
+- An empty query, an empty term or a negative boost returns `ErrQuerySyntax`; the
+  query is never silently broadened or narrowed.
+- Expiry and ownership scope apply exactly as they do for `Search`.
+
+Phrase adjacency, fuzzy matching, snippets and a query cursor need term
+positions in the document record (a format bump plus a `Reindex` rebuild) and are
+the next step; until then a caller matches whole terms and prefixes.
+
 ## Export, restore and rotation
 
 - `Index.Meta`, `Index.Docs` and `Index.Terms` read the persisted index as data:

@@ -36,7 +36,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-10 | done | `Store.HybridSearch`, RRF + weighted fusion, filters, cursor, `Why` |
 | GAP-11 | done | `tempest.Split` chunker (root package), offsets/digests, provenance keys, window filter |
 | GAP-12 | done | collection model metadata, mixed-model guard, `StalePoints` and resumable `Reembed` |
-| GAP-13 | pending | |
+| GAP-13 | in progress | Structured queries landed: `Query` (`Text`/`Terms`/`Prefixes`/`Boost`/`Require`) and `Index.SearchQuery`, with OR by default and AND under `Require`, prefix constraints expanded over the terms bucket (refused with `ErrPrefixUnavailable` when `EncryptTokens` hides the vocabulary), `ErrQuerySyntax` for an empty query, empty term or negative boost, and the same expiry/scope gates as `Search`. Tests: AND vs OR, bounded prefix, boost ordering, bad input and the encrypted-token refusal. Still open: phrase adjacency (term positions in the doc record, a format bump and a `Reindex` rebuild), fuzzy matching, snippets and a query cursor. |
 | GAP-14 | done | analyzer chain (tokenizer → filters), persisted analyzer name, `StoreText`/`Reindex`, format 3 fail-closed |
 | GAP-15 | pending | |
 | GAP-16 | pending | |
