@@ -131,8 +131,7 @@ store, err := object.Open(ctx, bdb, object.Config{
   different layout (`ErrInvalidConfig`) instead of serving empty objects, and the
   outsourced layout writes format 4, which older builds refuse.
 - `os` writes files below `Root` and rejects path traversal; `http` speaks
-  `PUT`/`GET`/`DELETE` with an optional bearer token; `s3` uses
-  `store/fstree/s3fs`.
+  `PUT`/`GET`/`DELETE` with an optional bearer token; `s3` uses `fstree.NewS3FS`.
 - Credentials are never persisted: supply them through `Config.Content` (or the
   environment) on every open.
 - `ContentSource` is the extension seam for a backend tempest does not ship:

@@ -1,6 +1,6 @@
 //go:build windows
 
-package osfs
+package fstree
 
 import (
 	"errors"
@@ -134,7 +134,7 @@ func joinDrive(drive, path string) string {
 // setDrive sets or replaces the drive letter in a path.
 func setDrive(path, drive string) string {
 	if drive == "" {
-		return StripDrive(path)
+		return OSStripDrive(path)
 	}
 
 	_, rest := splitDrive(path)
@@ -281,7 +281,7 @@ func isReservedName(name string) bool {
 //   - UNC paths: \\server\share
 //
 // This allows osfs to gracefully handle native paths passed by mistake,
-// while the recommended approach is to use FromNative() explicitly.
+// while the recommended approach is to use OSFromNative() explicitly.
 func isNativePath(p string) bool {
 	if len(p) < 2 {
 		return false

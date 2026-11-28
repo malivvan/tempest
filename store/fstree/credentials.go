@@ -1,4 +1,4 @@
-package s3fs
+package fstree
 
 import (
 	"bufio"
@@ -17,7 +17,7 @@ type credentials struct {
 
 // resolveCredentials returns credentials from cfg, the environment, or the
 // shared AWS credentials file, in that order.
-func resolveCredentials(cfg *Config) (credentials, error) {
+func resolveCredentials(cfg *S3Config) (credentials, error) {
 	if cfg.AccessKey != "" || cfg.SecretKey != "" {
 		if cfg.AccessKey == "" || cfg.SecretKey == "" {
 			return credentials{}, errors.New("s3fs: both AccessKey and SecretKey must be set")
@@ -46,7 +46,7 @@ func resolveCredentials(cfg *Config) (credentials, error) {
 
 // resolveRegion returns the configured region, falling back to the environment
 // and the shared config file, and finally to us-east-1.
-func resolveRegion(cfg *Config) string {
+func resolveRegion(cfg *S3Config) string {
 	if cfg.Region != "" {
 		return cfg.Region
 	}

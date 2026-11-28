@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/internal/absfs"
-	"github.com/malivvan/tempest/store/fstree/s3fs"
+	"github.com/malivvan/tempest/store/fstree"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -348,7 +348,7 @@ func buildTarget(t ContentTarget) (contentTarget, error) {
 	case ContentCustom:
 		return &sourceTarget{source: t.Custom}, nil
 	case ContentS3:
-		filer, err := s3fs.New(&s3fs.Config{
+		filer, err := fstree.NewS3FS(&fstree.S3Config{
 			Bucket:       t.S3.Bucket,
 			Region:       t.S3.Region,
 			Endpoint:     t.S3.Endpoint,

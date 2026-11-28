@@ -1,14 +1,14 @@
 // Package s3fs implements an [absfs.Filer] backed by S3-compatible object storage.
 //
 // Directories are represented as zero-byte objects with a trailing slash.
-// Write operations are buffered in memory and uploaded to S3 on [File.Close].
-// The FileSystem is safe for concurrent use; individual [File] instances are
+// Write operations are buffered in memory and uploaded to S3 on [S3File.Close].
+// The S3FS is safe for concurrent use; individual [S3File] instances are
 // also safe for concurrent use as of v1.1.
 //
 // S3 does not support POSIX permissions, ownership, or timestamps, so
-// [FileSystem.Chmod], [FileSystem.Chtimes], and [FileSystem.Chown] return
+// [S3FS.Chmod], [S3FS.Chtimes], and [S3FS.Chown] return
 // [absfs.ErrNotImplemented].
-package s3fs
+package fstree
 
 import (
 	"bytes"
@@ -34,16 +34,16 @@ const DefaultPartSize = 5 * 1024 * 1024 // 5MB
 // maxObjectSize bounds in-memory buffers and offsets for one object.
 const maxObjectSize int64 = 1 << 40
 
-// FileSystem implements absfs.Filer for S3 object storage.
-type FileSystem struct {
+// S3FS implements absfs.Filer for S3 object storage.
+type S3FS struct {
 	client   S3Client
 	bucket   string
 	ctx      context.Context
 	partSize int64 // multipart part size; 0 means DefaultPartSize
 }
 
-// Config contains the configuration for connecting to S3.
-type Config struct {
+// S3Config contains the configuration for connecting to S3.
+type S3Config struct {
 	Bucket       string // S3 bucket name
 	Region       string // AWS region (defaults to AWS_REGION, then us-east-1)
 	Endpoint     string // Optional custom endpoint, e.g. "http://localhost:9000"
@@ -55,15 +55,15 @@ type Config struct {
 	PartSize     int64        // Multipart upload part size (0 means DefaultPartSize)
 }
 
-func (fs *FileSystem) effectivePartSize() int64 {
+func (fs *S3FS) effectivePartSize() int64 {
 	if fs.partSize > 0 {
 		return fs.partSize
 	}
 	return DefaultPartSize
 }
 
-// New creates a new S3 filesystem with the given configuration.
-func New(cfg *Config) (*FileSystem, error) {
+// NewS3FS creates a new S3 filesystem with the given configuration.
+func NewS3FS(cfg *S3Config) (*S3FS, error) {
 	if cfg == nil || cfg.Bucket == "" {
 		return nil, errors.New("s3fs: bucket is required")
 	}
@@ -73,7 +73,7 @@ func New(cfg *Config) (*FileSystem, error) {
 		return nil, err
 	}
 
-	return &FileSystem{
+	return &S3FS{
 		client:   client,
 		bucket:   cfg.Bucket,
 		ctx:      context.Background(),
@@ -81,19 +81,19 @@ func New(cfg *Config) (*FileSystem, error) {
 	}, nil
 }
 
-// NewWithClient creates a new S3 filesystem with a custom S3 client.
+// NewS3FSWithClient creates a new S3 filesystem with a custom S3 client.
 // This is primarily useful for testing with mock clients.
-func NewWithClient(client S3Client, bucket string) *FileSystem {
-	return &FileSystem{
+func NewS3FSWithClient(client S3Client, bucket string) *S3FS {
+	return &S3FS{
 		client: client,
 		bucket: bucket,
 		ctx:    context.Background(),
 	}
 }
 
-// NewWithClientAndContext creates a new S3 filesystem with a custom S3 client and context.
-func NewWithClientAndContext(ctx context.Context, client S3Client, bucket string) *FileSystem {
-	return &FileSystem{
+// NewS3FSWithClientAndContext creates a new S3 filesystem with a custom S3 client and context.
+func NewS3FSWithClientAndContext(ctx context.Context, client S3Client, bucket string) *S3FS {
+	return &S3FS{
 		client: client,
 		bucket: bucket,
 		ctx:    ctx,
@@ -131,10 +131,10 @@ func sanitizePath(p string) (string, error) {
 	return clean, nil
 }
 
-// WithContext returns a copy of the FileSystem that uses the given context
+// WithContext returns a copy of the S3FS that uses the given context
 // for all S3 operations.
-func (fs *FileSystem) WithContext(ctx context.Context) *FileSystem {
-	return &FileSystem{
+func (fs *S3FS) WithContext(ctx context.Context) *S3FS {
+	return &S3FS{
 		client:   fs.client,
 		bucket:   fs.bucket,
 		ctx:      ctx,
@@ -163,7 +163,7 @@ func wrapError(op, path string, err error) error {
 // When O_APPEND is set, existing content is loaded and new writes append to it.
 // When O_TRUNC is set (or O_CREATE for a new file), the file starts empty.
 // Paths are sanitized to prevent traversal attacks.
-func (fs *FileSystem) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (fs *S3FS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
 	var err error
 	name, err = sanitizePath(name)
 	if err != nil {
@@ -177,10 +177,10 @@ func (fs *FileSystem) OpenFile(name string, flag int, perm os.FileMode) (absfs.F
 			Key:    name,
 		})
 		if err == nil {
-			// File exists, return error
+			// S3File exists, return error
 			return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrExist}
 		}
-		// File doesn't exist, which is what we want for O_EXCL
+		// S3File doesn't exist, which is what we want for O_EXCL
 		if !errors.Is(err, ErrNotFound) {
 			// Some other error occurred
 			return nil, wrapError("open", name, err)
@@ -225,7 +225,7 @@ func (fs *FileSystem) OpenFile(name string, flag int, perm os.FileMode) (absfs.F
 					return nil, wrapError("open", name, closeErr)
 				}
 			case errors.Is(getErr, ErrNotFound):
-				// New object: start with an empty buffer.
+				// NewS3FS object: start with an empty buffer.
 			default:
 				return nil, wrapError("open", name, getErr)
 			}
@@ -235,7 +235,7 @@ func (fs *FileSystem) OpenFile(name string, flag int, perm os.FileMode) (absfs.F
 			buf = []byte{}
 		}
 
-		f := &File{
+		f := &S3File{
 			fs:      fs,
 			name:    name,
 			key:     name,
@@ -272,7 +272,7 @@ func (fs *FileSystem) OpenFile(name string, flag int, perm os.FileMode) (absfs.F
 				return nil, wrapError("open", name, err)
 			}
 			// Directory marker exists, open it for reading
-			return &File{
+			return &S3File{
 				fs:      fs,
 				name:    name,
 				key:     name,
@@ -282,7 +282,7 @@ func (fs *FileSystem) OpenFile(name string, flag int, perm os.FileMode) (absfs.F
 		return nil, wrapError("open", name, err)
 	}
 
-	return &File{
+	return &S3File{
 		fs:      fs,
 		name:    name,
 		key:     name,
@@ -292,7 +292,7 @@ func (fs *FileSystem) OpenFile(name string, flag int, perm os.FileMode) (absfs.F
 
 // Mkdir creates a directory in S3 by writing a zero-byte object with a trailing slash.
 // Returns os.ErrExist if the directory already exists.
-func (fs *FileSystem) Mkdir(name string, perm os.FileMode) error {
+func (fs *S3FS) Mkdir(name string, perm os.FileMode) error {
 	var err error
 	name, err = sanitizePath(name)
 	if err != nil {
@@ -337,7 +337,7 @@ func (fs *FileSystem) Mkdir(name string, perm os.FileMode) error {
 
 // listObjects returns every object whose key starts with prefix, following
 // pagination.
-func (fs *FileSystem) listObjects(prefix string) ([]Object, error) {
+func (fs *S3FS) listObjects(prefix string) ([]Object, error) {
 	var objects []Object
 	var token string
 	for {
@@ -360,7 +360,7 @@ func (fs *FileSystem) listObjects(prefix string) ([]Object, error) {
 // Remove removes a file or directory from S3.
 // Returns os.ErrNotExist if neither the file nor a directory marker exists.
 // For directories, it removes the directory marker (key with trailing slash).
-func (fs *FileSystem) Remove(name string) error {
+func (fs *S3FS) Remove(name string) error {
 	var err error
 	name, err = sanitizePath(name)
 	if err != nil {
@@ -435,7 +435,7 @@ func (fs *FileSystem) Remove(name string) error {
 // Rename moves a file in S3 by copying to the new key and deleting the old one.
 // This is not atomic. If the delete fails after a successful copy, the copy is
 // rolled back (best-effort).
-func (fs *FileSystem) Rename(oldpath, newpath string) error {
+func (fs *S3FS) Rename(oldpath, newpath string) error {
 	var err error
 	oldpath, err = sanitizePath(oldpath)
 	if err != nil {
@@ -526,7 +526,7 @@ func (fs *FileSystem) Rename(oldpath, newpath string) error {
 }
 
 // Stat returns file info for an S3 object.
-func (fs *FileSystem) Stat(name string) (os.FileInfo, error) {
+func (fs *S3FS) Stat(name string) (os.FileInfo, error) {
 	var err error
 	name, err = sanitizePath(name)
 	if err != nil {
@@ -569,23 +569,23 @@ func (fs *FileSystem) Stat(name string) (os.FileInfo, error) {
 }
 
 // Chmod is not supported for S3.
-func (fs *FileSystem) Chmod(name string, mode os.FileMode) error {
+func (fs *S3FS) Chmod(name string, mode os.FileMode) error {
 	return absfs.ErrNotImplemented
 }
 
 // Chtimes is not supported for S3.
-func (fs *FileSystem) Chtimes(name string, atime time.Time, mtime time.Time) error {
+func (fs *S3FS) Chtimes(name string, atime time.Time, mtime time.Time) error {
 	return absfs.ErrNotImplemented
 }
 
 // Chown is not supported for S3.
-func (fs *FileSystem) Chown(name string, uid, gid int) error {
+func (fs *S3FS) Chown(name string, uid, gid int) error {
 	return absfs.ErrNotImplemented
 }
 
 // Truncate truncates a file to the specified size.
 // For S3, this requires reading the file, truncating the data, and writing it back.
-func (fs *FileSystem) Truncate(name string, size int64) error {
+func (fs *S3FS) Truncate(name string, size int64) error {
 	var err error
 	name, err = sanitizePath(name)
 	if err != nil {
@@ -666,7 +666,7 @@ func (fi *fileInfo) Info() (iosfs.FileInfo, error) {
 }
 
 // ReadDir reads the named directory and returns a list of directory entries sorted by filename.
-func (fs *FileSystem) ReadDir(name string) ([]iosfs.DirEntry, error) {
+func (fs *S3FS) ReadDir(name string) ([]iosfs.DirEntry, error) {
 	var err error
 	name, err = sanitizePath(name)
 	if err != nil {
@@ -757,7 +757,7 @@ func (fs *FileSystem) ReadDir(name string) ([]iosfs.DirEntry, error) {
 }
 
 // ReadFile reads the named file and returns its contents.
-func (fs *FileSystem) ReadFile(name string) ([]byte, error) {
+func (fs *S3FS) ReadFile(name string) ([]byte, error) {
 	var err error
 	name, err = sanitizePath(name)
 	if err != nil {
@@ -779,18 +779,18 @@ func (fs *FileSystem) ReadFile(name string) ([]byte, error) {
 }
 
 // Sub returns an fs.FS corresponding to the subtree rooted at dir.
-func (fs *FileSystem) Sub(dir string) (iosfs.FS, error) {
+func (fs *S3FS) Sub(dir string) (iosfs.FS, error) {
 	dir = strings.TrimPrefix(dir, "/")
 	return absfs.FilerToFS(fs, dir)
 }
 
-// subFS wraps a FileSystem to operate within a subdirectory.
-type subFS struct {
-	parent *FileSystem
+// s3SubFS wraps a S3FS to operate within a subdirectory.
+type s3SubFS struct {
+	parent *S3FS
 	prefix string
 }
 
-func (s *subFS) fullPath(name string) string {
+func (s *s3SubFS) fullPath(name string) string {
 	name = strings.TrimPrefix(name, "/")
 	if s.prefix == "" {
 		return name
@@ -801,49 +801,49 @@ func (s *subFS) fullPath(name string) string {
 	return path.Join(s.prefix, name)
 }
 
-func (s *subFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (s *s3SubFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
 	return s.parent.OpenFile(s.fullPath(name), flag, perm)
 }
 
-func (s *subFS) Mkdir(name string, perm os.FileMode) error {
+func (s *s3SubFS) Mkdir(name string, perm os.FileMode) error {
 	return s.parent.Mkdir(s.fullPath(name), perm)
 }
 
-func (s *subFS) Remove(name string) error {
+func (s *s3SubFS) Remove(name string) error {
 	return s.parent.Remove(s.fullPath(name))
 }
 
-func (s *subFS) Rename(oldpath, newpath string) error {
+func (s *s3SubFS) Rename(oldpath, newpath string) error {
 	return s.parent.Rename(s.fullPath(oldpath), s.fullPath(newpath))
 }
 
-func (s *subFS) Stat(name string) (os.FileInfo, error) {
+func (s *s3SubFS) Stat(name string) (os.FileInfo, error) {
 	return s.parent.Stat(s.fullPath(name))
 }
 
-func (s *subFS) Chmod(name string, mode os.FileMode) error {
+func (s *s3SubFS) Chmod(name string, mode os.FileMode) error {
 	return s.parent.Chmod(s.fullPath(name), mode)
 }
 
-func (s *subFS) Chtimes(name string, atime time.Time, mtime time.Time) error {
+func (s *s3SubFS) Chtimes(name string, atime time.Time, mtime time.Time) error {
 	return s.parent.Chtimes(s.fullPath(name), atime, mtime)
 }
 
-func (s *subFS) Chown(name string, uid, gid int) error {
+func (s *s3SubFS) Chown(name string, uid, gid int) error {
 	return s.parent.Chown(s.fullPath(name), uid, gid)
 }
 
-func (s *subFS) ReadDir(name string) ([]iosfs.DirEntry, error) {
+func (s *s3SubFS) ReadDir(name string) ([]iosfs.DirEntry, error) {
 	return s.parent.ReadDir(s.fullPath(name))
 }
 
-func (s *subFS) ReadFile(name string) ([]byte, error) {
+func (s *s3SubFS) ReadFile(name string) ([]byte, error) {
 	return s.parent.ReadFile(s.fullPath(name))
 }
 
-func (s *subFS) Sub(dir string) (iosfs.FS, error) {
+func (s *s3SubFS) Sub(dir string) (iosfs.FS, error) {
 	fullDir := s.fullPath(dir)
 	// The new wrapper already prefixes paths with fullDir; the adapter root is
 	// relative to it.
-	return absfs.FilerToFS(&subFS{parent: s.parent, prefix: fullDir}, "/")
+	return absfs.FilerToFS(&s3SubFS{parent: s.parent, prefix: fullDir}, "/")
 }

@@ -1,6 +1,6 @@
 //go:build linux && !appengine
 
-package osfs
+package fstree
 
 import (
 	"bytes"
@@ -72,7 +72,7 @@ func readDirOptimized(dirPath string) ([]fs.DirEntry, error) {
 				continue
 			}
 
-			entries = append(entries, &dirEntry{
+			entries = append(entries, &osDirEntry{
 				name:    name,
 				typ:     mode,
 				dirPath: dirPath,
@@ -156,17 +156,17 @@ func direntType(dtype uint8, dirPath, name string) (mode fs.FileMode, ok bool, e
 	return 0, false, nil
 }
 
-// dirEntry implements fs.DirEntry for optimized ReadDir
-type dirEntry struct {
+// osDirEntry implements fs.DirEntry for optimized ReadDir
+type osDirEntry struct {
 	name    string
 	typ     fs.FileMode
 	dirPath string // parent directory path for lazy Info() lookup
 }
 
-func (d *dirEntry) Name() string      { return d.name }
-func (d *dirEntry) IsDir() bool       { return d.typ.IsDir() }
-func (d *dirEntry) Type() fs.FileMode { return d.typ }
-func (d *dirEntry) Info() (fs.FileInfo, error) {
+func (d *osDirEntry) Name() string      { return d.name }
+func (d *osDirEntry) IsDir() bool       { return d.typ.IsDir() }
+func (d *osDirEntry) Type() fs.FileMode { return d.typ }
+func (d *osDirEntry) Info() (fs.FileInfo, error) {
 	// Lazy stat - only called when FileInfo is actually needed
 	return os.Lstat(d.dirPath + "/" + d.name)
 }

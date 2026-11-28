@@ -1,4 +1,4 @@
-package s3fs
+package fstree
 
 import (
 	"bytes"
@@ -9,12 +9,12 @@ import (
 	"sync"
 )
 
-// File represents a file in S3.
-// File instances are safe for concurrent use; all mutable state is
+// S3File represents a file in S3.
+// S3File instances are safe for concurrent use; all mutable state is
 // protected by an internal mutex.
-type File struct {
+type S3File struct {
 	mu      sync.Mutex
-	fs      *FileSystem
+	fs      *S3FS
 	name    string
 	key     string
 	writing bool
@@ -39,14 +39,14 @@ type File struct {
 }
 
 // Name returns the name of the file.
-func (f *File) Name() string {
+func (f *S3File) Name() string {
 	return f.name
 }
 
 // Read reads from the S3 object at the current offset.
 // On first call, the object is fetched from S3 and cached so that subsequent
 // reads and seeks honour the file offset.
-func (f *File) Read(b []byte) (int, error) {
+func (f *S3File) Read(b []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -75,7 +75,7 @@ func (f *File) Read(b []byte) (int, error) {
 
 // loadReadCacheLocked fetches the full object into readCache if not already
 // loaded. Must be called with f.mu held.
-func (f *File) loadReadCacheLocked() error {
+func (f *S3File) loadReadCacheLocked() error {
 	if f.readCache != nil {
 		return nil
 	}
@@ -101,8 +101,8 @@ func (f *File) loadReadCacheLocked() error {
 // ReadAt reads from the S3 object at a specific offset.
 // On first call, the full object is fetched and cached in memory for
 // efficient subsequent random access. For streaming reads of large files,
-// use [File.Read] instead.
-func (f *File) ReadAt(b []byte, off int64) (int, error) {
+// use [S3File.Read] instead.
+func (f *S3File) ReadAt(b []byte, off int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -131,7 +131,7 @@ func (f *File) ReadAt(b []byte, off int64) (int, error) {
 // Write writes to the file buffer. The buffer is uploaded to S3 on Close.
 // For large writes, multipart upload is used automatically when the buffer
 // exceeds the configured part size (default 5MB).
-func (f *File) Write(b []byte) (int, error) {
+func (f *S3File) Write(b []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -172,7 +172,7 @@ func (f *File) Write(b []byte) (int, error) {
 
 // flushPartsLocked flushes complete parts from the buffer via multipart upload.
 // Must be called with f.mu held.
-func (f *File) flushPartsLocked() error {
+func (f *S3File) flushPartsLocked() error {
 	partSize := f.fs.effectivePartSize()
 	if int64(len(f.buffer)) < partSize {
 		return nil
@@ -222,7 +222,7 @@ func (f *File) flushPartsLocked() error {
 
 // abortMultipartLocked aborts an active multipart upload.
 // Must be called with f.mu held.
-func (f *File) abortMultipartLocked() {
+func (f *S3File) abortMultipartLocked() {
 	if f.multipartID == "" {
 		return
 	}
@@ -237,7 +237,7 @@ func (f *File) abortMultipartLocked() {
 }
 
 // WriteAt writes to the buffer at a specific offset.
-func (f *File) WriteAt(b []byte, off int64) (int, error) {
+func (f *S3File) WriteAt(b []byte, off int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -265,7 +265,7 @@ func (f *File) WriteAt(b []byte, off int64) (int, error) {
 }
 
 // WriteString writes a string to the file.
-func (f *File) WriteString(s string) (int, error) {
+func (f *S3File) WriteString(s string) (int, error) {
 	// Write handles its own locking
 	return f.Write([]byte(s))
 }
@@ -273,7 +273,7 @@ func (f *File) WriteString(s string) (int, error) {
 // Close closes the file. For files opened for writing, the buffered content
 // is uploaded to S3. If a multipart upload is in progress, the remaining
 // buffer is uploaded as the final part and the upload is completed.
-func (f *File) Close() error {
+func (f *S3File) Close() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -346,7 +346,7 @@ func (f *File) Close() error {
 
 // Seek sets the offset for the next read or write.
 // SeekEnd is not supported for S3 files.
-func (f *File) Seek(offset int64, whence int) (int64, error) {
+func (f *S3File) Seek(offset int64, whence int) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -371,19 +371,19 @@ func (f *File) Seek(offset int64, whence int) (int64, error) {
 }
 
 // Stat returns file info.
-func (f *File) Stat() (os.FileInfo, error) {
+func (f *S3File) Stat() (os.FileInfo, error) {
 	return f.fs.Stat(f.name)
 }
 
 // Sync is a no-op for S3 (writes are synchronous).
-func (f *File) Sync() error {
+func (f *S3File) Sync() error {
 	return nil
 }
 
 // Truncate changes the size of the file buffer. It does not change the I/O offset.
 // If a multipart upload is in progress, it is aborted since already-uploaded
 // parts cannot be truncated.
-func (f *File) Truncate(size int64) error {
+func (f *S3File) Truncate(size int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -413,7 +413,7 @@ func (f *File) Truncate(size int64) error {
 
 // Readdir reads directory entries (lists objects with the file's key as prefix).
 // If n > 0, Readdir returns at most n entries. If n <= 0, it returns all entries.
-func (f *File) Readdir(n int) ([]os.FileInfo, error) {
+func (f *S3File) Readdir(n int) ([]os.FileInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -503,7 +503,7 @@ func (f *File) Readdir(n int) ([]os.FileInfo, error) {
 }
 
 // Readdirnames reads directory entry names.
-func (f *File) Readdirnames(n int) ([]string, error) {
+func (f *S3File) Readdirnames(n int) ([]string, error) {
 	infos, err := f.Readdir(n)
 	if err != nil {
 		return nil, err
@@ -518,7 +518,7 @@ func (f *File) Readdirnames(n int) ([]string, error) {
 
 // ReadDir reads the contents of the directory and returns a slice of up to n DirEntry values.
 // If n > 0, ReadDir returns at most n entries. If n <= 0, it returns all entries.
-func (f *File) ReadDir(n int) ([]iosfs.DirEntry, error) {
+func (f *S3File) ReadDir(n int) ([]iosfs.DirEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 

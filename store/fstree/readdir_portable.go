@@ -1,6 +1,6 @@
 //go:build !linux && !darwin && !windows
 
-package osfs
+package fstree
 
 import (
 	"io/fs"

@@ -1,4 +1,4 @@
-package s3fs
+package fstree
 
 import (
 	"bytes"
@@ -22,7 +22,7 @@ const emptyPayloadHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca49599
 
 // httpS3Client is a minimal S3 REST client implementing [S3Client]. It signs
 // requests with AWS Signature Version 4 and speaks just enough of the S3
-// protocol for the operations used by [FileSystem].
+// protocol for the operations used by [S3FS].
 type httpS3Client struct {
 	httpClient *http.Client
 	region     string
@@ -32,7 +32,7 @@ type httpS3Client struct {
 }
 
 // newHTTPClient builds an [httpS3Client] from cfg.
-func newHTTPClient(cfg *Config) (*httpS3Client, error) {
+func newHTTPClient(cfg *S3Config) (*httpS3Client, error) {
 	creds, err := resolveCredentials(cfg)
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func (c *httpS3Client) GetObject(ctx context.Context, input *GetObjectInput) (*G
 }
 
 func (c *httpS3Client) PutObject(ctx context.Context, input *PutObjectInput) (*PutObjectOutput, error) {
-	body, err := readAll(input.Body)
+	body, err := s3ReadAll(input.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +373,7 @@ func (c *httpS3Client) CreateMultipartUpload(ctx context.Context, input *CreateM
 }
 
 func (c *httpS3Client) UploadPart(ctx context.Context, input *UploadPartInput) (*UploadPartOutput, error) {
-	body, err := readAll(input.Body)
+	body, err := s3ReadAll(input.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +462,7 @@ func isSuccess(status int) bool {
 	return status >= 200 && status < 300
 }
 
-func readAll(r io.Reader) ([]byte, error) {
+func s3ReadAll(r io.Reader) ([]byte, error) {
 	if r == nil {
 		return nil, nil
 	}

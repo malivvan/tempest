@@ -1,6 +1,6 @@
 //go:build darwin
 
-package osfs
+package fstree
 
 import (
 	"io/fs"

@@ -1,6 +1,6 @@
 //go:build !windows
 
-package osfs
+package fstree
 
 import (
 	"errors"

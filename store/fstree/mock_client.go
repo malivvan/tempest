@@ -1,4 +1,4 @@
-package s3fs
+package fstree
 
 import (
 	"bytes"
@@ -181,7 +181,7 @@ func (m *MockS3Client) PutObject(ctx context.Context, input *PutObjectInput) (*P
 		return nil, m.PutObjectErr
 	}
 
-	data, err := readAll(input.Body)
+	data, err := s3ReadAll(input.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +383,7 @@ func (m *MockS3Client) UploadPart(ctx context.Context, input *UploadPartInput) (
 		return nil, fmt.Errorf("no such upload: %s", input.UploadID)
 	}
 
-	data, err := readAll(input.Body)
+	data, err := s3ReadAll(input.Body)
 	if err != nil {
 		return nil, err
 	}

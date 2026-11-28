@@ -1,6 +1,6 @@
 //go:build linux && !appengine && go1.24
 
-package osfs
+package fstree
 
 import (
 	"os"

@@ -1943,15 +1943,15 @@ record under `state/contentTargets`, owning-target reads and removals, and
 fail-closed reopen. `httpfs` is the serving adapter; the `http` target is the
 client.
 
-### Pending — flatten the three backends into store/fstree
+### Done — the three backends are folded into store/fstree
 
 `store/fstree/osfs`, `store/fstree/httpfs` and `store/fstree/s3fs` should become
-plain files of `store/fstree`. Not done yet: it touches ~35 files and every
-exported symbol, and the names collide — `osfs.FileSystem` and `s3fs.FileSystem`
-clash with each other and with `fstree.FS`, and `path.go`, `file.go`,
-`errors.go`, `root.go` and the `readdir_*` files clash by filename too. The plan
-is one file per backend (`osfs.go`, `httpfs.go`, `s3fs.go`, `osfile.go`, …),
-types renamed to `OSFS`, `HTTPFS` and `S3FS`, helpers prefixed per backend, and
-the s3fs test suite (including its mock client) ported. Until then the three
-packages stay where they are: they build only against `internal/absfs` and are
-reachable as content targets.
+plain files of `store/fstree`. Shipped: the three packages are files of `store/fstree` now. Exports are
+`OSFS`/`NewOSFS` (+ `OSRootFS`, `OSFile`, the `OS*` path helpers), `HTTPFS`/
+`NewHTTPFS` and `S3FS`/`NewS3FS` (`S3Config`, `NewS3FSWithClient`,
+`NewS3FSWithClientAndContext`). Colliding internals were prefixed per backend
+(`osDirEntry`, `S3File`, `s3SubFS`, `s3ReadAll`) and the object store's `s3`
+target calls `fstree.NewS3FS`. The vendored test copies went away with the
+directories; `store/fstree/backends_test.go` covers the local-OS round trip and
+serving a filesystem over HTTP, and the s3fs mock client stays available for
+future tests.

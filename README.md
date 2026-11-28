@@ -666,7 +666,7 @@ vfs, err := fsStore.Open("vault")
 ### The `absfs` interface and paths
 
 `fstree` implements the module's internal `absfs` interfaces (`Filer`,
-`FileSystem` and `SymlinkFileSystem`). The in-tree `store/fstree/s3fs` adapter implements
+`FileSystem` and `SymlinkFileSystem`). The in-tree `fstree.S3FS` adapter implements
 the `Filer` subset, and the interfaces make file systems work with standard
 `io/fs` functions. The interface package itself is internal and cannot be
 imported by other modules.
@@ -1793,7 +1793,6 @@ go test -run '^$' -bench . -benchmem ./vec ./ts
   bitemporal graph core.
 - [store/system/README.md](store/system/README.md) — the store header, KDF settings,
   flags and key derivation.
-- [store/fstree/s3fs/README.md](store/fstree/s3fs/README.md) — the S3-backed `absfs.Filer`.
 - [store/ledger/README.md](store/ledger/README.md) — the tamper-evident trace log:
   event model, recorded operations, threat model, and direct package use.
 - [store/README.md](store/README.md) — the process-wide database
@@ -1835,8 +1834,7 @@ Where to start:
 - **Records, indexes and transactions:** [store/record/README.md](store/record/README.md).
 - **Full-text search:** [Full-text search with `search`](#full-text-search-with-search)
   and [store/search/README.md](store/search/README.md).
-- **Files, snapshots or external content:** [store/fstree/README.md](store/fstree/README.md) and
-  [store/fstree/s3fs/README.md](store/fstree/s3fs/README.md).
+- **Files, snapshots or external content:** [store/fstree/README.md](store/fstree/README.md).
 - **Metrics and time series:** [store/series/README.md](store/series/README.md).
 - **Embeddings and similarity search:** [store/vector/README.md](store/vector/README.md).
 - **Process-wide database, blobs or object snapshots:**

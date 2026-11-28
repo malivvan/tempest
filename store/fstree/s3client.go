@@ -1,4 +1,4 @@
-package s3fs
+package fstree
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 )
 
 // ErrNotFound is returned (possibly wrapped) when an object or bucket does not
-// exist. It is mapped to os.ErrNotExist by the FileSystem methods.
+// exist. It is mapped to os.ErrNotExist by the S3FS methods.
 var ErrNotFound = errors.New("s3fs: not found")
 
 // Object describes an entry returned by ListObjectsV2.
@@ -165,8 +165,8 @@ type AbortMultipartUploadInput struct {
 // AbortMultipartUploadOutput is the output of [S3Client.AbortMultipartUpload].
 type AbortMultipartUploadOutput struct{}
 
-// S3Client defines the subset of the S3 API used by [FileSystem]. The default
-// implementation is an HTTP client created by [New]; [MockS3Client] is an
+// S3Client defines the subset of the S3 API used by [S3FS]. The default
+// implementation is an HTTP client created by [NewS3FS]; [MockS3Client] is an
 // in-memory implementation for tests.
 type S3Client interface {
 	GetObject(ctx context.Context, input *GetObjectInput) (*GetObjectOutput, error)

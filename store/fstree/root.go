@@ -1,6 +1,6 @@
 //go:build go1.25 && unix
 
-package osfs
+package fstree
 
 import (
 	"errors"
@@ -18,10 +18,10 @@ import (
 )
 
 // maxRootLinks bounds the symlinks one name may lead through. os.Root stops
-// at 8; RootFS follows a longer chain itself, up to 40 links, as Linux does.
+// at 8; OSRootFS follows a longer chain itself, up to 40 links, as Linux does.
 const maxRootLinks = 40
 
-// RootFS is an absfs.SymlinkFileSystem confined to one host directory, its
+// OSRootFS is an absfs.SymlinkFileSystem confined to one host directory, its
 // root, by os.Root. It takes the names osfs does, absolute host paths or
 // names relative to its working directory, and refuses a name outside the
 // root with an error wrapping ErrPathEscapes: an *os.PathError, or an
@@ -33,7 +33,7 @@ const maxRootLinks = 40
 // host applies ".." to where the link led. ".." in a link's target is
 // applied to where the links before it led, as on the host.
 //
-// Unlike osfs, which hands each name to the OS, RootFS resolves every name
+// Unlike osfs, which hands each name to the OS, OSRootFS resolves every name
 // through an os.Root, so the host never follows a symlink out of the root,
 // whoever made the link and however it got where it is. A relative link that
 // leads outside, ".." included, makes the operation fail with
@@ -44,16 +44,16 @@ const maxRootLinks = 40
 // targets verbatim and Readlink returns them verbatim; neither is checked,
 // since neither follows the link.
 //
-// RootFS and NewRootFS are defined only in builds for Go 1.25 or later on a
+// OSRootFS and NewOSRootFS are defined only in builds for Go 1.25 or later on a
 // Unix system; code that names them needs the same build constraint
-// (go1.25 && unix). FileSystem.OpenRoot is the portable entry point: it
+// (go1.25 && unix). OSFS.OpenRoot is the portable entry point: it
 // reports errors.ErrUnsupported elsewhere, and its result is an io.Closer.
 //
-// A RootFS holds the root directory open; Close releases it. If the root is
-// moved on the host, RootFS keeps operating on it in its new place, as
+// A OSRootFS holds the root directory open; Close releases it. If the root is
+// moved on the host, OSRootFS keeps operating on it in its new place, as
 // os.Root does, but names are still judged against the path it was opened
 // with.
-type RootFS struct {
+type OSRootFS struct {
 	root   *os.Root
 	dir    string // clean absolute root path, as given
 	alias  string // dir with symlinks evaluated, if that differs
@@ -61,12 +61,12 @@ type RootFS struct {
 	escape error  // os.Root's own error for a name that leaves the root
 }
 
-var _ absfs.SymlinkFileSystem = (*RootFS)(nil)
+var _ absfs.SymlinkFileSystem = (*OSRootFS)(nil)
 
-// NewRootFS opens dir as the root of a RootFS. A relative dir is taken from
-// the process's working directory. The working directory of the RootFS
+// NewOSRootFS opens dir as the root of a OSRootFS. A relative dir is taken from
+// the process's working directory. The working directory of the OSRootFS
 // starts at the root.
-func NewRootFS(dir string) (*RootFS, error) {
+func NewOSRootFS(dir string) (*OSRootFS, error) {
 	if dir == "" {
 		return nil, &os.PathError{Op: "openroot", Path: dir, Err: os.ErrInvalid}
 	}
@@ -78,7 +78,7 @@ func NewRootFS(dir string) (*RootFS, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &RootFS{root: root, dir: abs, cwd: abs}
+	r := &OSRootFS{root: root, dir: abs, cwd: abs}
 	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs {
 		r.alias = real
 	}
@@ -89,9 +89,9 @@ func NewRootFS(dir string) (*RootFS, error) {
 	return r, nil
 }
 
-// openRoot is FileSystem.OpenRoot for a native directory.
+// openRoot is OSFS.OpenRoot for a native directory.
 func openRoot(dir string) (absfs.SymlinkFileSystem, error) {
-	r, err := NewRootFS(dir)
+	r, err := NewOSRootFS(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -99,13 +99,13 @@ func openRoot(dir string) (absfs.SymlinkFileSystem, error) {
 }
 
 // Close releases the root directory. Operations after Close fail.
-func (r *RootFS) Close() error {
+func (r *OSRootFS) Close() error {
 	return r.root.Close()
 }
 
-// Root returns the path of the root directory, as given to NewRootFS but
+// Root returns the path of the root directory, as given to NewOSRootFS but
 // made absolute and clean.
-func (r *RootFS) Root() string {
+func (r *OSRootFS) Root() string {
 	return r.dir
 }
 
@@ -129,7 +129,7 @@ func within(dir, p string) (string, bool) {
 }
 
 // inside maps p, an absolute path, to a name relative to the root.
-func (r *RootFS) inside(p string) (string, bool) {
+func (r *OSRootFS) inside(p string) (string, bool) {
 	if rel, ok := within(r.dir, p); ok {
 		return rel, true
 	}
@@ -140,7 +140,7 @@ func (r *RootFS) inside(p string) (string, bool) {
 }
 
 // rel maps a caller's name to a clean name relative to the root.
-func (r *RootFS) rel(op, name string) (string, error) {
+func (r *OSRootFS) rel(op, name string) (string, error) {
 	p := name
 	if !path.IsAbs(p) {
 		p = r.cwd + "/" + p
@@ -153,7 +153,7 @@ func (r *RootFS) rel(op, name string) (string, error) {
 
 // escaped reports whether err is os.Root refusing a name that leaves the
 // root, or one that leads through an absolute symlink.
-func (r *RootFS) escaped(err error) bool {
+func (r *OSRootFS) escaped(err error) bool {
 	return err != nil && r.escape != nil && errors.Is(err, r.escape)
 }
 
@@ -170,7 +170,7 @@ func (r *RootFS) escaped(err error) bool {
 // Every lookup goes through os.Root, and so does the operation given the
 // result. A link swapped in meanwhile can make the operation fail, never
 // leave the root.
-func (r *RootFS) resolve(rel string, follow bool) (string, error) {
+func (r *OSRootFS) resolve(rel string, follow bool) (string, error) {
 	todo := strings.Split(rel, "/")
 	var done []string
 	links := 0
@@ -232,7 +232,7 @@ func (r *RootFS) resolve(rel string, follow bool) (string, error) {
 }
 
 // rootOps are the operation names os.Root's errors carry. fix replaces them
-// by the caller's operation, so that RootFS's errors read as osfs's do.
+// by the caller's operation, so that OSRootFS's errors read as osfs's do.
 var rootOps = map[string]bool{
 	"open": true, "openat": true, "statat": true, "mkdirat": true,
 	"removeat": true, "RemoveAll": true, "renameat": true, "linkat": true,
@@ -244,7 +244,7 @@ var rootOps = map[string]bool{
 // than the name relative to the root and os.Root's own operation, and turns
 // os.Root's escape error into ErrPathEscapes. An error from an operation on
 // an open file, such as "read", keeps its operation.
-func (r *RootFS) fix(op, name string, err error) error {
+func (r *OSRootFS) fix(op, name string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -271,14 +271,14 @@ func (r *RootFS) fix(op, name string, err error) error {
 // after 8 symlinks, where the host allows a longer chain. resolve follows
 // absolute links that stay inside and allows maxRootLinks links, and its
 // result leads through none.
-func (r *RootFS) retry(err error) bool {
+func (r *OSRootFS) retry(err error) bool {
 	return r.escaped(err) || errors.Is(err, syscall.ELOOP)
 }
 
 // do runs f on name made relative to the root. If os.Root refuses the name,
 // do resolves the symlinks itself and runs f once more on the result; see
 // retry. follow says whether f follows a final symlink.
-func (r *RootFS) do(op, name string, follow bool, f func(rel string) error) error {
+func (r *OSRootFS) do(op, name string, follow bool, f func(rel string) error) error {
 	rel, err := r.rel(op, name)
 	if err != nil {
 		return err
@@ -287,7 +287,7 @@ func (r *RootFS) do(op, name string, follow bool, f func(rel string) error) erro
 }
 
 // run is do for a name already made relative to the root.
-func (r *RootFS) run(rel string, follow bool, f func(rel string) error) error {
+func (r *OSRootFS) run(rel string, follow bool, f func(rel string) error) error {
 	err := f(rel)
 	if r.retry(err) {
 		if rel, err = r.resolve(rel, follow); err == nil {
@@ -298,7 +298,7 @@ func (r *RootFS) run(rel string, follow bool, f func(rel string) error) error {
 }
 
 // do2 is do for Rename's two names, neither followed at the end.
-func (r *RootFS) do2(op, oldname, newname string, f func(oldrel, newrel string) error) error {
+func (r *OSRootFS) do2(op, oldname, newname string, f func(oldrel, newrel string) error) error {
 	oldrel, err := r.rel(op, oldname)
 	if err != nil {
 		return &os.LinkError{Op: op, Old: oldname, New: newname, Err: ErrPathEscapes}
@@ -328,16 +328,16 @@ func (r *RootFS) do2(op, oldname, newname string, f func(oldrel, newrel string) 
 	return &os.LinkError{Op: op, Old: oldname, New: newname, Err: err}
 }
 
-func (r *RootFS) file(f *os.File, err error) (absfs.File, error) {
+func (r *OSRootFS) file(f *os.File, err error) (absfs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &File{f: f}, nil
+	return &OSFile{f: f}, nil
 }
 
 // Chdir changes the working directory to name, which must be a directory
 // inside the root.
-func (r *RootFS) Chdir(name string) error {
+func (r *OSRootFS) Chdir(name string) error {
 	info, err := r.Stat(name)
 	if err != nil {
 		return &os.PathError{Op: "chdir", Path: name, Err: err.(*os.PathError).Err}
@@ -354,18 +354,18 @@ func (r *RootFS) Chdir(name string) error {
 }
 
 // Getwd returns the working directory, a host path on or below the root.
-func (r *RootFS) Getwd() (string, error) {
+func (r *OSRootFS) Getwd() (string, error) {
 	return r.cwd, nil
 }
 
 // TempDir returns the OS temporary directory, as osfs does. It is usually
 // outside the root.
-func (r *RootFS) TempDir() string {
+func (r *OSRootFS) TempDir() string {
 	return os.TempDir()
 }
 
 // Open opens the named file for reading.
-func (r *RootFS) Open(name string) (absfs.File, error) {
+func (r *OSRootFS) Open(name string) (absfs.File, error) {
 	var f *os.File
 	err := r.do("open", name, true, func(rel string) (err error) {
 		f, err = r.root.Open(rel)
@@ -375,7 +375,7 @@ func (r *RootFS) Open(name string) (absfs.File, error) {
 }
 
 // Create creates or truncates the named file.
-func (r *RootFS) Create(name string) (absfs.File, error) {
+func (r *OSRootFS) Create(name string) (absfs.File, error) {
 	var f *os.File
 	err := r.do("open", name, true, func(rel string) (err error) {
 		f, err = r.root.Create(rel)
@@ -388,7 +388,7 @@ func (r *RootFS) Create(name string) (absfs.File, error) {
 // O_NOFOLLOW, the kernel opens the final element itself, relative to its
 // directory, so a final symlink fails (with ELOOP on most systems) as it does
 // for os.OpenFile, even if it is swapped in while OpenFile runs.
-func (r *RootFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (r *OSRootFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
 	if flag&syscall.O_NOFOLLOW != 0 {
 		return r.openNoFollow(name, flag, perm)
 	}
@@ -406,7 +406,7 @@ func (r *RootFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, 
 // directory on the way is followed, and then the final element with openat
 // and O_NOFOLLOW, which the kernel applies atomically. The final element is
 // one name in that directory, so it cannot leave the root.
-func (r *RootFS) openNoFollow(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (r *OSRootFS) openNoFollow(name string, flag int, perm os.FileMode) (absfs.File, error) {
 	rel, err := r.rel("open", name)
 	if err != nil {
 		return nil, err
@@ -451,11 +451,11 @@ func (r *RootFS) openNoFollow(name string, flag int, perm os.FileMode) (absfs.Fi
 		return nil, &os.PathError{Op: "open", Path: name, Err: err}
 	}
 	f := os.NewFile(uintptr(fd), path.Join(parent.Name(), base))
-	return &File{f: f, append: flag&os.O_APPEND != 0}, nil
+	return &OSFile{f: f, append: flag&os.O_APPEND != 0}, nil
 }
 
 // Truncate changes the size of the named file.
-func (r *RootFS) Truncate(name string, size int64) error {
+func (r *OSRootFS) Truncate(name string, size int64) error {
 	return r.do("truncate", name, true, func(rel string) error {
 		// O_NONBLOCK keeps a FIFO from blocking the open.
 		f, err := r.root.OpenFile(rel, os.O_WRONLY|syscall.O_NONBLOCK, 0)
@@ -471,21 +471,21 @@ func (r *RootFS) Truncate(name string, size int64) error {
 }
 
 // Mkdir creates a directory.
-func (r *RootFS) Mkdir(name string, perm os.FileMode) error {
+func (r *OSRootFS) Mkdir(name string, perm os.FileMode) error {
 	return r.do("mkdir", name, false, func(rel string) error {
 		return r.root.Mkdir(rel, perm)
 	})
 }
 
 // MkdirAll creates a directory and any missing parents.
-func (r *RootFS) MkdirAll(name string, perm os.FileMode) error {
+func (r *OSRootFS) MkdirAll(name string, perm os.FileMode) error {
 	return r.do("mkdir", name, true, func(rel string) error {
 		return r.root.MkdirAll(rel, perm)
 	})
 }
 
 // Remove removes the named file or empty directory.
-func (r *RootFS) Remove(name string) error {
+func (r *OSRootFS) Remove(name string) error {
 	return r.do("remove", name, false, func(rel string) error {
 		return r.root.Remove(rel)
 	})
@@ -493,19 +493,19 @@ func (r *RootFS) Remove(name string) error {
 
 // RemoveAll removes name and any children it contains. os.Root does not
 // remove the root itself.
-func (r *RootFS) RemoveAll(name string) error {
+func (r *OSRootFS) RemoveAll(name string) error {
 	return r.do("remove", name, false, func(rel string) error {
 		return r.root.RemoveAll(rel)
 	})
 }
 
 // Rename renames (moves) oldname to newname.
-func (r *RootFS) Rename(oldname, newname string) error {
+func (r *OSRootFS) Rename(oldname, newname string) error {
 	return r.do2("rename", oldname, newname, r.root.Rename)
 }
 
 // Stat returns the FileInfo for name, following symlinks.
-func (r *RootFS) Stat(name string) (os.FileInfo, error) {
+func (r *OSRootFS) Stat(name string) (os.FileInfo, error) {
 	var info os.FileInfo
 	err := r.do("stat", name, true, func(rel string) (err error) {
 		info, err = r.root.Stat(rel)
@@ -515,7 +515,7 @@ func (r *RootFS) Stat(name string) (os.FileInfo, error) {
 }
 
 // Lstat returns the FileInfo for name without following a final symlink.
-func (r *RootFS) Lstat(name string) (os.FileInfo, error) {
+func (r *OSRootFS) Lstat(name string) (os.FileInfo, error) {
 	var info os.FileInfo
 	err := r.do("lstat", name, false, func(rel string) (err error) {
 		info, err = r.root.Lstat(rel)
@@ -525,21 +525,21 @@ func (r *RootFS) Lstat(name string) (os.FileInfo, error) {
 }
 
 // Chmod changes the mode of the named file.
-func (r *RootFS) Chmod(name string, mode os.FileMode) error {
+func (r *OSRootFS) Chmod(name string, mode os.FileMode) error {
 	return r.do("chmod", name, true, func(rel string) error {
 		return r.root.Chmod(rel, mode)
 	})
 }
 
 // Chtimes changes the access and modification times of the named file.
-func (r *RootFS) Chtimes(name string, atime, mtime time.Time) error {
+func (r *OSRootFS) Chtimes(name string, atime, mtime time.Time) error {
 	return r.do("chtimes", name, true, func(rel string) error {
 		return r.root.Chtimes(rel, atime, mtime)
 	})
 }
 
 // Chown changes the owner and group of the named file.
-func (r *RootFS) Chown(name string, uid, gid int) error {
+func (r *OSRootFS) Chown(name string, uid, gid int) error {
 	return r.do("chown", name, true, func(rel string) error {
 		return r.root.Chown(rel, uid, gid)
 	})
@@ -547,14 +547,14 @@ func (r *RootFS) Chown(name string, uid, gid int) error {
 
 // Lchown changes the owner and group of name without following a final
 // symlink.
-func (r *RootFS) Lchown(name string, uid, gid int) error {
+func (r *OSRootFS) Lchown(name string, uid, gid int) error {
 	return r.do("lchown", name, false, func(rel string) error {
 		return r.root.Lchown(rel, uid, gid)
 	})
 }
 
 // Readlink returns the target of the symlink name, as stored.
-func (r *RootFS) Readlink(name string) (string, error) {
+func (r *OSRootFS) Readlink(name string) (string, error) {
 	var target string
 	err := r.do("readlink", name, false, func(rel string) (err error) {
 		target, err = r.root.Readlink(rel)
@@ -565,7 +565,7 @@ func (r *RootFS) Readlink(name string) (string, error) {
 
 // Symlink creates newname as a symbolic link to oldname, which is stored as
 // given.
-func (r *RootFS) Symlink(oldname, newname string) error {
+func (r *OSRootFS) Symlink(oldname, newname string) error {
 	err := r.do("symlink", newname, false, func(rel string) error {
 		return r.root.Symlink(oldname, rel)
 	})
@@ -576,7 +576,7 @@ func (r *RootFS) Symlink(oldname, newname string) error {
 }
 
 // ReadDir reads the named directory and returns its entries sorted by name.
-func (r *RootFS) ReadDir(name string) ([]fs.DirEntry, error) {
+func (r *OSRootFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	var entries []fs.DirEntry
 	err := r.do("open", name, true, func(rel string) error {
 		f, err := r.root.Open(rel)
@@ -594,7 +594,7 @@ func (r *RootFS) ReadDir(name string) ([]fs.DirEntry, error) {
 }
 
 // ReadFile reads the named file and returns its contents.
-func (r *RootFS) ReadFile(name string) ([]byte, error) {
+func (r *OSRootFS) ReadFile(name string) ([]byte, error) {
 	var data []byte
 	err := r.do("open", name, true, func(rel string) (err error) {
 		data, err = r.root.ReadFile(rel)
@@ -604,6 +604,6 @@ func (r *RootFS) ReadFile(name string) ([]byte, error) {
 }
 
 // Sub returns an fs.FS for the subtree rooted at dir.
-func (r *RootFS) Sub(dir string) (fs.FS, error) {
+func (r *OSRootFS) Sub(dir string) (fs.FS, error) {
 	return absfs.FilerToFS(r, dir)
 }

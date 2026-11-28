@@ -1,6 +1,6 @@
 //go:build !(go1.25 && unix)
 
-package osfs
+package fstree
 
 import (
 	"errors"

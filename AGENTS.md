@@ -3,7 +3,7 @@
 This file is for contributors, reviewers and coding agents working on tempest.
 User-facing documentation lives in [README.md](README.md); per-package guides
 live next to their code (`store/record/README.md`, `store/fstree/README.md`, `store/series/README.md`,
-`store/vector/README.md`, `store/fstree/s3fs/README.md`). Keep it that way: do not recreate a
+`store/vector/README.md`). Keep it that way: do not recreate a
 separate `docs/` tree.
 
 ## Repository map
@@ -12,14 +12,13 @@ separate `docs/` tree.
 |---------|----------------|
 | `github.com/malivvan/tempest` | Opens one bbolt file, derives per-store keys from a password, and exposes `Record()`, `Fstree()`, `Series()`, `Vector()`, `Search()`, `Graphs()`, `Objects()`, `Flags()` and `Meta()`. Each accessor takes optional bucket-path segments. `HybridSearch` fuses the full-text and vector arms; `RegisterLink`/`Forget`/`Orphans` erase an entity across linked stores; `Stats`/`CheckQuota` report usage and check an opt-in byte quota. |
 | `.../store/record` | Struct-to-bucket mapping, indexes, matchers, managed transactions, key/value access, codecs. |
-| `.../store/fstree` | Named file systems implementing the `absfs` interfaces, with symlinks, snapshots, inode cache and chunked content. |
+| `.../store/fstree` | Named file systems implementing the `absfs` interfaces, with symlinks, snapshots, inode cache and chunked content. It also carries the content backends: `OSFS` (local disk), `HTTPFS` (serve over HTTP) and `S3FS` (S3-compatible object storage), all in-package. |
 | `.../store/series` | Named time series with ordered scans, aggregation, labels and retention. |
 | `.../store/vector` | Vector collections with Flat/HNSW indexes, payload filters and quantization. |
 | `.../store/search` | Full-text indexes: BM25 ranking, word and CJK tokenizers, posting lists and corpus statistics. |
 | `.../store/graphs` | Bitemporal property-graph store and the reusable graph core: `Store` keeps node/edge records and closed versions in its own root bucket, while `Graph` (also runnable over `record` for the legacy layout) provides adjacency, traversal, counts, history/as-of/diff/purge, schema validation, PPR/community/degree/weighted-path analytics and JSON interchange. |
 | `.../store/system` | Store header manager: metadata record, KDF settings, encryption/trace flags, canary and every per-store key derivation. |
 | `.../store` | Process-wide database manager: resolves a directory, reads or creates the password file (published atomically by link, `O_EXCL` fallback, mode 0600, never logged), and opens one handle. It sits next to the sub-store packages it opens. |
-| `.../store/fstree/s3fs` | An `absfs.Filer` backed by S3-compatible object storage. |
 | `.../store/vector/hnsw` | The vendored HNSW graph implementation used by `vector`. |
 | `.../store/vector/hnsw/heap` | The heap used on the HNSW search hot path. |
 | `.../store/vector/doc` | Document-oriented facade over `vector`: id, content, embedding and string metadata; the collection dimension is taken from the first upsert. |
@@ -332,7 +331,7 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
 - Records are sealed when value encryption is enabled; keys stay readable.
 - `Config.Content` outsources object bytes to **N targets** (`os`, `s3`, `http`),
   implemented in `store/object/targets.go` (`os` writes files, `http` speaks
-  `PUT`/`GET`/`DELETE`, `s3` reuses `store/fstree/s3fs`). Placement is a stable
+  `PUT`/`GET`/`DELETE`, `s3` reuses `fstree.NewS3FS`). Placement is a stable
   FNV-1a hash of `bucket/key` modulo the target count, so appending a target
   never moves existing content. The record keeps the metadata in bbolt; only the
   bytes move, and the target-side key is stored in `record.Content`.
@@ -558,7 +557,7 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
 
 ## internal/absfs
 
-`internal/absfs` is the vendored abstraction layer behind `fstree`, `store/fstree/s3fs`,
+`internal/absfs` is the vendored abstraction layer behind `fstree`,
 `fstree.Snapshot`, and `fstree.Walk`/`FastWalk`. It is internal: other modules cannot
 import it. The external-content hook is not part of it: `fstree.ContentFS` is an
 exported whole-object interface using standard library types only. The old
@@ -759,7 +758,7 @@ explicitly documents otherwise.
 - Upstream implementations (`osfs`, `memfs`, `basefs`, `rofs`, `cowfs`,
   `corfs`, `s3fs`, `sftpfs`) are external projects and are not dependencies of
   this module. In this repository the concrete implementations are `*fstree.FS`,
-  `*fstree.Snapshot`, and the `store/fstree/s3fs` `Filer` adapter.
+  `*fstree.Snapshot`, and the in-package `*fstree.OSFS`, `*fstree.HTTPFS` and `*fstree.S3FS` backends.
 - Test implementations through the interfaces: basic file/directory
   operations, error conditions (`ErrNotExist`, `ErrExist`, `ErrPermission`),
   `ExtendFiler` defaults, `Sub`/`io/fs` views, and concurrent access. Use
@@ -1047,7 +1046,7 @@ go tool cover -func=coverage.out
 
 # Benchmarks (distance kernels, encrypted overhead, filtered search, FS I/O,
 # FastWalk, TS aggregates/retention, db queries and S3 multipart)
-go test -run '^$' -bench . -benchmem -benchtime=100ms ./store/vector ./store/series ./store/fstree ./store/record ./store/fstree/s3fs
+go test -run '^$' -bench . -benchmem -benchtime=100ms ./store/vector ./store/series ./store/fstree ./store/record
 
 # Retrieval quality gate (deterministic corpus, HNSW recall@10 floor)
 go test -run TestHNSWRecallFloor ./store/vector
@@ -1084,7 +1083,7 @@ See [.github/workflows/ci.yml](.github/workflows/ci.yml).
 - `AGENTS.md` (this file) is developer/agent-facing: architecture, on-disk
   layouts, encryption internals, invariants, development workflow.
 - Per-package guides live in `store/record/README.md`, `store/fstree/README.md`, `store/series/README.md`,
-  `store/vector/README.md`, `store/fstree/s3fs/README.md`, `store/ledger/README.md`,
+  `store/vector/README.md`, `store/ledger/README.md`,
   `cluster/README.md`, `store/README.md`, `store/object/README.md`,
   `store/graphs/README.md`, `store/system/README.md` and
   `backup/README.md`. Package doc comments are the source of truth for
@@ -1131,7 +1130,6 @@ See [.github/workflows/ci.yml](.github/workflows/ci.yml).
 - [store/vector/README.md](store/vector/README.md)
 - [store/search/README.md](store/search/README.md)
 - [store/graphs/README.md](store/graphs/README.md)
-- [store/fstree/s3fs/README.md](store/fstree/s3fs/README.md)
 - [store/vector/doc/README.md](store/vector/doc/README.md)
 - [store/ledger/README.md](store/ledger/README.md)
 - [store/object/README.md](store/object/README.md)
