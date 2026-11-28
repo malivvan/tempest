@@ -654,7 +654,7 @@ encodes as an absent key.
 
 Scope: the record store uses this encoding today. The other stores still encode
 their persisted values with `encoding/json`; moving them is a staged step and
-needs a persisted format bump per store (see PLAN.md). JSON stays where it is an
+needs a persisted format bump per store (see PLAN_DONE.md). JSON stays where it is an
 interop or human format on purpose: the graphs JSON interchange, and the backup
 manifest sidecar.
 
@@ -1348,7 +1348,7 @@ CGO_ENABLED=0 GOARCH=386 go test -count=1 -timeout 600s ./...
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
-# Coverage (cross-package, the number CI gates on and uploads to coveralls)
+# Coverage (cross-package, the number CI gates on and uploads to codecov)
 go test -count=1 -timeout 600s -coverpkg=./... -covermode=atomic -coverprofile=coverage.out ./...
 go tool cover -func=coverage.out
 
@@ -1379,8 +1379,8 @@ is the single cgo step and runs on linux/amd64 only.
   added.)
 
 The coverage job measures cross-package coverage with `-coverpkg=./...`, fails
-below the floor declared in the workflow, and uploads to coveralls
-(`COVERALLS_REPO_TOKEN`). The benchmark job posts a pinned `benchstat`
+below the floor declared in the workflow, and uploads to codecov
+(`CODECOV_TOKEN`, set as a repository secret). The benchmark job posts a pinned `benchstat`
 comparison against the base commit for pull requests.
 See [.github/workflows/ci.yml](.github/workflows/ci.yml).
 

@@ -2,7 +2,7 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/malivvan/tempest.svg)](https://pkg.go.dev/github.com/malivvan/tempest)
 [![CI](https://github.com/malivvan/tempest/actions/workflows/ci.yml/badge.svg)](https://github.com/malivvan/tempest/actions/workflows/ci.yml)
-[![Coverage Status](https://coveralls.io/repos/github/malivvan/tempest/badge.svg?branch=master)](https://coveralls.io/github/malivvan/tempest?branch=master)
+[![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg)](https://codecov.io/gh/malivvan/tempest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 tempest is a self-contained, encrypted storage toolkit built on

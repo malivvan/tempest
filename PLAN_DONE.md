@@ -1,3 +1,9 @@
+> **Status: complete, retained as the record of what landed.** This file was
+> `PLAN.md` while the work was in flight and is kept, renamed, as the account of
+> the finished plan. The status table below is authoritative for each gap, and
+> GAP-16's row records the part that remains open: sparse-vector scoring, HNSW
+> indexing of a named vector, and `store/vector/doc` awareness of named vectors.
+
 # Implementation plan — closing the GAPS audit for tempest
 
 This document is a complete, executable plan that resolves every item in the
