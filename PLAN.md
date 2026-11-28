@@ -24,7 +24,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 
 | Gap | Status | Note |
 |---|---|---|
-| GAP-01 | pending | |
+| GAP-01 | in progress | `record` scoping landed (`Scope`, `ScopeFields`, `CapScope`, read/write predicates); `vector`/`search`/`object`, root passthrough and their tests remain |
 | GAP-02 | pending | |
 | GAP-03 | done | cross-store `Forget` (record history, vectors, search, graph versions, objects, fstree) and `Orphans` repair |
 | GAP-04 | done | record, vector and search expiry (`SetExpiry`/`Expiry`/`SweepExpired`), fail-closed format/capability markers |

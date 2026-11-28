@@ -74,7 +74,14 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 		return nil, wrapError("open", err)
 	}
 
-	s := &Store{bolt: bdb, trace: cfg.Trace, obs: cfg.Metrics, cfgSchemas: cfg.Schemas}
+	s := &Store{
+		bolt:        bdb,
+		trace:       cfg.Trace,
+		obs:         cfg.Metrics,
+		cfgSchemas:  cfg.Schemas,
+		scopeFields: cfg.ScopeFields,
+		scoped:      cfg.ScopeFields.Enabled(),
+	}
 	s.enc.Store(enc)
 	if err := s.compileSchemas(); err != nil {
 		return nil, wrapError("open", err)
@@ -103,6 +110,9 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 	s.expiry = cfg.Expiry || s.caps&CapExpiry != 0
 	s.tombstone = cfg.Tombstone || s.caps&CapTombstone != 0
 	s.history = cfg.History || s.caps&CapHistory != 0
+	if err := s.checkScopeConfigured(); err != nil {
+		return nil, wrapError("open", err)
+	}
 
 	return s, nil
 }
@@ -147,12 +157,18 @@ type Store struct {
 
 	// caps is the validated persisted capability bitmask; expiry, tombstone
 	// and history report which features are active. All are set at Open.
-	caps       uint64
-	expiry     bool
-	tombstone  bool
-	history    bool
-	cfgSchemas []TypeSchema
-	schemas    map[string]*compiledSchema
+	caps      uint64
+	expiry    bool
+	tombstone bool
+	history   bool
+
+	// scopeFields names the struct fields that carry the ownership scope, and
+	// scoped reports whether scoping is enabled for this open. Both are set at
+	// Open.
+	scopeFields ScopeFields
+	scoped      bool
+	cfgSchemas  []TypeSchema
+	schemas     map[string]*compiledSchema
 
 	// nowMu guards nowFn, the optional clock override used by expiry checks
 	// and sweeps. A nil nowFn selects time.Now.

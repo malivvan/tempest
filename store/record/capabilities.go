@@ -19,7 +19,9 @@ import (
 // that never opts in is byte-identical to one written before this record
 // existed.
 const (
-	// CapScope reserves the bit for context-carried ownership scoping.
+	// CapScope records that records carry ownership scoped from the context
+	// (Config.ScopeFields). Reads must filter by the reading scope even on a
+	// build that does not enable the option.
 	CapScope uint64 = 1 << iota
 	// CapExpiry records that some records carry an expiry and reads must
 	// exclude expired rows even on a build that did not enable the option.
@@ -35,7 +37,7 @@ const (
 // knownCapabilities is the set of bits this build implements. Bits outside it
 // are refused on open, which is what makes the fail-closed guarantee real.
 // Add a bit here only in the same change that implements its read semantics.
-const knownCapabilities = CapExpiry | CapTombstone | CapHistory
+const knownCapabilities = CapScope | CapExpiry | CapTombstone | CapHistory
 
 const capabilitiesKey = "capabilities"
 

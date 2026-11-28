@@ -114,6 +114,23 @@ __database/
 `Attach` binds the same operations to a caller-owned transaction. It resolves
 the store's root bucket in that transaction and never commits or rolls back.
 
+### Ownership scope
+
+`record.Config.ScopeFields` names the three string fields (tenant, subject,
+visibility) that carry ownership on every mapped type. Nothing new is stored:
+the scope lives in the caller's own fields, so a store without `ScopeFields`
+keeps its byte-identical layout. The enforcement points are `node.save` (stamp
+from the context scope, preserve the owner on update, refuse to overwrite a
+foreign record with `ErrScopeDenied`) and one read gate — `sorter.filter` — plus
+`node.one`, `allByIndex`, `GetMany`, `Iterator.match`, typed `Get` and the
+`Raw`/`RawEach` sample requirement. The predicate itself is `scope.Values`
+(`internal/scope`), shared with the other stores; a scoped store forces a decode
+so a key-only sink cannot skip it. The first scoped write sets `CapScope` in
+`__database/capabilities`, `knownCapabilities` includes it so an older build
+refuses the store, and opening a scoped store without `ScopeFields` fails with
+`ErrScopeRequired`. Invisible records read as `ErrNotFound`, never as
+forbidden, so a scoped store cannot be used to probe another scope's IDs.
+
 ### fstree layout
 
 Each named file system is a bucket containing:

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/malivvan/tempest/internal/crypto"
+	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/store/record/index"
 )
 
@@ -87,6 +88,25 @@ var (
 
 	// ErrInvalidConfig is returned for an inconsistent encryption config.
 	ErrInvalidConfig = crypto.ErrInvalidConfig
+
+	// ErrScopeRequired is returned when a store was written with scoping but
+	// opened without Config.ScopeFields: without the field names the reads
+	// cannot filter, so the store refuses to serve data.
+	ErrScopeRequired = errors.New("record: store is scoped; Config.ScopeFields is required")
+
+	// ErrScopeConfig reports an unusable scope configuration: missing or
+	// non-string scope fields on a mapped type, or partial ScopeFields.
+	ErrScopeConfig = errors.New("record: invalid scope configuration")
+
+	// ErrNoScope is returned by a scoped store when the context carries no
+	// usable scope. It is the fail-closed default: an unscoped read would
+	// return every tenant's rows.
+	ErrNoScope = scope.ErrMissing
+
+	// ErrScopeDenied is returned when a write targets a record that belongs to
+	// another scope. A caller that cannot read a record cannot overwrite or
+	// delete it.
+	ErrScopeDenied = scope.ErrDenied
 
 	// ErrWrongMode is returned when a store is opened with an encryption mode
 	// that does not match what is stored on disk.

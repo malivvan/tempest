@@ -236,6 +236,11 @@ func (q *query) Raw(ctx context.Context, kind any) ([][]byte, error) {
 	if kind == nil && (q.hasMatchers || len(q.orderBy) > 0) {
 		return nil, wrapError("query raw", ErrSampleRequired)
 	}
+	if kind == nil && q.node.s.scoped {
+		// Without a sample there is no record to check the scope against, so a
+		// scoped store would return every tenant's raw values.
+		return nil, wrapError("query raw", ErrSampleRequired)
+	}
 
 	raw, sink, err := newRawSink(kind)
 	if err != nil {
@@ -258,6 +263,9 @@ func (q *query) RawEach(ctx context.Context, kind any, fn func(key, value []byte
 		return wrapError("query raw each", ErrNilParam)
 	}
 	if kind == nil && (q.hasMatchers || len(q.orderBy) > 0) {
+		return wrapError("query raw each", ErrSampleRequired)
+	}
+	if kind == nil && q.node.s.scoped {
 		return wrapError("query raw each", ErrSampleRequired)
 	}
 

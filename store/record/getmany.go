@@ -72,6 +72,20 @@ func (n *node) GetMany(ctx context.Context, ids []any, to any) (missing []any, e
 			if err := n.unmarshal(raw, elem.Interface()); err != nil {
 				return err
 			}
+			if n.s.scoped {
+				scope, err := n.scopeGate(ctx)
+				if err != nil {
+					return err
+				}
+				visible, err := n.visibleTo(scope, elem)
+				if err != nil {
+					return err
+				}
+				if !visible {
+					missing = append(missing, id)
+					continue
+				}
+			}
 			if ptrElems {
 				out = reflect.Append(out, elem)
 			} else {

@@ -212,7 +212,7 @@ func (it *Iterator) Next() bool {
 // whether the current record is already decoded, so Decode can reuse it.
 func (it *Iterator) match(raw []byte) (bool, error) {
 	it.decoded = false
-	if it.tree == nil {
+	if it.tree == nil && !(it.node != nil && it.node.s != nil && it.node.s.scoped) {
 		return true, nil
 	}
 	if !it.scratch.IsValid() {
@@ -220,6 +220,23 @@ func (it *Iterator) match(raw []byte) (bool, error) {
 	}
 	if err := it.node.unmarshal(raw, it.scratch.Interface()); err != nil {
 		return false, err
+	}
+	if it.node.s.scoped {
+		scope, err := it.node.scopeGate(it.ctx)
+		if err != nil {
+			return false, err
+		}
+		visible, err := it.node.visibleTo(scope, it.scratch)
+		if err != nil {
+			return false, err
+		}
+		if !visible {
+			return false, nil
+		}
+	}
+	if it.tree == nil {
+		it.decoded = true
+		return true, nil
 	}
 	ok, err := it.tree.Match(it.scratch.Interface())
 	if err != nil || !ok {

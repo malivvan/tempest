@@ -539,6 +539,56 @@ cfg := record.Config{}.WithSchema(record.TypeSchema{
 
 A type without a schema keeps the permissive default.
 
+### Ownership scope
+
+`Config.ScopeFields` opts into store-enforced ownership. It names three string
+fields that every mapped type carries — tenant, subject and visibility — and the
+store stamps them from the context scope on write and filters every read by the
+reading scope.
+
+```go
+type Note struct {
+    ID      string `db:"id"`
+    Tenant  string          // ScopeFields.Tenant
+    Subject string          // ScopeFields.Subject
+    Visible string          // ScopeFields.Visible
+    Title   string `db:"index"`
+}
+
+store, err := record.Open(ctx, bdb, record.Config{
+    ScopeFields: record.ScopeFields{Tenant: "Tenant", Subject: "Subject", Visible: "Visible"},
+})
+
+scope := record.WithScope(ctx, record.Scope{Tenant: "acme", Subject: "alice"})
+err = store.Save(scope, &Note{ID: "n1", Title: "shopping"})
+
+bob := record.WithScope(ctx, record.Scope{Tenant: "acme", Subject: "bob"})
+var notes []Note
+err = store.Find(bob, "Title", "shopping", &notes) // record.ErrNotFound
+```
+
+- Visibility comes from `Scope.Visible`: `VisibilityPrivate` (the zero value, the
+  writing subject only), `VisibilityShared` (every subject of the tenant) and
+  `VisibilityTenant` (every reader of the tenant, including one that declares a
+  tenant but no subject).
+- A tenant never matches another tenant. A record the reader cannot see reads as
+  `ErrNotFound` through every path — `One`, `Find`, `All`, `AllPage`, `Select`,
+  `Range`, `Prefix`, `GetMany`, `Count`, `Iter`, `Each` and typed `Get` — so a
+  scoped store cannot be used to probe another scope's IDs.
+- Ownership is immutable after the first write: `Update` keeps the stored
+  tenant, subject and visibility, and a `Save`/`Delete` that targets a record the
+  caller cannot read fails with `ErrScopeDenied` (write) or `ErrNotFound`
+  (update, delete).
+- A scoped store without a context scope fails closed with `ErrNoScope`, and the
+  first scoped write sets the `CapScope` bit in `__database/capabilities`, so a
+  build that does not implement scoping refuses the store instead of serving
+  every tenant's rows. Opening such a store without `ScopeFields` fails with
+  `ErrScopeRequired`.
+- `Raw`/`RawEach` need a sample type on a scoped store (`ErrSampleRequired`):
+  without one there is no record to compare the scope against.
+- A zero `ScopeFields` leaves the store byte-identical: no capability record, no
+  extra bucket, no format change.
+
 ## Transactions
 
 tempest exposes callback-managed transactions only; there is no

@@ -213,6 +213,22 @@ func (n *node) Get(ctx context.Context, bucketName string, key any, to any) erro
 			return err
 		}
 
+		if n.s.scoped && n.s.scopeFields.Enabled() {
+			if _, err := n.s.scopeFields.scopePaths(temporary.Elem().Type()); err == nil {
+				scope, gateErr := n.scopeGate(ctx)
+				if gateErr != nil {
+					return gateErr
+				}
+				visible, visErr := n.visibleTo(scope, temporary)
+				if visErr != nil {
+					return visErr
+				}
+				if !visible {
+					return ErrNotFound
+				}
+			}
+		}
+
 		ref.Elem().Set(temporary.Elem())
 		return nil
 	}))

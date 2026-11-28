@@ -350,6 +350,15 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 		return err
 	}
 
+	if n.s.scoped {
+		if err := n.ensureCapability(ctx, tx, CapScope); err != nil {
+			return err
+		}
+		if err := n.stampScope(ctx, bucket, id, data); err != nil {
+			return err
+		}
+	}
+
 	if err := checkContext(ctx); err != nil {
 		return err
 	}
@@ -761,6 +770,30 @@ func (n *node) DeleteStruct(ctx context.Context, data any) error {
 		id, err := n.keyBytes(cfg.ID.Value.Interface(), keyDomainID)
 		if err != nil {
 			return err
+		}
+		if n.s.scoped {
+			// A record the caller cannot read must look missing, not forbidden,
+			// so a delete cannot probe another scope.
+			scope, err := n.scopeGate(ctx)
+			if err != nil {
+				return err
+			}
+			bucket := n.getBucket(tx, cfg.Name)
+			if bucket != nil {
+				if raw := bucket.Get(id); raw != nil {
+					existing := reflect.New(ref.Elem().Type())
+					if err := n.unmarshal(raw, existing.Interface()); err != nil {
+						return err
+					}
+					visible, err := n.visibleTo(scope, existing)
+					if err != nil {
+						return err
+					}
+					if !visible {
+						return ErrNotFound
+					}
+				}
+			}
 		}
 		return n.deleteStruct(ctx, tx, cfg, id)
 	}); err != nil {

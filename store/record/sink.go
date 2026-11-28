@@ -106,8 +106,10 @@ func (s *sorter) filter(ctx context.Context, tree q.Matcher, bucket *bolt.Bucket
 	}
 
 	// Sinks that only need the key (count, delete, raw) can skip decoding the
-	// record entirely unless a matcher or an ordering has to inspect it.
-	if tree == nil && len(s.orderBy) == 0 && !s.sink.needsValue() {
+	// record entirely unless a matcher or an ordering has to inspect it. A
+	// scoped store always decodes: the scope predicate lives in the record.
+	scoped := s.node != nil && s.node.s != nil && s.node.s.scoped
+	if tree == nil && len(s.orderBy) == 0 && !scoped && !s.sink.needsValue() {
 		return s.add(ctx, itm)
 	}
 
@@ -119,6 +121,20 @@ func (s *sorter) filter(ctx context.Context, tree q.Matcher, bucket *bolt.Bucket
 
 	if err := checkContext(ctx); err != nil {
 		return false, err
+	}
+
+	if scoped {
+		scope, err := s.node.scopeGate(ctx)
+		if err != nil {
+			return false, err
+		}
+		visible, err := s.node.visibleTo(scope, newElem)
+		if err != nil {
+			return false, err
+		}
+		if !visible {
+			return false, nil
+		}
 	}
 
 	if tree != nil {

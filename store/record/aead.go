@@ -75,6 +75,15 @@ type Config struct {
 	// even when this field is false. The zero value leaves the store unchanged.
 	History bool
 
+	// ScopeFields names the struct fields that carry the ownership scope.
+	// Scoping stamps those fields from the context scope on every write and
+	// filters every read by the reading scope; a scoped store without a
+	// context scope fails closed with ErrNoScope. A zero ScopeFields leaves
+	// the store byte-identical to a build without scoping, and opening a store
+	// that already carries the scope capability without ScopeFields fails with
+	// ErrScopeRequired.
+	ScopeFields ScopeFields
+
 	// Schemas registers typed validation and migration plans. A type without an
 	// entry keeps the permissive default. Use WithSchema to append.
 	Schemas []TypeSchema
@@ -111,6 +120,9 @@ func (c Config) Normalize() (Config, error) {
 		c.Codec = defaultCodec
 	}
 	if err := c.Validate(); err != nil {
+		return Config{}, err
+	}
+	if err := c.ScopeFields.Validate(); err != nil {
 		return Config{}, err
 	}
 	return c, nil

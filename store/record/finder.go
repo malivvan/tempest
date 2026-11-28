@@ -197,6 +197,22 @@ func (n *node) one(ctx context.Context, tx *bolt.Tx, bucketName, fieldName strin
 		return err
 	}
 
+	if n.s.scoped {
+		scope, err := n.scopeGate(ctx)
+		if err != nil {
+			return err
+		}
+		visible, err := n.visibleTo(scope, temporary)
+		if err != nil {
+			return err
+		}
+		if !visible {
+			// A record in another scope must look missing, not forbidden: the
+			// caller must not learn that the ID exists.
+			return ErrNotFound
+		}
+	}
+
 	destination.Elem().Set(temporary.Elem())
 	return nil
 }
@@ -438,7 +454,16 @@ func (n *node) allByIndex(ctx context.Context, tx *bolt.Tx, fieldName string, cf
 		live = append(live, id)
 	}
 
-	results := reflect.MakeSlice(reflect.Indirect(*ref).Type(), len(live), len(live))
+	sliceType := reflect.Indirect(*ref).Type()
+	results := reflect.MakeSlice(sliceType, 0, len(live))
+
+	var scope Scope
+	if n.s.scoped {
+		scope, err = n.scopeGate(ctx)
+		if err != nil {
+			return err
+		}
+	}
 
 	for i := range live {
 		if err := checkContext(ctx); err != nil {
@@ -454,14 +479,26 @@ func (n *node) allByIndex(ctx context.Context, tx *bolt.Tx, fieldName string, cf
 			return err
 		}
 
-		err = n.unmarshal(raw, results.Index(i).Addr().Interface())
-		if err != nil {
+		elem := reflect.New(sliceType.Elem())
+		if err := n.unmarshal(raw, elem.Interface()); err != nil {
 			return err
 		}
 
 		if err := checkContext(ctx); err != nil {
 			return err
 		}
+
+		if n.s.scoped {
+			visible, err := n.visibleTo(scope, elem)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				continue
+			}
+		}
+
+		results = reflect.Append(results, elem.Elem())
 	}
 
 	if err := checkContext(ctx); err != nil {
