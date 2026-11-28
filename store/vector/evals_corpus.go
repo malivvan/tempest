@@ -1,4 +1,4 @@
-package evals
+package vector
 
 // SyntheticCorpus returns n deterministic vectors of dimension dim and a small
 // set of queries derived from them.

@@ -4,7 +4,7 @@
 // It is not part of the runtime hot path. Its purpose is a regression floor:
 // an analyzer, fusion weight, HNSW parameter or distance-kernel change that
 // lowers recall should fail a test instead of shipping silently.
-package evals
+package vector
 
 import "math"
 

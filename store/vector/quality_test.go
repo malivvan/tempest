@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/malivvan/tempest/internal/evals"
 	"github.com/malivvan/tempest/store/vector"
 )
 
@@ -21,7 +20,7 @@ func TestHNSWRecallFloor(t *testing.T) {
 		topK  = 10
 		floor = 0.80
 	)
-	vectors, queries := evals.SyntheticCorpus(n, dim, 42)
+	vectors, queries := vector.SyntheticCorpus(n, dim, 42)
 	require.NotEmpty(t, vectors)
 	require.NotEmpty(t, queries)
 
@@ -41,7 +40,7 @@ func TestHNSWRecallFloor(t *testing.T) {
 		require.NoError(t, err)
 		approx, err := hnsw.Search(q, nil, topK)
 		require.NoError(t, err)
-		total += evals.RecallAtK(ids(exact), ids(approx), topK)
+		total += vector.RecallAtK(ids(exact), ids(approx), topK)
 	}
 	recall := total / float64(len(queries))
 	if recall < floor {
