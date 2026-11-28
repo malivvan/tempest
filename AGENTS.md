@@ -252,12 +252,13 @@ Inside the configured root:
 
 ```text
 <index>/
-  __version__                8-byte format revision (1, 2 or 3)
+  __version__                8-byte format revision (1 to 5)
   __mode__                   plaintext encryption-mode bits
-  __meta__                   document count, total length, K1/B, tokenizer and
-                             analyzer name, text-retention flag
-  docs/<id>                  document length and term frequencies (and the text
-                             when Config.StoreText is on)
+  __meta__                   document count, total length, K1/B, tokenizer,
+                             analyzer name, text-retention and position flags
+  docs/<id>                  document length and term frequencies, plus term
+                             positions with Config.Positions and the text with
+                             Config.StoreText
   terms/<term>               posting list (term keys may be deterministically encrypted)
 __expiry__/at/<time><id>   expiry sweep index (format 2)
 __expiry__/byid/<id>       per-document expiry lookup (format 2)
@@ -271,23 +272,45 @@ __expiry__/byid/<id>       per-document expiry lookup (format 2)
   persisted and checked on reopen; a mismatch is `ErrInvalidConfig`. Only a
   non-default analyzer name is written, so a default index keeps its format 1
   metadata byte for byte.
-- Expiry metadata upgrades an index to format 2. A non-default analyzer or
-  retained document text upgrades it to format 3. Older indexes still open; an
-  older build refuses a newer revision, so it cannot serve expired documents
-  unfiltered or score terms a different analyzer produced.
+- Expiry metadata upgrades an index to format 2, a non-default analyzer or
+  retained document text to format 3, ownership scope to format 4 and term
+  positions to format 5. Older indexes still open; an older build refuses a
+  newer revision, so it cannot serve expired documents unfiltered, score terms a
+  different analyzer produced, or answer a phrase query it cannot locate.
 - `Index.Reindex` re-analyzes the retained text and rewrites every posting list
   in one transaction; it is the migration path after `AllowAnalyzerChange` and
   returns `ErrTextUnavailable` for an index created without `Config.StoreText`.
 - `Upsert` removes the previous postings before adding the new ones and adjusts
   the document count and total length in one transaction.
 - `Index.SearchQuery` runs a structured query: `Text` (analysed), `Terms`,
-  `Prefixes`, `Boost` and `Require`. The default is OR; `Require` makes it AND, so
-  a document must hold every term and every prefix. A prefix expands against the
-  terms bucket, so an index with `EncryptTokens` refuses it with
-  `ErrPrefixUnavailable`; an empty query, an empty term or a negative boost is
-  `ErrQuerySyntax` rather than a silently broader search. The query path applies
-  the same expiry and ownership gates as `Search`. Phrase matching needs term
-  positions and is the next step (a format bump plus a `Reindex` rebuild).
+  `Prefixes`, `Phrases`, `Fuzzy`, `Boost`, `Require` and `Snippets`. The default
+  is OR; `Require` makes it AND, so a document must satisfy every term, prefix,
+  phrase and fuzzy constraint, and a constraint counts once per document however
+  many terms it expanded to. A prefix expands against the terms bucket, so an
+  index with `EncryptTokens` refuses it with `ErrPrefixUnavailable`; fuzzy
+  expansion scans the same vocabulary and refuses with `ErrFuzzyUnavailable`. An
+  empty query, an empty term, prefix or phrase, a negative boost or a fuzzy
+  distance above 3 is `ErrQuerySyntax` rather than a silently broader search.
+  The query path applies the same expiry and ownership gates as `Search`.
+- Phrase matching reads the term positions a document stores when the index was
+  created with `Config.Positions`: the doc record then carries the token ordinal
+  of every occurrence (`pos`), and a phrase matches only where its terms are
+  consecutive and in order. Without positions the query fails with
+  `ErrPositionsUnavailable` instead of matching on terms alone; enabling
+  `Positions` later covers documents written afterwards and `Reindex` (which
+  needs `StoreText`) backfills the rest. Positions are part of format 5.
+- Snippets are byte ranges of the indexed text (`text[Start:End] == Text`), so a
+  caller highlights the original document. They need `Config.StoreText`
+  (`ErrTextUnavailable`) and a tokenizer that reports byte offsets through the
+  optional `SpanTokenizer` interface (`ErrSnippetsUnavailable`); both built-in
+  tokenizers do.
+- `SearchQueryPage` pages a structured query with a cursor that carries the last
+  `(score, id)` pair and a fingerprint of the query, so a page never duplicates
+  or skips a document and a cursor from another query is refused with
+  `ErrCursorMismatch`.
+- Every feature marker only ever raises the persisted revision (`raiseVersion`),
+  so a later feature cannot lower the revision an earlier one wrote. Marker
+  writes belong in the same transaction as the data that needs them.
 
 ### graphs layout
 

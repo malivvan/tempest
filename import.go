@@ -554,6 +554,7 @@ func (im *importer) applySearchIndex(rec exportRecord) error {
 		DocCount:  rec.DocCount,
 		TotalLen:  rec.TotalLen,
 		StoreText: rec.StoreText,
+		Positions: rec.Positions,
 	}
 	return nil
 }

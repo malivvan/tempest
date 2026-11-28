@@ -986,6 +986,17 @@ Changing the analyzer of an existing index fails with
 `StoreText` the text is not kept and `Reindex` returns
 `search.ErrTextUnavailable`.
 
+`Index.SearchQuery` takes a structured query when one string is not enough:
+explicit terms, prefixes, phrases, fuzzy terms, per-term boosts, AND semantics
+with `Require`, and snippets that are byte ranges of the indexed text so a caller
+can highlight the original document. Phrases need `Config.Positions`; snippets
+need `Config.StoreText`. A query the index cannot answer faithfully — a prefix or
+fuzzy term on an index with encrypted term keys, a phrase without positions —
+returns a typed error instead of a broader result set.
+`Index.SearchQueryPage` pages such a query with a shape-checked cursor. See
+[store/search/README.md](store/search/README.md#structured-queries) for the
+details.
+
 Values are sealed when value encryption is enabled, following the
 `EncryptRecordValues` flag. Term keys are plaintext unless `Config.EncryptTokens` is
 set; encrypting them hides the vocabulary but still leaks equality and result

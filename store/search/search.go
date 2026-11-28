@@ -46,6 +46,11 @@ const FormatVersionAnalyzer uint64 = 3
 // documents. Older builds refuse it instead of serving every tenant's rows.
 const FormatVersionScope uint64 = 4
 
+// FormatVersionPositions is written when an index stores term positions, which
+// phrase queries need. Older builds refuse it instead of returning every
+// document that holds the phrase's terms without checking adjacency.
+const FormatVersionPositions uint64 = 5
+
 // Default BM25 parameters.
 const (
 	DefaultK1 = 1.2
@@ -126,6 +131,15 @@ type Config struct {
 	// enabled), so it is off by default. An index that was created with it
 	// keeps retaining text.
 	StoreText bool
+
+	// Positions stores the token ordinal of every term occurrence in each
+	// document, which is what makes phrase queries possible. It upgrades the
+	// index to format 5 and costs one integer list per distinct term per
+	// document, so it is off by default. An index that stored positions keeps
+	// storing them. Setting it on an index written without positions enables
+	// them for every document written from then on; run Reindex to backfill the
+	// existing ones (Reindex needs StoreText).
+	Positions bool
 
 	// K1 and B are the BM25 parameters. Zero selects the defaults. They are
 	// fixed when an index is created and checked on reopen.

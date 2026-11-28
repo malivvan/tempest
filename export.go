@@ -203,6 +203,7 @@ type exportRecord struct {
 	Tokenizer string             `json:"tokenizer,omitempty"`
 	Analyzer  string             `json:"analyzer,omitempty"`
 	StoreText bool               `json:"store_text,omitempty"`
+	Positions bool               `json:"positions,omitempty"`
 	DocCount  int64              `json:"doc_count,omitempty"`
 	TotalLen  int64              `json:"total_len,omitempty"`
 	Docs      []search.DocEntry  `json:"docs,omitempty"`
@@ -844,6 +845,7 @@ func (e *exporter) exportSearch() error {
 			Tokenizer: meta.Tokenizer,
 			Analyzer:  meta.Analyzer,
 			StoreText: meta.StoreText,
+			Positions: meta.Positions,
 			DocCount:  meta.DocCount,
 			TotalLen:  meta.TotalLen,
 		}); err != nil {

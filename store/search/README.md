@@ -89,25 +89,60 @@ structured query when the caller needs more control:
 hits, err := idx.SearchQuery(ctx, search.Query{
     Text:     "apple pie",              // analysed like an indexed document
     Terms:    []string{"cider"},        // used as written
+    Phrases:  [][]string{{"apple", "pie"}}, // adjacent and in order
     Prefixes: []string{"crum"},         // a document must hold a term starting with it
+    Fuzzy:    []search.Fuzzy{{Term: "juice", MaxDistance: 2}},
     Boost:    map[string]float64{"pie": 3},
     Require:  true,                     // AND instead of the default OR
+    Snippets: &search.SnippetOptions{Limit: 2, Width: 48},
 }, 10)
 ```
 
-- `Require` turns the query into an AND: a document must contain every term *and*
-  every prefix. Without it, any match is a hit.
+- `Require` turns the query into an AND: a document must satisfy every term,
+  every prefix, every phrase *and* every fuzzy constraint. Without it, any match
+  is a hit. A constraint counts once per document however many terms it expanded
+  to, and a required constraint that expands to nothing matches nothing.
 - A prefix expands to the terms the index actually holds, so the scan is bounded
   by the vocabulary. On an index with `EncryptTokens` the term keys are
   unreadable, so a prefix query returns `ErrPrefixUnavailable` instead of
   matching nothing.
-- An empty query, an empty term or a negative boost returns `ErrQuerySyntax`; the
-  query is never silently broadened or narrowed.
+- A phrase matches only where its terms occupy consecutive token positions in
+  order, which needs the positions an index stores with `Config.Positions`. An
+  index without them returns `ErrPositionsUnavailable`: returning every document
+  that merely holds the phrase's terms would be wrong. Enabling `Positions` on an
+  existing index covers the documents written afterwards; run `Reindex` to
+  backfill the rest (it needs `StoreText`).
+- `Fuzzy` matches every indexed term within `MaxDistance` single-character edits
+  (1 when zero, at most 3). It scans the vocabulary like a prefix does, so an
+  index with `EncryptTokens` returns `ErrFuzzyUnavailable`.
+- `Snippets` fills `Hit.Snippets` with excerpts of the stored text around the
+  matched terms. Every `Snippet` is a byte range of the text that was indexed
+  (`text[snippet.Start:snippet.End] == snippet.Text`), so a caller can highlight
+  the original document rather than a re-rendered copy. It needs
+  `Config.StoreText` (`ErrTextUnavailable` otherwise) and an analyzer whose
+  tokenizer reports byte offsets (`ErrSnippetsUnavailable` otherwise); the
+  built-in tokenizers do.
+- An empty query, an empty term, prefix or phrase, a negative boost or a fuzzy
+  distance above 3 returns `ErrQuerySyntax`; the query is never silently
+  broadened or narrowed.
 - Expiry and ownership scope apply exactly as they do for `Search`.
 
-Phrase adjacency, fuzzy matching, snippets and a query cursor need term
-positions in the document record (a format bump plus a `Reindex` rebuild) and are
-the next step; until then a caller matches whole terms and prefixes.
+## Paging a structured query
+
+`SearchQueryPage` returns one page and a cursor:
+
+```go
+hits, cursor, err := idx.SearchQueryPage(ctx, q, 10, nil)
+for cursor != nil {
+    hits, cursor, err = idx.SearchQueryPage(ctx, q, 10, cursor)
+}
+```
+
+The cursor carries the last `(score, id)` pair and a fingerprint of the query, so
+a page neither duplicates nor skips a document when writes land between calls,
+and a cursor from a different query is refused with `ErrCursorMismatch` instead
+of resuming at an unrelated position. Like `SearchPage`, it materializes the
+full hit list before slicing it; the cursor contract is what stays stable.
 
 ## Export, restore and rotation
 
@@ -222,8 +257,11 @@ preserve the setting.
 ## Errors and format
 
 - The format version is `search.FormatVersion` (1). Expiry metadata upgrades an
-  index to `search.FormatVersionExpiry` (2) and a non-default analyzer or
-  retained text to `search.FormatVersionAnalyzer` (3). Older indexes keep
+  index to `search.FormatVersionExpiry` (2), a non-default analyzer or retained
+  text to `search.FormatVersionAnalyzer` (3), ownership scope to
+  `search.FormatVersionScope` (4) and term positions to
+  `search.FormatVersionPositions` (5). Each marker only ever raises the revision,
+  so a feature can never lower the one another feature wrote. Older indexes keep
   opening; an index written by another, newer version fails with
   `search.ErrIncompatibleVersion` instead of being reinterpreted.
 - Values are sealed when `Config.EncryptValues` is set; the root store enables
@@ -241,9 +279,11 @@ fts/                          root configured by the root package
     __version__               8-byte format revision
     __mode__                  plaintext encryption-mode bits
     __meta__                  document count, total length, K1/B, tokenizer,
-                              analyzer name and text retention (format 3)
-    docs/<id>                 length and term frequencies, plus the text when
-                              Config.StoreText is on
+                              analyzer name, text retention (format 3) and
+                              position storage (format 5)
+    docs/<id>                 length and term frequencies (plus term positions
+                              with Config.Positions, plus the text with
+                              Config.StoreText)
     terms/<term>              posting list (term keys may be encrypted)
 ```
 

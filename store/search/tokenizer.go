@@ -3,6 +3,7 @@ package search
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Tokenizer splits text into terms.
@@ -12,6 +13,53 @@ import (
 // non-empty and stable across versions of the same index.
 type Tokenizer interface {
 	Tokenize(string) []string
+}
+
+// TokenSpan is one token and the byte range it occupies in the source text.
+// Term is the token the index stores; Start and End are byte offsets into the
+// text that was tokenized, so text[Start:End] is the token in its original
+// spelling.
+type TokenSpan struct {
+	Term  string
+	Start int
+	End   int
+}
+
+// SpanTokenizer is an optional Tokenizer extension that reports where each
+// token sits in the source text. Snippet generation needs the byte ranges; a
+// tokenizer that does not implement it still indexes and searches, but
+// requesting snippets from such an index fails with ErrSnippetsUnavailable
+// instead of returning an offset that does not address the original text.
+type SpanTokenizer interface {
+	Tokenizer
+	TokenizeSpans(string) []TokenSpan
+}
+
+// wordSpans returns the spans of the runs of letters and digits in text. It is
+// the shared implementation behind every built-in tokenizer's spans.
+func wordSpans(text string) []TokenSpan {
+	var out []TokenSpan
+	start := -1
+	end := 0
+	for i, r := range text {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if start < 0 {
+				start = i
+			}
+			end = i + utf8.RuneLen(r)
+			continue
+		}
+		if start >= 0 {
+			raw := text[start:end]
+			out = append(out, TokenSpan{Term: strings.ToLower(raw), Start: start, End: end})
+			start = -1
+		}
+	}
+	if start >= 0 {
+		raw := text[start:end]
+		out = append(out, TokenSpan{Term: strings.ToLower(raw), Start: start, End: end})
+	}
+	return out
 }
 
 // wordTokenizer emits runs of Unicode letters and digits, lowercased.
@@ -45,6 +93,9 @@ func (wordTokenizer) Tokenize(text string) []string {
 
 // Name identifies the tokenizer in persisted index metadata.
 func (wordTokenizer) Name() string { return "words" }
+
+// TokenizeSpans implements SpanTokenizer.
+func (wordTokenizer) TokenizeSpans(text string) []TokenSpan { return wordSpans(text) }
 
 // cjkTokenizer emits word tokens plus overlapping trigrams for runs of Han,
 // Hiragana, Katakana and Hangul characters. A run shorter than three characters
@@ -87,6 +138,11 @@ func (cjkTokenizer) Tokenize(text string) []string {
 
 // Name identifies the tokenizer in persisted index metadata.
 func (cjkTokenizer) Name() string { return "words+cjk" }
+
+// TokenizeSpans implements SpanTokenizer. The spans are the word runs: a CJK
+// trigram term is a substring of the run it came from, so a snippet can locate
+// it without splitting the run into overlapping spans.
+func (cjkTokenizer) TokenizeSpans(text string) []TokenSpan { return wordSpans(text) }
 
 // isCJK reports whether r belongs to a CJK script covered by the trigram
 // tokenizer.

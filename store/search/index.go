@@ -35,19 +35,24 @@ type indexMeta struct {
 	Tokenizer string  `json:"tokenizer"`
 	Analyzer  string  `json:"analyzer,omitempty"`
 	StoreText bool    `json:"store_text,omitempty"`
+	Positions bool    `json:"positions,omitempty"`
 	Scope     bool    `json:"scope,omitempty"`
 }
 
 // docRecord is one indexed document. The scope fields are present only when the
 // index is scoped.
 type docRecord struct {
-	Length    int            `json:"len"`
-	TF        map[string]int `json:"tf"`
-	Text      string         `json:"text,omitempty"`
-	Tenant    string         `json:"tenant,omitempty"`
-	Subject   string         `json:"subject,omitempty"`
-	Visible   string         `json:"visible,omitempty"`
-	ExpiresAt int64          `json:"expires_at,omitempty"`
+	Length int            `json:"len"`
+	TF     map[string]int `json:"tf"`
+	// Pos holds the token ordinals of every occurrence of a term. It is present
+	// only when the index stores positions (format 5), which is what phrase
+	// queries read.
+	Pos       map[string][]int `json:"pos,omitempty"`
+	Text      string           `json:"text,omitempty"`
+	Tenant    string           `json:"tenant,omitempty"`
+	Subject   string           `json:"subject,omitempty"`
+	Visible   string           `json:"visible,omitempty"`
+	ExpiresAt int64            `json:"expires_at,omitempty"`
 }
 
 // termRecord is one posting list.
@@ -62,6 +67,7 @@ type Index struct {
 	tokenizer Tokenizer
 	analyzer  Analyzer
 	storeText bool
+	positions bool
 	scope     bool
 	k1        float64
 	b         float64
@@ -91,6 +97,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 		name:      name,
 		analyzer:  cfg.Analyzer,
 		storeText: cfg.StoreText,
+		positions: cfg.Positions,
 		scope:     cfg.Scope,
 		k1:        cfg.K1,
 		b:         cfg.B,
@@ -155,6 +162,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 				B:         idx.b,
 				Tokenizer: tokenizerName(idx.analyzer.Tokenizer),
 				StoreText: idx.storeText,
+				Positions: idx.positions,
 				Scope:     idx.scope,
 			}
 			if name := idx.analyzer.Name(); name != analyzerDefault {
@@ -164,7 +172,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 			if err := s.saveMeta(b, meta); err != nil {
 				return err
 			}
-			return idx.upgradeAnalyzerVersion(b, meta)
+			return idx.upgradeFormatVersion(b, meta)
 		}
 		persisted := meta.Analyzer
 		if persisted == "" {
@@ -191,12 +199,16 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 			return fmt.Errorf("%w: index %q was created with Scope=%t", ErrInvalidConfig, name, meta.Scope)
 		}
 		// An index that retained document text keeps doing so: dropping it
-		// would make an already stored document unreindexable.
+		// would make an already stored document unreindexable. Positions work
+		// the same way: a document written without them can never answer a
+		// phrase query, so a caller asking for them cannot silently drop the
+		// ones already stored.
 		idx.storeText = idx.storeText || meta.StoreText
+		idx.positions = idx.positions || meta.Positions
 		if err := idx.adoptMeta(meta, cfg.AllowAnalyzerChange); err != nil {
 			return err
 		}
-		return idx.upgradeAnalyzerVersion(b, meta)
+		return idx.upgradeFormatVersion(b, meta)
 	})
 	if err != nil {
 		return nil, err
@@ -232,21 +244,32 @@ func (idx *Index) adoptMeta(meta indexMeta, allowAnalyzerChange bool) error {
 	return nil
 }
 
-// upgradeAnalyzerVersion writes format 3 when the index no longer scores like a
-// default index: a non-default analyzer or retained document text. An older
-// build refuses that revision instead of querying terms it cannot reproduce.
-func (idx *Index) upgradeAnalyzerVersion(b *bolt.Bucket, meta indexMeta) error {
-	if meta.Analyzer == "" && !meta.StoreText && !meta.Scope {
+// upgradeFormatVersion writes the format revision the index's persisted
+// features require. Each feature is refused by an older build that does not
+// implement it, so a feature added after open must raise the revision in the
+// same transaction as the data that uses it:
+//
+//	5  positions (phrase queries)
+//	4  ownership scope
+//	3  non-default analyzer or retained document text
+//
+// Compression is self-describing and needs no revision.
+func (idx *Index) upgradeFormatVersion(b *bolt.Bucket, meta indexMeta) error {
+	version := uint64(0)
+	switch {
+	case meta.Positions:
+		version = FormatVersionPositions
+	case meta.Scope:
+		version = FormatVersionScope
+	case meta.Analyzer != "" || meta.StoreText:
+		version = FormatVersionAnalyzer
+	default:
 		return nil
 	}
 	if idx.store.readOnly || (idx.store.tx != nil && !idx.store.tx.Writable()) {
 		return nil
 	}
-	version := FormatVersionAnalyzer
-	if meta.Scope {
-		version = FormatVersionScope
-	}
-	return idx.store.setVersion(b, version)
+	return idx.store.raiseVersion(b, version)
 }
 
 // validateBM25 checks the BM25 parameter range.
@@ -281,10 +304,35 @@ func (s *Store) checkVersion(b *bolt.Bucket, readOnly bool) error {
 	for i := len(raw) - 1; i >= 0; i-- {
 		v = v<<8 | uint64(raw[i])
 	}
-	if v != FormatVersion && v != FormatVersionExpiry && v != FormatVersionAnalyzer && v != FormatVersionScope {
-		return fmt.Errorf("%w: index format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionScope)
+	if v != FormatVersion && v != FormatVersionExpiry && v != FormatVersionAnalyzer &&
+		v != FormatVersionScope && v != FormatVersionPositions {
+		return fmt.Errorf("%w: index format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionPositions)
 	}
 	return nil
+}
+
+// version returns the persisted format revision, or 0 when the record is
+// absent or malformed.
+func (s *Store) version(b *bolt.Bucket) uint64 {
+	raw := b.Get([]byte(versionKey))
+	if len(raw) != 8 {
+		return 0
+	}
+	var v uint64
+	for i := len(raw) - 1; i >= 0; i-- {
+		v = v<<8 | uint64(raw[i])
+	}
+	return v
+}
+
+// raiseVersion writes version when it is newer than the persisted one. A
+// feature must never lower the revision another feature already raised, so
+// every feature marker goes through here rather than writing its own number.
+func (s *Store) raiseVersion(b *bolt.Bucket, version uint64) error {
+	if s.version(b) >= version {
+		return nil
+	}
+	return s.setVersion(b, version)
 }
 
 // setVersion writes the on-disk format revision.
@@ -488,6 +536,20 @@ func containsID(ids []string, id string) bool {
 	return false
 }
 
+// tokenPositions records the ordinal of every occurrence of a term. It returns
+// nil when the index does not store positions, which keeps the document record
+// byte-identical for every index that does not ask for them.
+func tokenPositions(tokens []string, enabled bool) map[string][]int {
+	if !enabled || len(tokens) == 0 {
+		return nil
+	}
+	positions := make(map[string][]int, len(tokens))
+	for i, term := range tokens {
+		positions[term] = append(positions[term], i)
+	}
+	return positions
+}
+
 // Upsert indexes text under id, replacing any previous version of the document.
 // An empty text indexes an empty document: it counts toward the corpus but
 // matches no query.
@@ -516,6 +578,7 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 	for _, term := range tokens {
 		tf[term]++
 	}
+	positions := tokenPositions(tokens, idx.positions)
 
 	if err := idx.store.update(func(tx *bolt.Tx) error {
 		b, docs, terms, err := idx.bucket(tx)
@@ -552,9 +615,14 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		if err := idx.clearExpiry(tx, b, id); err != nil {
 			return err
 		}
-		rec := docRecord{Length: len(tokens), TF: tf}
+		rec := docRecord{Length: len(tokens), TF: tf, Pos: positions}
 		if idx.storeText {
 			rec.Text = text
+		}
+		if idx.positions && !meta.Positions {
+			// Storing positions is a format feature: raise the revision in the
+			// same transaction as the document that uses it.
+			meta.Positions = true
 		}
 		if idx.scope {
 			rec.Tenant, rec.Subject, rec.Visible = owned.Tenant, owned.Subject, owned.Visible
@@ -564,7 +632,10 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		}
 		meta.DocCount++
 		meta.TotalLen += int64(len(tokens))
-		return idx.store.saveMeta(b, meta)
+		if err := idx.store.saveMeta(b, meta); err != nil {
+			return err
+		}
+		return idx.upgradeFormatVersion(b, meta)
 	}); err != nil {
 		return err
 	}
@@ -665,6 +736,7 @@ func (idx *Index) Reindex(ctx context.Context) (int, error) {
 			if err := idx.saveDoc(docs, doc.id, docRecord{
 				Length:    len(tokens),
 				TF:        tf,
+				Pos:       tokenPositions(tokens, idx.positions),
 				Text:      doc.text,
 				Tenant:    doc.tenant,
 				Subject:   doc.subject,
@@ -683,11 +755,13 @@ func (idx *Index) Reindex(ctx context.Context) (int, error) {
 			meta.Analyzer = ""
 		}
 		meta.StoreText = true
+		meta.Positions = meta.Positions || idx.positions
 		idx.storeText = true
+		idx.positions = meta.Positions
 		if err := idx.store.saveMeta(b, meta); err != nil {
 			return err
 		}
-		if err := idx.upgradeAnalyzerVersion(b, meta); err != nil {
+		if err := idx.upgradeFormatVersion(b, meta); err != nil {
 			return err
 		}
 		reindexed = len(work)
@@ -784,6 +858,10 @@ type Hit struct {
 	ID string
 	// Score is the BM25 score; larger is more relevant.
 	Score float64
+	// Snippets holds excerpts of the stored document text around the query's
+	// terms. It is filled only for SearchQuery with Query.Snippets set; Search
+	// leaves it empty.
+	Snippets []Snippet
 }
 
 // Search returns at most limit documents matching query, best first. A
@@ -1010,14 +1088,29 @@ func (s *Store) Close() error {
 // opened with Config.StoreText; otherwise it cannot be recovered from an index
 // or an export.
 type DocEntry struct {
-	ID        string         `json:"id"`
-	Length    int            `json:"len"`
-	TF        map[string]int `json:"tf"`
-	Text      string         `json:"text,omitempty"`
-	Tenant    string         `json:"tenant,omitempty"`
-	Subject   string         `json:"subject,omitempty"`
-	Visible   string         `json:"visible,omitempty"`
-	ExpiresAt int64          `json:"expires_at,omitempty"`
+	ID     string         `json:"id"`
+	Length int            `json:"len"`
+	TF     map[string]int `json:"tf"`
+	// Positions holds the token ordinals of every term occurrence. It is
+	// present only for an index that stores positions.
+	Positions map[string][]int `json:"pos,omitempty"`
+	Text      string           `json:"text,omitempty"`
+	Tenant    string           `json:"tenant,omitempty"`
+	Subject   string           `json:"subject,omitempty"`
+	Visible   string           `json:"visible,omitempty"`
+	ExpiresAt int64            `json:"expires_at,omitempty"`
+}
+
+// docPositionsPresent reports whether an exported document carries positions,
+// so restoring a snapshot taken from a position-storing index keeps the format
+// revision that index had.
+func docPositionsPresent(docs []DocEntry) bool {
+	for _, doc := range docs {
+		if doc.Positions != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // docScope is the ownership recorded on a document.
@@ -1040,6 +1133,7 @@ type IndexMeta struct {
 	DocCount  int64   `json:"docs"`
 	TotalLen  int64   `json:"total_len"`
 	StoreText bool    `json:"store_text,omitempty"`
+	Positions bool    `json:"positions,omitempty"`
 	Scope     bool    `json:"scope,omitempty"`
 }
 
@@ -1075,6 +1169,7 @@ func (idx *Index) Meta(ctx context.Context) (IndexMeta, error) {
 			DocCount:  meta.DocCount,
 			TotalLen:  meta.TotalLen,
 			StoreText: meta.StoreText,
+			Positions: meta.Positions,
 			Scope:     meta.Scope,
 		}
 		return nil
@@ -1111,6 +1206,7 @@ func (idx *Index) Docs(ctx context.Context) ([]DocEntry, error) {
 				ID:        string(k),
 				Length:    doc.Length,
 				TF:        doc.TF,
+				Positions: doc.Pos,
 				Text:      doc.Text,
 				Tenant:    doc.Tenant,
 				Subject:   doc.Subject,
@@ -1237,6 +1333,7 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 			B:         idx.b,
 			Tokenizer: tokenizerName(analyzer.Tokenizer),
 			StoreText: meta.StoreText,
+			Positions: meta.Positions || docPositionsPresent(docs),
 			Scope:     meta.Scope,
 		}
 		if restored := indexAnalyzerName(meta); restored != analyzerDefault {
@@ -1245,7 +1342,7 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 		if err := s.saveMeta(b, stored); err != nil {
 			return err
 		}
-		if err := idx.upgradeAnalyzerVersion(b, stored); err != nil {
+		if err := idx.upgradeFormatVersion(b, stored); err != nil {
 			return err
 		}
 		docsB := b.Bucket([]byte(docsBucket))
@@ -1261,6 +1358,7 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 			if err := idx.saveDoc(docsB, doc.ID, docRecord{
 				Length:    doc.Length,
 				TF:        tf,
+				Pos:       doc.Positions,
 				Text:      doc.Text,
 				Tenant:    doc.Tenant,
 				Subject:   doc.Subject,
