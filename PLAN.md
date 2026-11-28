@@ -42,7 +42,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-16 | pending | |
 | GAP-17 | done | search/vector explain APIs and the root retrieval-event sink |
 | GAP-18 | done | record `AllPage`, search `SearchPage`, vector `ListPointsPage` with shape-checked cursors |
-| GAP-19 | pending | |
+| GAP-19 | in progress | `store/log` landed and tested (framed entries, gap-free sequences, `Read`/`Range`/`Subscribe`/`Trim`, sealed + `VerifyAll`/`RotateAll`); root wiring (`bucket.LOG`, `system` key + flag, `Store.Log()`, rotation target), export/import and cluster coverage remain |
 | GAP-20 | pending | |
 | GAP-21 | pending | |
 | GAP-22 | done | persisted graph schema, write validation, `Validate` report |
