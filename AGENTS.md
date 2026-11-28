@@ -26,6 +26,7 @@ separate `docs/` tree.
 | `.../store/ledger` | Tamper-evident, append-only trace log: signed, hash-linked events for every store write (record, file, series, vector, graphs, object, search), encoded with the package's deterministic JSON encoder. |
 | `.../cluster` | Raft-backed cluster replication of a whole store: replicated command facades, snapshots, and the bolt-backed raft log/stable store it persists with (no raft-boltdb dependency). |
 | `.../store/events` | Append-only, sequenced event-stream store: named streams of framed entries with gap-free sequence numbers, replay from an acknowledged position, trimming, polling subscriptions, a sealed canary and rotation. |
+| `.../store/jobs` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. |
 | `.../backup/blobstore` | Adapter from `backup.ObjectStore` to one bucket of the object store. |
@@ -346,6 +347,38 @@ Inside the configured root (`bucket.EVENTS`), one bucket per named stream:
 - `Read`/`Range` return `ErrTrimmed` below the watermark; `Trim` drops a prefix;
   `Subscribe` polls the stream and forwards matches from an acknowledged
   sequence.
+
+### jobs layout
+
+Inside the configured root, one record per job:
+
+```text
+\x00version                 8-byte format revision (1, plaintext)
+\x00mode                    encryption-mode bits (1 byte, plaintext)
+\x00canary                  sealed canary (encrypted registries only)
+\x02<name>                  sealed job record: interval, last run, next due,
+                            lease owner and expiry, run and failure counters
+```
+
+- Metadata keys start with a NUL byte and job records with `0x02`, so a job name
+  can never collide with metadata.
+- The record holds state only. `Register` persists the schedule and binds a
+  handler in the running process; a reopened registry has the schedule but no
+  handler until one is registered again.
+- `RunDue` checks the due instant and claims the lease in **one** write
+  transaction. That is what makes an exactly-once claim hold under a race: a
+  worker that read "due" before another worker completed cannot claim the lease
+  afterwards, because the completing worker already advanced the next due
+  instant and cleared the lease.
+- A missed interval results in one run, not a catch-up burst: the next due
+  instant is recomputed from the run time. A failed handler still clears the
+  lease and increments the failure counter, so the job can be retried.
+- Records and the canary are sealed when `EncryptValues` is set; `VerifyAll`
+  re-reads them and `RotateAll` re-keys them. The registry records its own
+  format revision and mode byte, and refuses a mismatched mode or version.
+- Jobs are not part of the root `Store` accessors yet, and `Export`/`Import`
+  excludes them on purpose: the state is transient scheduling data, not
+  application content.
 
 ### object layout
 
