@@ -1516,6 +1516,37 @@ A `nil` context is rejected by context-aware operations with `ErrNilContext`
 takes no context. `tempest.Open` is the one exception: it treats a nil context
 as `context.Background()`.
 
+### Append-only log
+
+`store/log` is a durable, sequenced log: an outbox, write-ahead record or
+session log with replay and subscriptions.
+
+```go
+events := store.Logs().Log("events")
+
+seq, err := events.Append(ctx, payload, log.AppendOptions{Kind: "created", Key: "invoice-42"})
+entries, err := events.Read(ctx, 0, 100)       // from the beginning, at most 100
+head, err := events.Head(ctx)                  // the next sequence number
+
+sub, err := events.Subscribe(ctx, seq+1, log.Filter{Kind: "created"})
+for entry := range sub {                       // closes when ctx is cancelled
+	log.Printf("%d %s", entry.Seq, entry.Key)
+}
+```
+
+- Sequence numbers are gap-free and allocated inside the write transaction, so
+  concurrent appends are ordered and a rolled-back transaction leaves neither an
+  entry nor a hole. `WithTransaction(tx)` binds the log to a caller-owned
+  transaction, which is the outbox pattern: the log entry commits with the data.
+- Frames carry a CRC, timestamp, kind, key and payload, and are compressed and
+  sealed like any other tempest value. A wrong password or encryption mode fails
+  the open instead of returning undecryptable frames.
+- `Trim` drops a prefix and moves the watermark; reading below it returns
+  `log.ErrTrimmed`. `Subscribe` resumes from an acknowledged sequence, so a
+  consumer that restarts replays exactly what it missed.
+- The root wires the store behind `Options` like the others: `EncryptAll` covers
+  the log, and `Store.Rotate` re-keys it with everything else.
+
 ### Store stats and quotas
 
 `Store.Stats` reports the database file size, free pages and per-root-bucket

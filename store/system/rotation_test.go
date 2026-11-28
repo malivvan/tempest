@@ -24,7 +24,7 @@ func testKeys(t *testing.T, fill byte) *Keys {
 	}
 	return &Keys{
 		Canary: block(), Record: block(), FSTree: block(), Series: block(),
-		Vector: block(), Search: block(), Graphs: block(), Object: block(),
+		Vector: block(), Search: block(), Graphs: block(), Object: block(), Log: block(),
 		TraceRecord: trace(), TraceFSTree: trace(), TraceSeries: trace(),
 		TraceVector: trace(), TraceGraphs: trace(), TraceObject: trace(), TraceSearch: trace(),
 	}

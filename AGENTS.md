@@ -26,6 +26,7 @@ separate `docs/` tree.
 | `.../metrics` | Dependency-free observer interface and nil-safe metric helpers used by every store; a nil observer means no instrumentation. |
 | `.../store/ledger` | Tamper-evident, append-only trace log: signed, hash-linked events for every store write (record, file, series, vector, graphs, object, search), encoded with the package's deterministic JSON encoder. |
 | `.../cluster` | Raft-backed cluster replication of a whole store: replicated command facades, snapshots, and the bolt-backed raft log/stable store it persists with (no raft-boltdb dependency). |
+| `.../store/log` | Append-only, sequenced log store: named logs of framed entries with gap-free sequence numbers, replay from an acknowledged position, trimming, polling subscriptions, a sealed canary and rotation. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. |
 | `.../backup/blobstore` | Adapter from `backup.ObjectStore` to one bucket of the object store. |
@@ -55,6 +56,7 @@ vector/                    vector store root bucket
 search/                    full-text store root bucket
 graphs/                    property-graph store root bucket
 object/                    flat object store root bucket
+log/                       append-only log store root bucket
 ledger/                    trace log (created only when tracing is enabled)
 ```
 
@@ -276,6 +278,32 @@ Inside the configured root, one bucket per graph:
   bucket. Unknown versions fail closed.
 - `MigrateFromRecord` copies a graph from the legacy record-backed layout,
   including closed versions, into the independent store.
+
+### log layout
+
+Inside the configured root (`bucket.LOG`), one bucket per named log:
+
+```text
+<log>/
+  \x00version                 8-byte format revision (1, plaintext)
+  \x00mode                    encryption-mode bits (1 byte, plaintext)
+  \x00canary                  sealed canary (encrypted stores only)
+  \x00next                    8-byte next sequence
+  \x00trimmed                 8-byte trimmed watermark
+  \x01<8-byte seq>            entry frame: crc(4) | at(8) | kind | key | payload
+```
+
+- Every metadata key starts with a NUL byte and every entry key with `0x01`, so a
+  cursor never confuses them: the earlier `__mode__`/`\x00trimmed` names were
+  eight bytes and collided with sequence keys.
+- `Append` allocates the sequence inside the write transaction, so concurrent
+  appends are gap-free and a rollback leaves neither an entry nor a hole.
+  `WithTransaction` binds the store to a caller-owned transaction (outbox).
+- A frame is compressed then sealed like any other value; the CRC is computed on
+  the plaintext payload, so a plaintext store still detects a torn frame.
+  `VerifyAll` re-reads every frame and `RotateAll` re-keys frames and canary.
+- `Read`/`Range` return `ErrTrimmed` below the watermark; `Trim` drops a prefix;
+  `Subscribe` polls the log and streams matches from an acknowledged sequence.
 
 ### object layout
 

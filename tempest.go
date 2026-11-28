@@ -28,6 +28,7 @@ import (
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/ledger"
+	logstore "github.com/malivvan/tempest/store/log"
 	"github.com/malivvan/tempest/store/object"
 	"github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/search"
@@ -77,12 +78,14 @@ const (
 	EncryptVectorPoints          = system.EncryptVectorPoints
 	EncryptGraphValues           = system.EncryptGraphValues
 	EncryptObjectValues          = system.EncryptObjectValues
+	EncryptLogValues             = system.EncryptLogValues
 	EncryptRecord                = system.EncryptRecord
 	EncryptFSTree                = system.EncryptFSTree
 	EncryptSeries                = system.EncryptSeries
 	EncryptVector                = system.EncryptVector
 	EncryptGraph                 = system.EncryptGraph
 	EncryptObject                = system.EncryptObject
+	EncryptLog                   = system.EncryptLog
 	EncryptAll                   = system.EncryptAll
 	TraceNone                    = system.TraceNone
 	TraceRecord                  = system.TraceRecord
@@ -121,6 +124,7 @@ type Store struct {
 	search *search.Store
 	graphs *graphs.Store
 	object *object.Store
+	log    *logstore.Store
 
 	// trace records events for the enabled stores, or nil when disabled.
 	trace *ledger.Recorder
@@ -662,7 +666,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	// The key each sub-store was opened with, so an interrupted rotation can
 	// re-key exactly the stores still on the previous key.
 	var (
-		recordKey, fstreeKey, seriesKey, searchKey, graphsKey, objectKey, vectorKey []byte
+		recordKey, fstreeKey, seriesKey, searchKey, graphsKey, objectKey, vectorKey, logKey []byte
 	)
 
 	// Bind each sub-store to its own derived key and explicit bucket root.
@@ -791,6 +795,20 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		return nil, fmt.Errorf("tempest: open vector store: %w", err)
 	}
 
+	if s.log, logKey, err = openSubStore("log", keys.Log, rotation, func(key []byte) (*logstore.Store, error) {
+		return logstore.Open(ctx, bdb, logstore.Config{
+			Root:          namedRoot(bucket.LOG),
+			Secret:        key,
+			EncryptValues: system.HasFlag(md.Flags, EncryptLogValues),
+			Compress:      options.Compression.Enable,
+			CompressLevel: options.Compression.Level,
+			MinCompress:   options.Compression.MinSize,
+			Metrics:       options.Metrics,
+		})
+	}); err != nil {
+		return nil, fmt.Errorf("tempest: open log store: %w", err)
+	}
+
 	if rotation != nil {
 		used := map[string][]byte{
 			"record": recordKey,
@@ -800,6 +818,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			"graphs": graphsKey,
 			"object": objectKey,
 			"vector": vectorKey,
+			"log":    logKey,
 		}
 		if err := s.completePendingRotation(ctx, rotation, options.Trace, used); err != nil {
 			return nil, err
@@ -906,6 +925,20 @@ func (s *Store) Objects(path ...string) *object.Store {
 		return s.object
 	}
 	return s.object.WithRoot(path...)
+}
+
+// Logs returns the append-only log sub-store. Each named log is reached with
+// Logs().Log(name).
+func (s *Store) Logs() *logstore.Store {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil {
+		return nil
+	}
+	return s.log
 }
 
 // Graphs returns the property-graph sub-store. Extra path segments select a

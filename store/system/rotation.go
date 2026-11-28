@@ -16,7 +16,7 @@ const rotationRecordKey = "Rotation"
 
 // rotationHeaderSize is the sealed-header fixed part: metadata length, then the
 // two key blocks (previous and next).
-const rotationKeysSize = 8*KeySize + 7*ed25519.PrivateKeySize
+const rotationKeysSize = 9*KeySize + 7*ed25519.PrivateKeySize
 
 // Rotation is a prepared rekey: the Metadata the store switches to, the keys
 // that metadata derives, and the keys it replaces. It is sealed with the canary
@@ -135,7 +135,7 @@ func openWithCanary(canaryKey, sealed []byte) ([]byte, error) {
 // encodeKeys writes k into buf in a fixed order.
 func encodeKeys(buf []byte, k *Keys) {
 	off := 0
-	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object} {
+	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Log} {
 		off += copy(buf[off:], b)
 	}
 	for _, key := range []ed25519.PrivateKey{k.TraceRecord, k.TraceFSTree, k.TraceSeries, k.TraceVector, k.TraceGraphs, k.TraceObject, k.TraceSearch} {
@@ -151,7 +151,7 @@ func decodeKeys(buf []byte) *Keys {
 		return k
 	}
 	off := 0
-	for _, dst := range []*[]byte{&k.Canary, &k.Record, &k.FSTree, &k.Series, &k.Vector, &k.Search, &k.Graphs, &k.Object} {
+	for _, dst := range []*[]byte{&k.Canary, &k.Record, &k.FSTree, &k.Series, &k.Vector, &k.Search, &k.Graphs, &k.Object, &k.Log} {
 		*dst = append([]byte(nil), buf[off:off+KeySize]...)
 		off += KeySize
 	}
@@ -185,6 +185,8 @@ func (r Rotation) PreviousKey(store string) []byte {
 		return r.Previous.Graphs
 	case "object":
 		return r.Previous.Object
+	case "log":
+		return r.Previous.Log
 	}
 	return nil
 }

@@ -213,6 +213,9 @@ func (s *Store) rotateTargets(flags uint16) []struct {
 	if s.object != nil {
 		add("object", EncryptObject, s.object)
 	}
+	if s.log != nil {
+		add("log", EncryptLogValues, s.log)
+	}
 	return out
 }
 
@@ -264,6 +267,8 @@ func storeKey(keys *system.Keys, name string) []byte {
 		return keys.Graphs
 	case "object":
 		return keys.Object
+	case "log":
+		return keys.Log
 	}
 	return nil
 }
