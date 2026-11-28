@@ -18,4 +18,5 @@ const (
 	FSTREE string = "fstree" // FSTREE identifies the file-system store.
 	OBJECT string = "object" // OBJECT identifies the flat object store.
 	EVENTS string = "events" // EVENTS identifies the append-only event-stream store.
+	JOBS   string = "jobs"   // JOBS identifies the durable job and lease registry.
 )

@@ -28,6 +28,7 @@ import (
 	eventstore "github.com/malivvan/tempest/store/events"
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
+	jobstore "github.com/malivvan/tempest/store/jobs"
 	"github.com/malivvan/tempest/store/ledger"
 	"github.com/malivvan/tempest/store/object"
 	"github.com/malivvan/tempest/store/record"
@@ -79,6 +80,7 @@ const (
 	EncryptGraphValues           = system.EncryptGraphValues
 	EncryptObjectValues          = system.EncryptObjectValues
 	EncryptEventsValues          = system.EncryptEventsValues
+	EncryptJobsValues            = system.EncryptJobsValues
 	EncryptRecord                = system.EncryptRecord
 	EncryptFSTree                = system.EncryptFSTree
 	EncryptSeries                = system.EncryptSeries
@@ -86,6 +88,7 @@ const (
 	EncryptGraph                 = system.EncryptGraph
 	EncryptObject                = system.EncryptObject
 	EncryptEvents                = system.EncryptEvents
+	EncryptJobs                  = system.EncryptJobs
 	EncryptAll                   = system.EncryptAll
 	TraceNone                    = system.TraceNone
 	TraceRecord                  = system.TraceRecord
@@ -125,6 +128,7 @@ type Store struct {
 	graphs *graphs.Store
 	object *object.Store
 	events *eventstore.Store
+	jobs   *jobstore.Store
 
 	// trace records events for the enabled stores, or nil when disabled.
 	trace *ledger.Recorder
@@ -666,7 +670,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	// The key each sub-store was opened with, so an interrupted rotation can
 	// re-key exactly the stores still on the previous key.
 	var (
-		recordKey, fstreeKey, seriesKey, searchKey, graphsKey, objectKey, vectorKey, eventsKey []byte
+		recordKey, fstreeKey, seriesKey, searchKey, graphsKey, objectKey, vectorKey, eventsKey, jobsKey []byte
 	)
 
 	// Bind each sub-store to its own derived key and explicit bucket root.
@@ -809,6 +813,20 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		return nil, fmt.Errorf("tempest: open events store: %w", err)
 	}
 
+	if s.jobs, jobsKey, err = openSubStore("jobs", keys.Jobs, rotation, func(key []byte) (*jobstore.Store, error) {
+		return jobstore.Open(ctx, bdb, jobstore.Config{
+			Root:          namedRoot(internal.JOBS),
+			Secret:        key,
+			EncryptValues: system.HasFlag(md.Flags, EncryptJobsValues),
+			Compress:      options.Compression.Enable,
+			CompressLevel: options.Compression.Level,
+			MinCompress:   options.Compression.MinSize,
+			Metrics:       options.Metrics,
+		})
+	}); err != nil {
+		return nil, fmt.Errorf("tempest: open jobs store: %w", err)
+	}
+
 	if rotation != nil {
 		used := map[string][]byte{
 			"record": recordKey,
@@ -819,6 +837,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			"object": objectKey,
 			"vector": vectorKey,
 			"events": eventsKey,
+			"jobs":   jobsKey,
 		}
 		if err := s.completePendingRotation(ctx, rotation, options.Trace, used); err != nil {
 			return nil, err
@@ -939,6 +958,20 @@ func (s *Store) Events() *eventstore.Store {
 		return nil
 	}
 	return s.events
+}
+
+// Jobs returns the durable job and lease registry. Callers register handlers on
+// it and drive RunDue from their own loop or scheduler.
+func (s *Store) Jobs() *jobstore.Store {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil {
+		return nil
+	}
+	return s.jobs
 }
 
 // Graphs returns the property-graph sub-store. Extra path segments select a
@@ -1287,6 +1320,7 @@ func (s *Store) Close() error {
 	s.search = nil
 	s.graphs = nil
 	s.object = nil
+	s.jobs = nil
 	if flushErr != nil && closeErr != nil {
 		return errors.Join(flushErr, closeErr)
 	}

@@ -376,9 +376,13 @@ Inside the configured root, one record per job:
 - Records and the canary are sealed when `EncryptValues` is set; `VerifyAll`
   re-reads them and `RotateAll` re-keys them. The registry records its own
   format revision and mode byte, and refuses a mismatched mode or version.
-- Jobs are not part of the root `Store` accessors yet, and `Export`/`Import`
-  excludes them on purpose: the state is transient scheduling data, not
-  application content.
+- The root `Store` opens the registry as `Store.Jobs()` under the `jobs` root
+  bucket, with its own derived key (`tempest/jobs/v1`) and encryption flag
+  `EncryptJobsValues`. It takes part in `Store.Rotate`, and the pending-rotation
+  record carries its key like every other sub-store, so an interrupted rotation
+  re-keys it too.
+- `Export`/`Import` excludes the registry on purpose: the state is transient
+  scheduling data, not application content.
 
 ### object layout
 
