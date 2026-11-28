@@ -1199,6 +1199,44 @@ settings.
 Migration from plaintext to encrypted storage is not supported. Export the data
 and import it into a new encrypted store.
 
+### Partitions and crypto-shredding
+
+A partition is a key domain inside one database: its own random data key, its own
+per-store keys derived from it, and its own bucket subtree. Values written through
+a partition are unreadable through the main store or through another partition,
+and destroying the partition's key makes them permanently unreadable while the
+bytes stay on disk.
+
+```go
+tenant, err := store.Partition("tenant-a", tempest.PartitionOptions{Create: true})
+if err != nil {
+	return err
+}
+defer tenant.Close()
+
+// An ordinary store: every accessor works against this partition's own key.
+err = tenant.Record().Save(ctx, &Order{ID: "o-1", Total: 42})
+
+// Crypto-shredding: the key is destroyed, the ciphertext remains.
+err = store.DropPartition(ctx, "tenant-a", true)
+```
+
+- `Store.Partition` returns a `*Store` bound to the partition. It shares the
+  parent's bbolt handle and never closes it; close the view itself.
+- The registry (`system/Partitions`) keeps the partition's data key sealed with
+  the store canary and a key id that identifies it without revealing it.
+- `DropPartition(ctx, id, true)` destroys the key and leaves a tombstone: the id
+  cannot be reused, because new data beside the old ciphertext would be confusing
+  rather than useful. `DropPartition(ctx, id, false)` deletes the partition's
+  buckets and its registry entry instead, which physically removes the data and
+  frees the id. Close partition views before dropping them.
+- `Store.Partitions()` lists the registry, including tombstones.
+- A store that never creates a partition keeps its exact previous layout.
+- Partition-local key rotation is not available yet: `PartitionOptions.Rotate`
+  returns `ErrPartitionRotationUnavailable`. `Store.Rotate` re-keys the whole
+  database today, partitions included, because a partition's keys derive from the
+  master seed.
+
 ### Rotation
 
 Key rotation rewrites existing data under a new raw 32-byte key. The root store

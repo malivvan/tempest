@@ -63,11 +63,13 @@ object/                    flat object store root bucket
 events/                    append-only event-stream store root bucket
 queues/                    durable job and lease registry root bucket
 ledger/                    trace log (created only when tracing is enabled)
+partitions/<id>/<store>    one key domain per partition (created on demand)
 ```
 
 The names come from the `internal` registry (`internal.RECORD`,
 `internal.FSTREE`, `internal.SERIES`, `internal.VECTOR`, `internal.SEARCH`, `internal.GRAPHS`,
-`internal.OBJECT`, `internal.EVENTS`, `internal.QUEUES`, `internal.SYSTEM`, `internal.LEDGER`). They are the persisted bucket
+`internal.OBJECT`, `internal.EVENTS`, `internal.QUEUES`, `internal.SYSTEM`, `internal.LEDGER`,
+`internal.PARTITIONS`). They are the persisted bucket
 names, so they are part of the on-disk format and do not change; the registry is
 internal, but the strings are documented here for tools that read a database
 directly. The store packages own no root name of their own. The no-argument
@@ -148,6 +150,51 @@ refuses the store, and opening a scoped store without `ScopeFields` fails with
 forbidden, so a scoped store cannot be used to probe another scope's IDs. Search
 and object do the same (`ErrNotFound`/`os.ErrNotExist`). The predicate is shared
 by every store, so one `scope.With` context drives a cross-store write.
+
+### Partitions and crypto-shredding
+
+A partition is a key domain inside one database: its own random 32-byte data key
+(DEK), its own per-store keys derived from it, and its own bucket subtree.
+
+```text
+system/Partitions/<id>        sealed registry record (version, key id, DEK,
+                              tombstone flag, created-at, staged rotation key)
+partitions/<id>/record        the partition's record store root
+partitions/<id>/fstree        …and every other store, under partition keys
+partitions/<id>/<store>
+```
+
+- `Store.Partition(id, PartitionOptions{Create})` reads (or creates) the registry
+  record, derives the partition's key set with `system.DeriveFromSeed` — the same
+  SLIP-0021 labels the password path uses, under the DEK instead — and opens
+  every sub-store with those keys under `partitions/<id>/<store>`. The returned
+  `*Store` is an ordinary store: `Record()`, `Fstree()`, `Search()` and the rest
+  behave as they do on the main store. It shares the parent's bbolt handle,
+  never closes it, and carries no trace sink.
+- The registry record is sealed with the canary key, so the DEK is never
+  plaintext at rest. `KeyID` is a digest of the DEK: it identifies a key for an
+  audit or a backup manifest without revealing it.
+- Isolation is structural and cryptographic: a partition's values live under its
+  own buckets *and* are sealed with keys derived from its own DEK, so the main
+  store or another partition cannot read them; decryption fails with
+  `crypto.ErrAuthFailed` rather than returning data.
+- `Store.DropPartition(ctx, id, shred)` with `shred` set replaces the registry
+  record with a tombstone that keeps the id and key id but no key material. Every
+  value written under that partition becomes permanently unreadable while its
+  bytes stay on disk, and the id cannot be reused (a new partition under the same
+  id would put new data beside the old ciphertext). Without `shred` it deletes
+  the `partitions/<id>` subtree and the registry entry, which physically removes
+  the data and frees the id.
+- A partition view a caller still holds after a drop keeps working from the key
+  it already derived until it is closed; its writes are unreadable afterwards.
+  Close views before dropping.
+- A store that never calls `Partition` keeps its exact previous layout: no
+  `partitions/` bucket and no `system/Partitions` registry.
+- Partition-local key rotation is not implemented yet: `PartitionOptions.Rotate`
+  returns `ErrPartitionRotationUnavailable` and opening a record with a staged
+  key fails closed. It needs the same pending-key record the whole-database
+  rotation uses, so a crash cannot leave half of a partition's stores on the
+  previous key. `Store.Rotate` re-keys the whole database today.
 
 ### fstree layout
 

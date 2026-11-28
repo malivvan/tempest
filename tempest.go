@@ -18,11 +18,12 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
-	"github.com/malivvan/tempest/internal"
 	"io"
 	"os"
 	"sync"
 	"time"
+
+	"github.com/malivvan/tempest/internal"
 
 	"github.com/malivvan/tempest/metrics"
 	eventstore "github.com/malivvan/tempest/store/events"
@@ -149,6 +150,44 @@ type Store struct {
 	// quotaMu guards the optional byte quota checked by CheckQuota.
 	quotaMu sync.RWMutex
 	quota   Quota
+
+	// md and opts are what this store was opened with, kept so a partition view
+	// can open the same sub-stores under the same feature flags.
+	md   system.Metadata
+	opts Options
+	// canaryKey is the copy of the derived canary key the partition registry is
+	// sealed with. It is the same lifetime as the keys the sub-stores already
+	// hold in memory and is wiped by Close.
+	canaryKey []byte
+	// rootPrefix is the bucket path shared by every sub-store, or nil for the
+	// conventional roots. A partition sets it to partitions/<id>.
+	rootPrefix [][]byte
+	// partitionID names the partition this store is a view of, or is empty for
+	// the store Open returned.
+	partitionID string
+	// opensHandle reports whether Close may close the bbolt handle. A partition
+	// view shares the handle its parent opened.
+	opensHandle bool
+}
+
+// wipeSecret overwrites derived key material this package still holds.
+func wipeSecret(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+
+// subRoot returns the bucket path for one sub-store, prefixed by the store's
+// shared path when it is a partition view.
+func (s *Store) subRoot(name string) [][]byte {
+	if len(s.rootPrefix) == 0 {
+		return namedRoot(name)
+	}
+	out := make([][]byte, 0, len(s.rootPrefix)+1)
+	for _, part := range s.rootPrefix {
+		out = append(out, append([]byte(nil), part...))
+	}
+	return append(out, []byte(name))
 }
 
 // Compression selects Zstd compression across the sub-stores. It is a write-time
@@ -619,7 +658,14 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		return nil, fmt.Errorf("%w: file dedup requires encrypted file content", ErrInvalidOptions)
 	}
 
-	s := &Store{bs: bdb, quota: options.Quota}
+	s := &Store{
+		bs:          bdb,
+		quota:       options.Quota,
+		md:          md,
+		opts:        *options,
+		canaryKey:   append([]byte(nil), keys.Canary...),
+		opensHandle: true,
+	}
 
 	// Build the trace recorder for the enabled stores, copying the derived
 	// private keys so they survive storeKeys.wipe below.
@@ -667,6 +713,29 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		return traceForwarder{store: s}
 	}
 
+	if err := s.openSubStores(ctx, bdb, md, keys, options, rotation, traceSink); err != nil {
+		return nil, err
+	}
+
+	opened = true
+	return s, nil
+}
+
+// openSubStores binds every sub-store to the caller's bbolt handle, its derived
+// key and its bucket root, and finishes an interrupted rotation when one is
+// pending. Open calls it once for the whole database; a partition calls it again
+// with the partition's key domain and its own root prefix, which is what makes a
+// partition the same store over a different key and bucket subtree.
+func (s *Store) openSubStores(
+	ctx context.Context,
+	bdb *bolt.DB,
+	md system.Metadata,
+	keys *system.Keys,
+	options *Options,
+	rotation *system.Rotation,
+	traceSink func(uint16) ledger.Sink,
+) error {
+	var err error
 	// The key each sub-store was opened with, so an interrupted rotation can
 	// re-key exactly the stores still on the previous key.
 	var (
@@ -678,7 +747,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	// mode cannot drift between runs.
 	if s.record, recordKey, err = openSubStore("record", keys.Record, rotation, func(key []byte) (*record.Store, error) {
 		return record.Open(ctx, bdb, record.Config{
-			Root:            namedRoot(internal.RECORD),
+			Root:            s.subRoot(internal.RECORD),
 			Codec:           options.Codec,
 			Secret:          key,
 			EncryptKeys:     system.HasFlag(md.Flags, EncryptRecordKeys),
@@ -696,11 +765,11 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			Metrics:         options.Metrics,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open record store: %w", err)
+		return fmt.Errorf("tempest: open record store: %w", err)
 	}
 	if s.fstree, fstreeKey, err = openSubStore("fstree", keys.FSTree, rotation, func(key []byte) (*fstree.Store, error) {
 		return fstree.Open(ctx, bdb, fstree.Config{
-			Root:            namedRoot(internal.FSTREE),
+			Root:            s.subRoot(internal.FSTREE),
 			Secret:          key,
 			EncryptMetadata: system.HasFlag(md.Flags, EncryptFSTreeMetadata),
 			EncryptContent:  system.HasFlag(md.Flags, EncryptFSTreeContent),
@@ -712,11 +781,11 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			Metrics:         options.Metrics,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open fstree store: %w", err)
+		return fmt.Errorf("tempest: open fstree store: %w", err)
 	}
 	if s.series, seriesKey, err = openSubStore("series", keys.Series, rotation, func(key []byte) (*series.Store, error) {
 		return series.Open(ctx, bdb, series.Config{
-			Root:               namedRoot(internal.SERIES),
+			Root:               s.subRoot(internal.SERIES),
 			Secret:             key,
 			EncryptValues:      system.HasFlag(md.Flags, EncryptSeriesValues),
 			EncryptSeriesNames: system.HasFlag(md.Flags, EncryptSeriesNames),
@@ -727,11 +796,11 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			Metrics:            options.Metrics,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open series store: %w", err)
+		return fmt.Errorf("tempest: open series store: %w", err)
 	}
 	if s.search, searchKey, err = openSubStore("search", keys.Search, rotation, func(key []byte) (*search.Store, error) {
 		return search.Open(ctx, bdb, search.Config{
-			Root:          namedRoot(internal.SEARCH),
+			Root:          s.subRoot(internal.SEARCH),
 			Scope:         options.Scope.Search,
 			Secret:        key,
 			EncryptValues: system.HasFlag(md.Flags, EncryptRecordValues),
@@ -742,11 +811,11 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			Metrics:       options.Metrics,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open search store: %w", err)
+		return fmt.Errorf("tempest: open search store: %w", err)
 	}
 	if s.graphs, graphsKey, err = openSubStore("graphs", keys.Graphs, rotation, func(key []byte) (*graphs.Store, error) {
 		return graphs.Open(ctx, bdb, graphs.Config{
-			Root:   namedRoot(internal.GRAPHS),
+			Root:   s.subRoot(internal.GRAPHS),
 			Secret: key,
 			// Graph values follow the graph flag for new stores and the db value
 			// flag for stores created before the graph flag existed.
@@ -758,11 +827,11 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			Metrics:       options.Metrics,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open graphs store: %w", err)
+		return fmt.Errorf("tempest: open graphs store: %w", err)
 	}
 	if s.object, objectKey, err = openSubStore("object", keys.Object, rotation, func(key []byte) (*object.Store, error) {
 		return object.Open(ctx, bdb, object.Config{
-			Root:          namedRoot(internal.OBJECT),
+			Root:          s.subRoot(internal.OBJECT),
 			Scope:         options.Scope.Object,
 			Secret:        key,
 			EncryptValues: system.HasFlag(md.Flags, EncryptObjectValues) || system.HasFlag(md.Flags, EncryptRecordValues),
@@ -774,11 +843,11 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			Metrics:       options.Metrics,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open object store: %w", err)
+		return fmt.Errorf("tempest: open object store: %w", err)
 	}
 	if s.vector, vectorKey, err = openSubStore("vector", keys.Vector, rotation, func(key []byte) (*vector.Store, error) {
 		return vector.Open(ctx, bdb, vector.Config{
-			Root:                   namedRoot(internal.VECTOR),
+			Root:                   s.subRoot(internal.VECTOR),
 			Scope:                  options.Scope.Vector,
 			Secret:                 key,
 			UseQuant:               options.UseQuant,
@@ -796,12 +865,12 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			SharedDB: true,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open vector store: %w", err)
+		return fmt.Errorf("tempest: open vector store: %w", err)
 	}
 
 	if s.events, eventsKey, err = openSubStore("events", keys.Events, rotation, func(key []byte) (*eventstore.Store, error) {
 		return eventstore.Open(ctx, bdb, eventstore.Config{
-			Root:          namedRoot(internal.EVENTS),
+			Root:          s.subRoot(internal.EVENTS),
 			Secret:        key,
 			EncryptValues: system.HasFlag(md.Flags, EncryptEventsValues),
 			Compress:      options.Compression.Enable,
@@ -810,12 +879,12 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			Metrics:       options.Metrics,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open events store: %w", err)
+		return fmt.Errorf("tempest: open events store: %w", err)
 	}
 
 	if s.queues, queuesKey, err = openSubStore("queues", keys.Queues, rotation, func(key []byte) (*queuestore.Store, error) {
 		return queuestore.Open(ctx, bdb, queuestore.Config{
-			Root:          namedRoot(internal.QUEUES),
+			Root:          s.subRoot(internal.QUEUES),
 			Secret:        key,
 			EncryptValues: system.HasFlag(md.Flags, EncryptQueuesValues),
 			Compress:      options.Compression.Enable,
@@ -824,7 +893,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			Metrics:       options.Metrics,
 		})
 	}); err != nil {
-		return nil, fmt.Errorf("tempest: open queues store: %w", err)
+		return fmt.Errorf("tempest: open queues store: %w", err)
 	}
 
 	if rotation != nil {
@@ -840,15 +909,13 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			"queues": queuesKey,
 		}
 		if err := s.completePendingRotation(ctx, rotation, options.Trace, used); err != nil {
-			return nil, err
+			return err
 		}
 		// The running store adopts the rotated keys: the trace recorder signs
 		// with them and VerifyTrace checks them.
 		s.adoptKeys(rotation.Keys)
 	}
-
-	opened = true
-	return s, nil
+	return nil
 }
 
 // publicOf returns the Ed25519 public key matching priv. A nil private key
@@ -1311,7 +1378,12 @@ func (s *Store) Close() error {
 			flushErr = fmt.Errorf("tempest: flush vec store: %w", err)
 		}
 	}
-	closeErr := s.bs.Close()
+	var closeErr error
+	if s.opensHandle {
+		closeErr = s.bs.Close()
+	}
+	wipeSecret(s.canaryKey)
+	s.canaryKey = nil
 	s.bs = nil
 	s.record = nil
 	s.fstree = nil

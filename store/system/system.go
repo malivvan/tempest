@@ -503,6 +503,22 @@ func Derive(password string, salt []byte, time, memory uint32, threads uint8) (*
 	seed := DeriveSeed(passwordBytes, salt, time, memory, threads)
 	defer wipe(seed)
 
+	return DeriveFromSeed(seed)
+}
+
+// DeriveFromSeed derives every component key from a 32-byte seed. Derive builds
+// the seed from the password; a partition builds it from the random data key its
+// registry entry holds instead, so the same labels select the same sub-store keys
+// under a different key domain. Two seeds therefore share no key material, and
+// destroying one leaves the other readable.
+//
+// The caller owns seed and must not wipe it while a returned key is still in
+// use: the returned keys are copies.
+func DeriveFromSeed(seed []byte) (*Keys, error) {
+	if len(seed) != KeySize {
+		return nil, fmt.Errorf("tempest: derive from a %d-byte seed, got %d", KeySize, len(seed))
+	}
+
 	master, err := slip21.New(seed)
 	if err != nil {
 		return nil, fmt.Errorf("tempest: derive master key: %w", err)
