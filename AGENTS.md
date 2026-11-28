@@ -169,6 +169,12 @@ chunks/       optional independently sealed content chunks
 - `state` records format version 1 and the `FENC` marker when the file system
   is encrypted. A mismatched marker or version fails the open instead of
   guessing.
+- `state/contentTargets` holds the credential-free content layout when a
+  filesystem outsources its content (`OpenWithContentTargets`). That layout
+  raises the format revision to `FormatVersionOutsourced` (2), which this build
+  accepts and older builds refuse; `Store.Open` restores the backend, and a
+  different layout is refused. Content is sealed before it reaches the target,
+  so `RotateAll` does not re-key outsourced objects.
 - Each `FS` maintains an inode cache (default 1000 entries, LRU eviction) for
   reads. The cache is not part of the persisted format.
 - Snapshots materialize inodes and content into memory and release the bbolt

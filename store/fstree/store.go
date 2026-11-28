@@ -257,6 +257,9 @@ func (s *Store) Open(name string) (*FS, error) {
 		return nil, err
 	}
 	filesystem.trace = s.trace
+	if err := s.applyContentLayout(filesystem); err != nil {
+		return nil, err
+	}
 	if s.tx == nil {
 		s.track(filesystem)
 	}
@@ -279,6 +282,9 @@ func (s *Store) OpenReadOnly(name string) (*FS, error) {
 		return nil, err
 	}
 	filesystem.trace = nil
+	if err := s.applyContentLayout(filesystem); err != nil {
+		return nil, err
+	}
 	return filesystem, nil
 }
 

@@ -1952,10 +1952,18 @@ resolves to the same target. Tests cover the round trip, stable encoding,
 rejection of an unknown kind or malformed record, two-target distribution and a
 rebuilt set resolving the same keys.
 
-Still to build: wiring it into the store — writing the record under the
-filesystem's `state/contentTargets`, restoring it in `Store.Open`, the format
-revision that makes an older build refuse an outsourced filesystem, and a
-fail-closed reopen when the layout is missing or different.
+Landed: the store wiring. `OpenWithContentTargets(name, cfg)` writes the
+credential-free record under the filesystem's `state/contentTargets` and raises
+the format revision to `FormatVersionOutsourced` (2); `Store.Open` and
+`OpenReadOnly` restore the backend from it, so a reopen finds its content; a
+different layout is refused with `ErrInvalidConfig`. Tests cover the round trip
+through a reopen, the target placement with an empty database `data` bucket, the
+revision marker and the mismatch refusal.
+
+Remaining for this feature: re-keying outsourced objects on `RotateAll`
+(content is sealed before it reaches the target, so rotation currently leaves it
+behind), and the same layout persistence for the object store's own targets
+already handled there.
 
 ### Done — the three backends are folded into store/fstree
 

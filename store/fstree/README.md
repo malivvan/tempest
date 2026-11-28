@@ -408,6 +408,15 @@ content := fstree.HTTPContentFS("https://content.example", nil)
   a `404` as missing content (the "empty file" contract the store relies on).
 - `FilerContentFS` adapts any `absfs.Filer`, including `NewOSFS()` and
   `NewS3FS(...)`, creating missing parent directories on write.
-- `OpenWithContentFS` sets the backend for that open only; it cannot be
-  reconstructed, so callers pass it again. Persisting the target layout inside
-  the filesystem is the remaining half of this feature (PLAN.md).
+- `OpenWithContentFS` sets a caller-supplied backend for that open only: an
+  interface cannot be reconstructed, so the caller passes it again.
+- `OpenWithContentTargets(name, cfg)` stores the layout instead. The
+  credential-free record lives in the filesystem's own `state` bucket
+  (`contentTargets`), the filesystem's format revision becomes 2, and a plain
+  `Open` restores the backend — so a reopen finds its content. Opening an
+  already-outsourced filesystem with a different layout fails with
+  `ErrInvalidConfig`; a build that does not know revision 2 refuses the
+  filesystem rather than reading every file as empty.
+- Content is sealed before it reaches a target, so `RotateAll` re-keys the
+  database and not the outsourced objects. Re-key external content separately
+  when the store is rotated.
