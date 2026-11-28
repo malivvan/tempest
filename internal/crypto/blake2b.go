@@ -2,13 +2,13 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-package argon2
+package crypto
 
 import (
 	"encoding/binary"
 	"hash"
 
-	"github.com/malivvan/tempest/internal/argon2/blake2b"
+	"github.com/malivvan/tempest/internal/crypto/blake2b"
 )
 
 // blake2bHash computes an arbitrary long hash value of in

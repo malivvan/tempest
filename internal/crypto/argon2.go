@@ -35,13 +35,13 @@
 // [argon2-specs.pdf]: https://github.com/P-H-C/phc-winner-argon2/blob/master/argon2-specs.pdf
 // [RFC 9106 Section 4]: https://www.rfc-editor.org/rfc/rfc9106.html#section-4
 // [RFC 9106 Section 7.3]: https://www.rfc-editor.org/rfc/rfc9106.html#section-7.3
-package argon2
+package crypto
 
 import (
 	"encoding/binary"
 	"sync"
 
-	"github.com/malivvan/tempest/internal/argon2/blake2b"
+	"github.com/malivvan/tempest/internal/crypto/blake2b"
 )
 
 // The Argon2 version implemented by this package.

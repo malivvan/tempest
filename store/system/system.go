@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/malivvan/tempest/internal/argon2"
 	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/internal/slip21"
@@ -324,7 +323,7 @@ func NewSalt() ([]byte, error) {
 
 // DeriveSeed stretches password with Argon2id and returns a 32-byte seed.
 func DeriveSeed(password, salt []byte, time, memory uint32, threads uint8) []byte {
-	return argon2.IDKey(password, salt, time, memory, threads, KeySize)
+	return crypto.IDKey(password, salt, time, memory, threads, KeySize)
 }
 
 // Config is the header configuration for a new or existing store.

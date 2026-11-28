@@ -4,7 +4,7 @@
 
 //go:build (!amd64 && !loong64) || purego || !gc
 
-package argon2
+package crypto
 
 func processBlock(out, in1, in2 *block) {
 	processBlockGeneric(out, in1, in2, false)

@@ -4,7 +4,7 @@
 
 //go:build amd64 && gc && !purego
 
-package argon2
+package crypto
 
 import "github.com/malivvan/tempest/internal/cpuid"
 
