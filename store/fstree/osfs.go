@@ -7,14 +7,14 @@ import (
 	"path"
 	"time"
 
-	"github.com/malivvan/tempest/internal/absfs"
+	"github.com/malivvan/tempest/blobutil"
 )
 
 // ErrPathEscapes is wrapped by the error a OSRootFS returns for a name, or a
 // symlink on the way to one, that leads outside its root.
 var ErrPathEscapes = errors.New("path escapes from root")
 
-// OSFS implements absfs.SymlinkFileSystem using the host OS filesystem.
+// OSFS implements blobutil.SymlinkFileSystem using the host OS filesystem.
 // All paths are Unix-style (forward slashes) for consistency with absfs conventions.
 // On Windows, drive letters are represented as /c/, /d/, etc.
 type OSFS struct {
@@ -102,7 +102,7 @@ func (fs *OSFS) TempDir() string {
 }
 
 // Open opens the named file for reading.
-func (fs *OSFS) Open(name string) (absfs.File, error) {
+func (fs *OSFS) Open(name string) (blobutil.File, error) {
 	nativePath := fs.toNativePath(name)
 	f, err := os.Open(nativePath)
 	if err != nil {
@@ -112,7 +112,7 @@ func (fs *OSFS) Open(name string) (absfs.File, error) {
 }
 
 // Create creates or truncates the named file.
-func (fs *OSFS) Create(name string) (absfs.File, error) {
+func (fs *OSFS) Create(name string) (blobutil.File, error) {
 	nativePath := fs.toNativePath(name)
 	f, err := os.Create(nativePath)
 	if err != nil {
@@ -137,7 +137,7 @@ func (fs *OSFS) MkdirAll(name string, perm os.FileMode) error {
 }
 
 // OpenFile opens a file with the specified flags and permissions.
-func (fs *OSFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (fs *OSFS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
 	nativePath := fs.toNativePath(name)
 	f, err := os.OpenFile(nativePath, flag, perm)
 	if err != nil {
@@ -256,12 +256,12 @@ func (fs *OSFS) ReadFile(name string) ([]byte, error) {
 // exists only in such builds. Elsewhere OpenRoot returns an *os.PathError
 // wrapping errors.ErrUnsupported, so a caller can fall back to the
 // unconfined OSFS knowingly.
-func (fs *OSFS) OpenRoot(dir string) (absfs.SymlinkFileSystem, error) {
+func (fs *OSFS) OpenRoot(dir string) (blobutil.SymlinkFileSystem, error) {
 	return openRoot(fs.toNativePath(dir))
 }
 
 // Sub returns an fs.FS corresponding to the subtree rooted at dir.
 // The directory must exist and be a valid directory.
 func (fs *OSFS) Sub(dir string) (fs.FS, error) {
-	return absfs.FilerToFS(fs, dir)
+	return blobutil.FilerToFS(fs, dir)
 }

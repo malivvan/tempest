@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/malivvan/tempest/internal/absfs"
+	"github.com/malivvan/tempest/blobutil"
 )
 
 // CopyOnReadFS is a two-tier file system: reads are served from the primary
@@ -20,22 +20,22 @@ import (
 // best-effort basis, to the cache; a cache that is missing a file is never a
 // read error, because the primary is authoritative.
 //
-// It satisfies absfs.Filer (and the write-only extras `Truncate` and
-// `RemoveAll`); wrap it with absfs.ExtendFiler for chdir-relative access.
+// It satisfies blobutil.Filer (and the write-only extras `Truncate` and
+// `RemoveAll`); wrap it with blobutil.ExtendFiler for chdir-relative access.
 type CopyOnReadFS struct {
-	primary absfs.Filer // authoritative file system
-	cache   absfs.Filer // best-effort read cache
+	primary blobutil.Filer // authoritative file system
+	cache   blobutil.Filer // best-effort read cache
 }
 
 // NewCopyOnReadFS returns a file system that reads from primary and caches
 // successful reads in cache.
-func NewCopyOnReadFS(primary, cache absfs.Filer) *CopyOnReadFS {
+func NewCopyOnReadFS(primary, cache blobutil.Filer) *CopyOnReadFS {
 	return &CopyOnReadFS{primary: primary, cache: cache}
 }
 
 // OpenFile opens a file, serving reads from the primary and caching them, or
 // falling back to the cache when the primary cannot open the name.
-func (fs *CopyOnReadFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (fs *CopyOnReadFS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
 	primaryFile, primaryErr := fs.primary.OpenFile(name, flag, perm)
 
 	// A write opens the file in both tiers so the cache stays consistent.
@@ -43,7 +43,7 @@ func (fs *CopyOnReadFS) OpenFile(name string, flag int, perm os.FileMode) (absfs
 		if primaryErr != nil {
 			return primaryFile, primaryErr
 		}
-		var cacheFile absfs.File
+		var cacheFile blobutil.File
 		if fs.cache != nil {
 			cacheFile, _ = fs.cache.OpenFile(name, flag, perm)
 		}
@@ -171,13 +171,13 @@ func (fs *CopyOnReadFS) ReadFile(name string) ([]byte, error) {
 
 // Sub returns a read-only fs.FS rooted at dir.
 func (fs *CopyOnReadFS) Sub(dir string) (fs.FS, error) {
-	return absfs.FilerToFS(fs, dir)
+	return blobutil.FilerToFS(fs, dir)
 }
 
 // corMkdirAll creates the missing ancestors of dir in filer. A minimal Filer only
 // offers Mkdir, and the cache starts empty, so a cached path needs its
 // directories before the file itself can be created.
-func corMkdirAll(filer absfs.Filer, dir string) {
+func corMkdirAll(filer blobutil.Filer, dir string) {
 	dir = path.Clean("/" + dir)
 	if dir == "/" {
 		return
@@ -191,7 +191,7 @@ func corMkdirAll(filer absfs.Filer, dir string) {
 
 // cacheWholeFile writes data to the cache in one open, which is what keeps the
 // cache coherent after a whole-file read.
-func cacheWholeFile(cache absfs.Filer, name string, data []byte) error {
+func cacheWholeFile(cache blobutil.Filer, name string, data []byte) error {
 	corMkdirAll(cache, path.Dir(name))
 	f, err := cache.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
@@ -207,8 +207,8 @@ func cacheWholeFile(cache absfs.Filer, name string, data []byte) error {
 // copyOnReadFile pairs the primary handle with the cache handle of the same
 // name. Reads from the primary are mirrored into the cache.
 type copyOnReadFile struct {
-	primary absfs.File
-	cache   absfs.File
+	primary blobutil.File
+	cache   blobutil.File
 	name    string
 	fs      *CopyOnReadFS
 }
@@ -339,7 +339,7 @@ func (f *copyOnReadFile) ReadDir(n int) ([]fs.DirEntry, error) { return f.primar
 
 // corRemoveAll removes a path and its children from filer. It exists because a
 // minimal Filer is not required to implement RemoveAll.
-func corRemoveAll(filer absfs.Filer, path string) error {
+func corRemoveAll(filer blobutil.Filer, path string) error {
 	f, err := filer.OpenFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return err
@@ -378,10 +378,10 @@ func corRemoveAll(filer absfs.Filer, path string) error {
 
 // compile-time assertions: the wrapper is a Filer and a whole-tree remover.
 var (
-	_ absfs.Filer = (*CopyOnReadFS)(nil)
+	_ blobutil.Filer = (*CopyOnReadFS)(nil)
 	_ interface {
 		Truncate(string, int64) error
 		RemoveAll(string) error
 	} = (*CopyOnReadFS)(nil)
-	_ absfs.File = (*copyOnReadFile)(nil)
+	_ blobutil.File = (*copyOnReadFile)(nil)
 )

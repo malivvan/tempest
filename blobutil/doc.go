@@ -9,4 +9,4 @@
 //
 // See AGENTS.md at the repository root for interface contracts, path rules,
 // security guidance and implementation notes.
-package absfs
+package blobutil

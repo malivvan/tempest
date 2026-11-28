@@ -1,4 +1,4 @@
-package absfs
+package blobutil
 
 import (
 	"io"

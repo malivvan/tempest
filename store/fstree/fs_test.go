@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/absfs"
+	"github.com/malivvan/tempest/blobutil"
 	bolt "go.etcd.io/bbolt"
 )
 
-// Suite provides baseline tests for any absfs.FileSystem implementation.
+// Suite provides baseline tests for any blobutil.FileSystem implementation.
 // It tests core operations that all implementations should support.
 type Suite struct {
 	// FS is the filesystem to test. Required.
-	FS absfs.FileSystem
+	FS blobutil.FileSystem
 
 	// Features describes which optional features the FS supports.
 	// Tests for unsupported features are skipped.
@@ -664,7 +664,7 @@ func (s *Suite) testSymlinks(t *testing.T, testDir string) {
 	t.Helper()
 
 	// Check if FS implements SymlinkFileSystem
-	sfs, ok := s.FS.(absfs.SymlinkFileSystem)
+	sfs, ok := s.FS.(blobutil.SymlinkFileSystem)
 	if !ok {
 		t.Skip("filesystem does not implement SymlinkFileSystem")
 	}
@@ -1299,7 +1299,7 @@ func TestBoltFS(t *testing.T) {
 	db := BeforeEach(t)
 	defer db.Close()
 
-	var fs absfs.SymlinkFileSystem
+	var fs blobutil.SymlinkFileSystem
 	var err error
 
 	fs, err = newFS(db, nil, "", nil, nil)
@@ -1332,7 +1332,7 @@ func TestFileSystem(t *testing.T) {
 	}
 
 	// test interface compatibility
-	var fs absfs.FileSystem
+	var fs blobutil.FileSystem
 	fs = bfs
 
 	message := "Hello, world!\n"

@@ -1,5 +1,5 @@
 // Package httpfs implements a net/http FileSystem interface compatible
-// wrapper around absfs.Filer that supports both read and write operations.
+// wrapper around blobutil.Filer that supports both read and write operations.
 // It bridges the gap between the absfs filesystem abstraction and Go's
 // standard http.FileServer.
 package fstree
@@ -12,14 +12,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/malivvan/tempest/internal/absfs"
+	"github.com/malivvan/tempest/blobutil"
 )
 
 type HTTPFS struct {
-	fs absfs.Filer
+	fs blobutil.Filer
 }
 
-func NewHTTPFS(fs absfs.Filer) *HTTPFS {
+func NewHTTPFS(fs blobutil.Filer) *HTTPFS {
 	return &HTTPFS{fs}
 }
 
@@ -30,7 +30,7 @@ func (filer *HTTPFS) Open(name string) (http.File, error) {
 }
 
 // OpenFile opens a file using the given flags and the given mode.
-func (filer *HTTPFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (filer *HTTPFS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
 	return filer.fs.OpenFile(name, flag, perm)
 }
 
@@ -167,5 +167,5 @@ func (filer *HTTPFS) ReadFile(name string) ([]byte, error) {
 
 // Sub returns an fs.FS corresponding to the subtree rooted at dir.
 func (filer *HTTPFS) Sub(dir string) (fs.FS, error) {
-	return absfs.FilerToFS(filer.fs, dir)
+	return blobutil.FilerToFS(filer.fs, dir)
 }

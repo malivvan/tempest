@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/malivvan/tempest/internal/absfs"
+	"github.com/malivvan/tempest/blobutil"
 	"github.com/malivvan/tempest/store/fstree"
 	bolt "go.etcd.io/bbolt"
 )
@@ -518,9 +518,9 @@ func (t *sourceTarget) close() error {
 	return nil
 }
 
-// filerTarget adapts an absfs.Filer (the S3 filesystem) to the content surface.
+// filerTarget adapts an blobutil.Filer (the S3 filesystem) to the content surface.
 type filerTarget struct {
-	filer  absfs.Filer
+	filer  blobutil.Filer
 	prefix string
 }
 

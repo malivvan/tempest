@@ -1,4 +1,4 @@
-package absfs
+package blobutil
 
 import (
 	"errors"
@@ -586,7 +586,7 @@ func (s *subFS) Open(name string) (fs.File, error) {
 		return nil, err
 	}
 
-	// absfs.File already satisfies fs.File
+	// File already satisfies fs.File
 	return file, nil
 }
 

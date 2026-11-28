@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/absfs"
+	"github.com/malivvan/tempest/blobutil"
 )
 
 // fsTestInfo is a minimal os.FileInfo for the follow-symlink walker test.
@@ -37,7 +37,7 @@ func (e fsTestEntry) Info() (iofs.FileInfo, error) {
 	return fsTestInfo(e), nil
 }
 
-// linkWalkFiler is an in-memory absfs.Filer where "/link" is a symlink whose
+// linkWalkFiler is an in-memory blobutil.Filer where "/link" is a symlink whose
 // target "/dir" is readable via ReadDir("/link") as well as ReadDir("/dir").
 type linkWalkFiler struct {
 	trees map[string][]iofs.DirEntry
@@ -64,7 +64,7 @@ func (f *linkWalkFiler) ReadDir(name string) ([]iofs.DirEntry, error) {
 	return out, nil
 }
 
-func (f *linkWalkFiler) OpenFile(string, int, os.FileMode) (absfs.File, error) {
+func (f *linkWalkFiler) OpenFile(string, int, os.FileMode) (blobutil.File, error) {
 	return nil, os.ErrInvalid
 }
 func (f *linkWalkFiler) Mkdir(string, os.FileMode) error            { return os.ErrInvalid }

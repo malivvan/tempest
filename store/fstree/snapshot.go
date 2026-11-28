@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/malivvan/tempest/internal/absfs"
+	"github.com/malivvan/tempest/blobutil"
 )
 
 // Snapshot represents a read-only point-in-time view of the filesystem.
@@ -475,9 +475,9 @@ func (sm *SnapshotManager) ReleaseAll() error {
 }
 
 // Ensure Snapshot implements relevant absfs interfaces where applicable.
-var _ absfs.FileSystem = (*Snapshot)(nil)
+var _ blobutil.FileSystem = (*Snapshot)(nil)
 
-// The following methods make Snapshot compatible with absfs.FS
+// The following methods make Snapshot compatible with blobutil.FS
 // for read-only operations. Write operations return errors.
 
 // Chdir always returns os.ErrPermission: snapshots are read-only.
@@ -492,7 +492,7 @@ func (s *Snapshot) Getwd() (string, error) { return s.fs.Getwd() }
 func (s *Snapshot) TempDir() string { return s.fs.TempDir() }
 
 // Open opens a file or directory from the snapshot in read-only mode.
-func (s *Snapshot) Open(name string) (absfs.File, error) {
+func (s *Snapshot) Open(name string) (blobutil.File, error) {
 	if s.released {
 		return nil, os.ErrClosed
 	}
@@ -570,13 +570,13 @@ func (f *snapshotFile) readRange(off, n int64) ([]byte, error) {
 }
 
 // Create always returns os.ErrPermission: snapshots are read-only.
-func (s *Snapshot) Create(name string) (absfs.File, error) { return nil, os.ErrPermission }
+func (s *Snapshot) Create(name string) (blobutil.File, error) { return nil, os.ErrPermission }
 
 // OpenFile opens a file from the snapshot. Only read-only access is allowed;
 // any other flag combination returns os.ErrPermission.
-func (s *Snapshot) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (s *Snapshot) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
 	// Only allow read-only access for snapshots
-	access := flag & absfs.O_ACCESS
+	access := flag & blobutil.O_ACCESS
 	if access == os.O_RDONLY {
 		return s.Open(name)
 	}
@@ -629,7 +629,7 @@ func (s *Snapshot) Sub(dir string) (fs.FS, error) {
 
 	// Return a subFS wrapper for the snapshot
 	// snapshotSubFS already prefixes paths with p; see subFS.Sub.
-	return absfs.FilerToFS(&snapshotSubFS{snapshot: s, dir: path.Clean(p)}, "/")
+	return blobutil.FilerToFS(&snapshotSubFS{snapshot: s, dir: path.Clean(p)}, "/")
 }
 
 // snapshotSubFS wraps a Snapshot and prefixes all paths with a directory
@@ -643,7 +643,7 @@ func (ss *snapshotSubFS) fullPath(name string) string {
 	return path.Join(ss.dir, clean)
 }
 
-func (ss *snapshotSubFS) OpenFile(name string, flag int, perm os.FileMode) (absfs.File, error) {
+func (ss *snapshotSubFS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
 	return ss.snapshot.OpenFile(ss.fullPath(name), flag, perm)
 }
 
@@ -692,10 +692,10 @@ func (ss *snapshotSubFS) Sub(dir string) (fs.FS, error) {
 	if !node.IsDir() {
 		return nil, &os.PathError{Op: "sub", Path: dir, Err: syscall.ENOTDIR}
 	}
-	return absfs.FilerToFS(&snapshotSubFS{snapshot: ss.snapshot, dir: path.Clean(fullDir)}, "/")
+	return blobutil.FilerToFS(&snapshotSubFS{snapshot: ss.snapshot, dir: path.Clean(fullDir)}, "/")
 }
 
-// snapshotFile implements absfs.File for read-only access to files in a snapshot.
+// snapshotFile implements blobutil.File for read-only access to files in a snapshot.
 type snapshotFile struct {
 	snapshot  *Snapshot
 	name      string
@@ -706,8 +706,8 @@ type snapshotFile struct {
 	diroffset int
 }
 
-// Ensure snapshotFile implements absfs.File
-var _ absfs.File = (*snapshotFile)(nil)
+// Ensure snapshotFile implements blobutil.File
+var _ blobutil.File = (*snapshotFile)(nil)
 
 func (f *snapshotFile) Name() string {
 	return f.name

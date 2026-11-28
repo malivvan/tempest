@@ -1,4 +1,4 @@
-package absfs
+package blobutil
 
 import (
 	"os"
@@ -29,8 +29,8 @@ var _ SymlinkFileSystem = (*symlinkFS)(nil)
 // Example:
 //
 //	filer := myFS{}                            // Implement Filer (9 methods)
-//	fs := absfs.ExtendFiler(filer)             // Get FileSystem
-//	sfs := absfs.ExtendSymlinkFiler(filer)    // Get SymlinkFileSystem
+//	fs := ExtendFiler(filer)             // Get FileSystem
+//	sfs := ExtendSymlinkFiler(filer)    // Get SymlinkFileSystem
 func ExtendSymlinkFiler(filer Filer) SymlinkFileSystem {
 	// Already a SymlinkFileSystem? Return as-is
 	if sfs, ok := filer.(SymlinkFileSystem); ok {

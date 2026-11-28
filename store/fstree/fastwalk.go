@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/malivvan/tempest/internal/absfs"
+	"github.com/malivvan/tempest/blobutil"
 	"github.com/malivvan/tempest/metrics"
 )
 
@@ -63,23 +63,23 @@ type FastWalkConfig struct {
 // The fn must be safe for concurrent use as it may be called from multiple goroutines.
 // If fn returns filepath.SkipDir, the directory is skipped.
 // If fn returns ErrTraverseLink for a symlink, it will be traversed as a directory.
-func FastWalk(filer absfs.Filer, root string, fn FastWalkFunc) error {
+func FastWalk(filer blobutil.Filer, root string, fn FastWalkFunc) error {
 	return FastWalkWithConfig(filer, root, nil, fn)
 }
 
 // FastWalkWithConfig is like FastWalk but accepts a configuration.
-func FastWalkWithConfig(filer absfs.Filer, root string, config *FastWalkConfig, fn FastWalkFunc) error {
+func FastWalkWithConfig(filer blobutil.Filer, root string, config *FastWalkConfig, fn FastWalkFunc) error {
 	return genericFastWalk(filer, root, config, fn)
 }
 
 // FastWalkContext is FastWalk with a context that cancels the traversal. It is
 // a convenience wrapper around FastWalkWithConfig.
-func FastWalkContext(ctx context.Context, filer absfs.Filer, root string, fn FastWalkFunc) error {
+func FastWalkContext(ctx context.Context, filer blobutil.Filer, root string, fn FastWalkFunc) error {
 	return FastWalkWithConfig(filer, root, &FastWalkConfig{Ctx: ctx}, fn)
 }
 
-// genericFastWalk implements concurrent directory walking for any absfs.Filer.
-func genericFastWalk(filer absfs.Filer, root string, config *FastWalkConfig, fn FastWalkFunc) error {
+// genericFastWalk implements concurrent directory walking for any blobutil.Filer.
+func genericFastWalk(filer blobutil.Filer, root string, config *FastWalkConfig, fn FastWalkFunc) error {
 	numWorkers := 4
 	if config != nil && config.NumWorkers > 0 {
 		numWorkers = config.NumWorkers
@@ -171,7 +171,7 @@ func genericFastWalk(filer absfs.Filer, root string, config *FastWalkConfig, fn 
 }
 
 type genericWalker struct {
-	filer          absfs.Filer
+	filer          blobutil.Filer
 	fn             FastWalkFunc
 	followSymlinks bool
 	ctx            context.Context
