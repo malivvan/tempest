@@ -17,8 +17,46 @@ type Payload map[string]any
 type PointStruct struct {
 	ID      string    `json:"id"`                // UUID or uint64 (using string for now)
 	Version uint64    `json:"version"`           // Incremental or timestamp-based version
-	Vector  []float32 `json:"vector"`            // The actual embeddings
+	Vector  []float32 `json:"vector"`            // The default embedding
 	Payload Payload   `json:"payload,omitempty"` // Metadata for filtering
+
+	// Vectors holds additional named vectors, so one point can be searched by
+	// more than one embedding (a title vector and a body vector, say). The
+	// default vector stays in Vector; Vectors["default"] is accepted as a
+	// synonym for it and stored in the same place. A point with no named
+	// vectors is encoded exactly as it was before named vectors existed.
+	//
+	// Named vectors are searched exactly: the in-memory index (Flat or HNSW)
+	// covers the default vector only, so a search by another name scans the
+	// points it stores.
+	Vectors map[string]Vector `json:"vectors,omitempty"`
+}
+
+// Vector is one embedding: a dense part, a sparse part, or both. A dense vector
+// is what the collection dimension applies to; a sparse one is a
+// (dimension index, weight) map for term- or token-weighted embeddings.
+type Vector struct {
+	// Dense holds the fixed-dimension embedding.
+	Dense []float32 `json:"dense,omitempty"`
+	// Sparse holds the non-zero weights of a sparse embedding, keyed by
+	// dimension index.
+	Sparse map[uint32]float32 `json:"sparse,omitempty"`
+}
+
+// cloneVector returns a copy of v that shares no mutable state with it.
+func cloneVector(v Vector) Vector {
+	out := Vector{}
+	if v.Dense != nil {
+		out.Dense = make([]float32, len(v.Dense))
+		copy(out.Dense, v.Dense)
+	}
+	if v.Sparse != nil {
+		out.Sparse = make(map[uint32]float32, len(v.Sparse))
+		for k, w := range v.Sparse {
+			out.Sparse[k] = w
+		}
+	}
+	return out
 }
 
 // ScoredPoint is returned by search queries, containing the distance score and point data.
@@ -133,6 +171,13 @@ type CollectionMeta struct {
 // build writes and accepts. The first release has a single version 1; a newer
 // value fails the load with ErrInvalidConfig.
 const CollectionFormatVersion uint32 = 1
+
+// CollectionFormatVersionNamed is written when a collection stores named
+// vectors. A point that only has the default vector is still encoded in the
+// original layout, so a collection without named vectors keeps revision 1 (or
+// its expiry revision); an older build refuses revision 3 instead of dropping the
+// vectors it cannot decode.
+const CollectionFormatVersionNamed uint32 = 3
 
 // CollectionFormatVersionExpiry is written when a collection carries point
 // expiry metadata. Version 1 collections still open; version 2 is refused by

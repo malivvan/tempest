@@ -335,6 +335,16 @@ __collections_meta__/         collection metadata records
 - `Upsert` updates the in-memory index immediately and appends to a buffer.
   When the buffer reaches `DefaultFlushThreshold` (64 points), the batch is
   written in one transaction; `Flush` forces the same path.
+- A point may carry named vectors (`PointStruct.Vectors`). They are encoded as
+  an optional tail after the classic layout (magic `\x00NV1`, sorted names, a
+  kind byte, then a dense length-prefixed vector or sparse index/weight pairs), so
+  a default-only point keeps the original bytes and `Vectors["default"]` folds
+  into `Vector`; `StoredPoint.Named` carries them in memory. The first such point
+  raises the collection to `CollectionFormatVersionNamed` (3) and the metadata
+  check accepts it. `SearchVector`/`SearchVectors` score by name and weight: the
+  default name uses the index, every other name is an exact scan over the
+  filtered points (the Flat and HNSW indexes cover the default vector only).
+  Sparse vectors round-trip but only the dense part is scored.
 - A `VENC` marker and canary live in the metadata bucket.
 
 ### search layout

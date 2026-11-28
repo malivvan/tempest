@@ -1,6 +1,7 @@
 package vector
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -185,6 +186,174 @@ func decodeValue(data []byte) (Value, int, error) {
 	return v, n, nil
 }
 
+// The named-vector section is an optional tail after the classic point layout,
+// so a point that only has the default vector is encoded exactly as it was before
+// named vectors existed. A decoder that does not know the section rejects it
+// instead of dropping the vectors.
+var namedVectorMagic = []byte{0x00, 'N', 'V', '1'}
+
+// Named-vector kinds.
+const (
+	namedVectorDense  byte = 0
+	namedVectorSparse byte = 1
+)
+
+// namedVectorSize returns the encoded size of one named vector.
+func namedVectorSize(v Vector) int {
+	if len(v.Sparse) > 0 {
+		return uvarintLen(uint64(len(v.Sparse))) + len(v.Sparse)*(uvarintLen(1)+4)
+	}
+	return uvarintLen(uint64(len(v.Dense))) + 4*len(v.Dense)
+}
+
+// namedSectionSize returns the size of the whole named-vector tail.
+func namedSectionSize(named map[string]Vector) int {
+	if len(named) == 0 {
+		return 0
+	}
+	size := len(namedVectorMagic) + uvarintLen(uint64(len(named)))
+	for name, v := range named {
+		size += uvarintLen(uint64(len(name))) + len(name) + 1 + namedVectorSize(v)
+	}
+	return size
+}
+
+// appendNamedSection writes the named-vector tail, sorted by name so the
+// encoding is deterministic.
+func appendNamedSection(dst []byte, named map[string]Vector) []byte {
+	if len(named) == 0 {
+		return dst
+	}
+	dst = append(dst, namedVectorMagic...)
+	dst = appendUvarint(dst, uint64(len(named)))
+
+	names := make([]string, 0, len(named))
+	for name := range named {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var f [4]byte
+	for _, name := range names {
+		v := named[name]
+		dst = appendString(dst, name)
+		if len(v.Sparse) > 0 {
+			dst = append(dst, namedVectorSparse)
+			idxs := make([]uint32, 0, len(v.Sparse))
+			for idx := range v.Sparse {
+				idxs = append(idxs, idx)
+			}
+			sort.Slice(idxs, func(i, j int) bool { return idxs[i] < idxs[j] })
+			dst = appendUvarint(dst, uint64(len(idxs)))
+			for _, idx := range idxs {
+				dst = appendUvarint(dst, uint64(idx))
+				binary.BigEndian.PutUint32(f[:], math.Float32bits(v.Sparse[idx]))
+				dst = append(dst, f[:]...)
+			}
+			continue
+		}
+		dst = append(dst, namedVectorDense)
+		dst = appendUvarint(dst, uint64(len(v.Dense)))
+		for _, x := range v.Dense {
+			binary.BigEndian.PutUint32(f[:], math.Float32bits(x))
+			dst = append(dst, f[:]...)
+		}
+	}
+	return dst
+}
+
+// decodeNamedSection reads the tail that starts at data.
+func decodeNamedSection(data []byte) (map[string]Vector, error) {
+	if len(data) < len(namedVectorMagic) || !bytes.Equal(data[:len(namedVectorMagic)], namedVectorMagic) {
+		return nil, fmt.Errorf("%w: unknown point tail", errCorruptPoint)
+	}
+	n := len(namedVectorMagic)
+	count, m, err := readUvarint(data[n:])
+	if err != nil {
+		return nil, err
+	}
+	n += m
+	if count == 0 {
+		return nil, nil
+	}
+	if count > uint64(len(data)-n) {
+		return nil, fmt.Errorf("%w: named vector count %d exceeds input", errCorruptPoint, count)
+	}
+
+	out := make(map[string]Vector, count)
+	for i := uint64(0); i < count; i++ {
+		name, m, err := readString(data[n:])
+		if err != nil {
+			return nil, err
+		}
+		n += m
+		if len(data) <= n {
+			return nil, fmt.Errorf("%w: truncated named vector", errCorruptPoint)
+		}
+		kind := data[n]
+		n++
+		switch kind {
+		case namedVectorDense:
+			dense, m, err := readDense(data[n:])
+			if err != nil {
+				return nil, err
+			}
+			n += m
+			out[name] = Vector{Dense: dense}
+		case namedVectorSparse:
+			cnt, m, err := readUvarint(data[n:])
+			if err != nil {
+				return nil, err
+			}
+			n += m
+			if cnt > uint64((len(data)-n)/(4+1)) {
+				return nil, fmt.Errorf("%w: sparse count %d exceeds input", errCorruptPoint, cnt)
+			}
+			sparse := make(map[uint32]float32, cnt)
+			for j := uint64(0); j < cnt; j++ {
+				idx, m, err := readUvarint(data[n:])
+				if err != nil {
+					return nil, err
+				}
+				n += m
+				if len(data)-n < 4 {
+					return nil, fmt.Errorf("%w: truncated sparse weight", errCorruptPoint)
+				}
+				sparse[uint32(idx)] = math.Float32frombits(binary.BigEndian.Uint32(data[n:]))
+				n += 4
+			}
+			out[name] = Vector{Sparse: sparse}
+		default:
+			return nil, fmt.Errorf("%w: unknown named vector kind %d", errCorruptPoint, kind)
+		}
+	}
+	if n != len(data) {
+		return nil, fmt.Errorf("%w: %d trailing bytes in the named vector section", errCorruptPoint, len(data)-n)
+	}
+	return out, nil
+}
+
+// readDense reads a length-prefixed dense vector.
+func readDense(data []byte) ([]float32, int, error) {
+	count, m, err := readUvarint(data)
+	if err != nil {
+		return nil, 0, err
+	}
+	n := m
+	if count > uint64((len(data)-n)/4) {
+		return nil, 0, fmt.Errorf("%w: vector count %d exceeds input", errCorruptPoint, count)
+	}
+	if count == 0 {
+		return nil, n, nil
+	}
+	out := make([]float32, count)
+	for i := range out {
+		out[i] = math.Float32frombits(binary.BigEndian.Uint32(data[n:]))
+		n += 4
+	}
+	return out, n, nil
+}
+
 func storedPointSize(p StoredPoint) int {
 	size := uvarintLen(uint64(len(p.ID))) + len(p.ID)
 	size += uvarintLen(uint64(len(p.Vector))) + 4*len(p.Vector)
@@ -193,7 +362,8 @@ func storedPointSize(p StoredPoint) int {
 		size += uvarintLen(uint64(len(k))) + len(k)
 		size += valueSize(v)
 	}
-	return size + uvarintLen(p.Version)
+	size += uvarintLen(p.Version)
+	return size + namedSectionSize(p.Named)
 }
 
 func appendStoredPoint(dst []byte, p StoredPoint) []byte {
@@ -222,7 +392,8 @@ func appendStoredPoint(dst []byte, p StoredPoint) []byte {
 		dst = appendValue(dst, *v)
 	}
 
-	return appendUvarint(dst, p.Version)
+	dst = appendUvarint(dst, p.Version)
+	return appendNamedSection(dst, p.Named)
 }
 
 func encodeStoredPoint(p StoredPoint) []byte {
@@ -322,7 +493,12 @@ func decodeStoredPoint(data []byte) (StoredPoint, error) {
 	n += m
 
 	if n != len(data) {
-		return p, fmt.Errorf("%w: %d trailing bytes", errCorruptPoint, len(data)-n)
+		// Everything after the version is the optional named-vector section.
+		named, err := decodeNamedSection(data[n:])
+		if err != nil {
+			return p, err
+		}
+		p.Named = named
 	}
 	return p, nil
 }

@@ -129,6 +129,47 @@ every remaining collection and closes the handle only when it owns it (the
 default; `Config.SharedDB` or `SetOwnsDB(false)` for embeddings). Use
 `Store.Closed()` to check the store state.
 
+## Named vectors
+
+One point can carry more than one embedding: a `title` vector and a `body`
+vector, say. The default vector stays in `Vector`; the rest live in `Vectors`:
+
+```go
+err := col.Upsert([]vector.PointStruct{{
+	ID:     "doc-1",
+	Vector: []float32{0.1, 0.2, 0.3},                       // "default"
+	Vectors: map[string]vector.Vector{
+		"title":  {Dense: []float32{0.4, 0.5, 0.6}},
+		"sparse": {Sparse: map[uint32]float32{7: 0.5, 2: 1.5}},
+	},
+	Payload: vector.Payload{"lang": "en"},
+}})
+
+hits, err := col.SearchVector("title", []float32{0.4, 0.5, 0.6}, nil, 10)
+```
+
+- `SearchVector` scores one name. The default name (`""` or `"default"`) uses the
+  in-memory Flat/HNSW index; any other name scans the points the filter matches,
+  so it is exact and costs one pass over them. `SearchVectors` takes several
+  queries and per-name weights and scores a point with their weighted sum.
+- Ordering follows the metric: descending for Cosine and Dot, ascending for
+  Euclid, whose score is a distance. A point that has none of the queried vectors
+  is not a hit.
+- A point with named vectors is encoded with an optional tail after the classic
+  layout, so a point that only has the default vector is byte-identical to a
+  point written before named vectors existed, and `Vectors["default"]` is
+  accepted as a synonym for `Vector`. The first named-vector write raises the
+  collection to `CollectionFormatVersionNamed` (3); an older build refuses that
+  revision instead of dropping the vectors it cannot decode.
+- Names must be non-empty and may not start with `__` (reserved), and a dense
+  named vector must match the collection dimension.
+- `UpdatePayload` merges a payload patch without touching the vectors (a nil
+  value removes the key), and `UpsertIfChanged` writes only when the stored
+  `__content_hash__` differs from the one passed in — the idempotent ingestion
+  path for a re-sync.
+- Sparse vectors are stored and returned, but only the dense part is searched;
+  `store/vector/doc` does not expose named vectors yet.
+
 ## Search
 
 ```go

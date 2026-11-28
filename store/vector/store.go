@@ -331,10 +331,15 @@ func (s *Store) AdoptTransaction(view *Store) {
 const payloadJSONKey = "\x00__tempest_json_payload__"
 
 func toStoredPoint(p *PointStruct) (*StoredPoint, error) {
+	named, err := p.namedVectors()
+	if err != nil {
+		return nil, err
+	}
 	stored := &StoredPoint{
 		ID:      p.ID,
-		Vector:  p.Vector,
+		Vector:  p.defaultVector(),
 		Version: p.Version,
+		Named:   named,
 	}
 
 	if p.Payload != nil {
@@ -402,6 +407,12 @@ func fromStoredPoint(stored *StoredPoint) *PointStruct {
 		ID:      stored.ID,
 		Vector:  stored.Vector,
 		Version: stored.Version,
+	}
+	if len(stored.Named) > 0 {
+		p.Vectors = make(map[string]Vector, len(stored.Named))
+		for name, v := range stored.Named {
+			p.Vectors[name] = cloneVector(v)
+		}
 	}
 
 	if stored.Payload != nil {
@@ -1284,8 +1295,8 @@ func (s *Store) LoadCollectionMeta(name string) (*CollectionMeta, error) {
 		if err := json.Unmarshal(plain, &meta); err != nil {
 			return err
 		}
-		if meta.FormatVersion > CollectionFormatVersionExpiry {
-			return fmt.Errorf("%w: collection %q has format version %d, this build supports %d", ErrInvalidConfig, name, meta.FormatVersion, CollectionFormatVersionExpiry)
+		if meta.FormatVersion > CollectionFormatVersionNamed {
+			return fmt.Errorf("%w: collection %q has format version %d, this build supports %d", ErrInvalidConfig, name, meta.FormatVersion, CollectionFormatVersionNamed)
 		}
 		return nil
 	})

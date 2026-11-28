@@ -395,12 +395,31 @@ func (c *Collection) upsert(points []PointStruct) error {
 			c.mu.Unlock()
 			return fmt.Errorf("%w: point id %q is reserved for the index snapshot", ErrInvalidConfig, p.ID)
 		}
-		if len(p.Vector) != c.VectorLen {
+		if def := p.defaultVector(); len(def) != c.VectorLen {
 			c.mu.Unlock()
-			return fmt.Errorf("point %s has invalid vector length %d, expected %d", p.ID, len(p.Vector), c.VectorLen)
+			return fmt.Errorf("point %s has invalid vector length %d, expected %d", p.ID, len(def), c.VectorLen)
+		}
+		if err := c.validateNamedVectors(p); err != nil {
+			c.mu.Unlock()
+			return err
 		}
 		batch[i] = clonePoint(p)
 		batch[i].Version = version
+	}
+
+	// A point with named vectors raises the collection revision before the batch
+	// is buffered, so the stored layout never runs ahead of the metadata.
+	for i := range batch {
+		if len(batch[i].Vectors) > 0 {
+			c.mu.Unlock()
+			err := c.ensureNamedVectorFormat()
+			c.mu.Lock()
+			if err != nil {
+				c.mu.Unlock()
+				return err
+			}
+			break
+		}
 	}
 
 	// 2. Update the memory index immediately so searches see the new points. The in-tree
@@ -956,6 +975,44 @@ func (c *Collection) Delete(points []string, filter *Filter) (int, error) {
 	}
 
 	return successCount, nil
+}
+
+// validateNamedVectors checks the additional vectors of one point: the names must
+// be usable and every dense vector must match the collection dimension. A sparse
+// vector carries no dimension check, because its indices are the dimension.
+func (c *Collection) validateNamedVectors(p *PointStruct) error {
+	if len(p.Vectors) == 0 {
+		return nil
+	}
+	named, err := p.namedVectors()
+	if err != nil {
+		return err
+	}
+	for name, v := range named {
+		if len(v.Dense) > 0 && len(v.Dense) != c.VectorLen {
+			return fmt.Errorf("point %s vector %q has invalid length %d, expected %d",
+				p.ID, name, len(v.Dense), c.VectorLen)
+		}
+	}
+	return nil
+}
+
+// ensureNamedVectorFormat raises the collection revision the first time a point
+// with named vectors is written, so a build that cannot decode them refuses the
+// collection instead of dropping them.
+func (c *Collection) ensureNamedVectorFormat() error {
+	if c == nil || c.storage == nil {
+		return nil
+	}
+	meta, err := c.storage.LoadCollectionMeta(c.Name)
+	if err != nil {
+		return err
+	}
+	if meta.FormatVersion >= CollectionFormatVersionNamed {
+		return nil
+	}
+	meta.FormatVersion = CollectionFormatVersionNamed
+	return c.storage.SaveCollectionMeta(c.Name, *meta)
 }
 
 // validatePayloadKeys rejects payload keys that the storage layer owns.
