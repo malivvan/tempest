@@ -26,20 +26,26 @@ separate `docs/` tree.
 | `.../metrics` | Dependency-free observer interface and nil-safe metric helpers used by every store; a nil observer means no instrumentation. |
 | `.../store/ledger` | Tamper-evident, append-only trace log: signed, hash-linked events for every store write (record, file, series, vector, graphs, object, search), encoded with the package's deterministic JSON encoder. |
 | `.../cluster` | Raft-backed cluster replication of a whole store: replicated command facades, snapshots, and the bolt-backed raft log/stable store it persists with (no raft-boltdb dependency). |
-| `.../store/log` | Append-only, sequenced log store: named logs of framed entries with gap-free sequence numbers, replay from an acknowledged position, trimming, polling subscriptions, a sealed canary and rotation. |
+| `.../store/events` | Append-only, sequenced event-stream store: named streams of framed entries with gap-free sequence numbers, replay from an acknowledged position, trimming, polling subscriptions, a sealed canary and rotation. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. |
 | `.../backup/blobstore` | Adapter from `backup.ObjectStore` to one bucket of the object store. |
 | `.../ranking` | Reciprocal rank fusion and weighted fusion for combining full-text and vector result lists; the root `HybridSearch` uses it. |
 | `.../chunks` | Deterministic text chunking with byte offsets and digests, provenance payload keys, and a neighbour-window filter. It is a helper, not a store, so it lives at the repository root next to `ranking`. |
 | `.../internal/compress` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
-| `.../internal/bucket` | The root bucket name registry for the sub-stores (`RECORD`, `SERIES`, `VECTOR`, `FSTREE`, `SEARCH`, `GRAPHS`, `OBJECT`, `SYSTEM`, `LEDGER`). Append a name for a new store; never rename an existing one. Not public API. |
+| `.../internal/bucket` | The root bucket name registry for the sub-stores (`RECORD`, `SERIES`, `VECTOR`, `FSTREE`, `SEARCH`, `GRAPHS`, `OBJECT`, `EVENTS`, `SYSTEM`, `LEDGER`). Append a name for a new store; never rename an existing one. Not public API. |
 | `.../internal/evals` | Retrieval metrics (recall@k, nDCG, MRR) and a seed-stable synthetic corpus for the HNSW recall floor. Not public API. |
 | `.../internal/...` | Shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, SLIP-0010/0021 and CPU detection. Not public API. |
 
 The stores are independent. The root package is a convenience composition,
 not a required layer: each store can be opened directly with a caller-owned
 `*bolt.DB` and its own 32-byte key.
+
+`store/` holds only packages that implement a store: one that owns buckets and
+is opened over the shared handle. Any other package goes flat at the repository
+root when it is part of the public API (`ranking`, `chunks`) or flat under
+`internal/` when it is not (`internal/bucket`, `internal/scope`,
+`internal/compress`). Do not nest a helper inside `store/` again.
 
 ## Architecture
 
@@ -56,13 +62,13 @@ vector/                    vector store root bucket
 search/                    full-text store root bucket
 graphs/                    property-graph store root bucket
 object/                    flat object store root bucket
-log/                       append-only log store root bucket
+events/                    append-only event-stream store root bucket
 ledger/                    trace log (created only when tracing is enabled)
 ```
 
 The names come from the `internal/bucket` registry (`bucket.RECORD`,
 `bucket.FSTREE`, `bucket.SERIES`, `bucket.VECTOR`, `bucket.SEARCH`, `bucket.GRAPHS`,
-`bucket.OBJECT`, `bucket.SYSTEM`, `bucket.LEDGER`). They are the persisted bucket
+`bucket.OBJECT`, `bucket.EVENTS`, `bucket.SYSTEM`, `bucket.LEDGER`). They are the persisted bucket
 names, so they are part of the on-disk format and do not change; the registry is
 internal, but the strings are documented here for tools that read a database
 directly. The store packages own no root name of their own. The no-argument
@@ -279,12 +285,12 @@ Inside the configured root, one bucket per graph:
 - `MigrateFromRecord` copies a graph from the legacy record-backed layout,
   including closed versions, into the independent store.
 
-### log layout
+### events layout
 
-Inside the configured root (`bucket.LOG`), one bucket per named log:
+Inside the configured root (`bucket.EVENTS`), one bucket per named stream:
 
 ```text
-<log>/
+<stream>/
   \x00version                 8-byte format revision (1, plaintext)
   \x00mode                    encryption-mode bits (1 byte, plaintext)
   \x00canary                  sealed canary (encrypted stores only)
@@ -303,7 +309,8 @@ Inside the configured root (`bucket.LOG`), one bucket per named log:
   the plaintext payload, so a plaintext store still detects a torn frame.
   `VerifyAll` re-reads every frame and `RotateAll` re-keys frames and canary.
 - `Read`/`Range` return `ErrTrimmed` below the watermark; `Trim` drops a prefix;
-  `Subscribe` polls the log and streams matches from an acknowledged sequence.
+  `Subscribe` polls the stream and forwards matches from an acknowledged
+  sequence.
 
 ### object layout
 
@@ -1107,6 +1114,7 @@ Generated API documentation:
 - [github.com/malivvan/tempest/store/search](https://pkg.go.dev/github.com/malivvan/tempest/store/search)
 - [github.com/malivvan/tempest/store/ledger](https://pkg.go.dev/github.com/malivvan/tempest/store/ledger)
 - [github.com/malivvan/tempest/store/object](https://pkg.go.dev/github.com/malivvan/tempest/store/object)
+- [github.com/malivvan/tempest/store/events](https://pkg.go.dev/github.com/malivvan/tempest/store/events)
 - [github.com/malivvan/tempest/store/graphs](https://pkg.go.dev/github.com/malivvan/tempest/store/graphs)
 - [github.com/malivvan/tempest/store/system](https://pkg.go.dev/github.com/malivvan/tempest/store/system)
 - [github.com/malivvan/tempest/cluster](https://pkg.go.dev/github.com/malivvan/tempest/cluster)

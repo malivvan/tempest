@@ -51,9 +51,9 @@ const (
 	opSearchDelete = "search.delete"
 	opSearchDrop   = "search.drop"
 
-	// log store
-	opLogAppend = "log.append"
-	opLogTrim   = "log.trim"
+	// event store
+	opEventAppend = "events.append"
+	opEventTrim   = "events.trim"
 
 	// graphs store
 	opGraphCreate     = "graph.create"

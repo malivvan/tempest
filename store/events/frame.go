@@ -1,4 +1,4 @@
-package log
+package events
 
 import (
 	"encoding/binary"
@@ -9,9 +9,9 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// canaryPlaintext is sealed with the log key so a wrong key or a wrong mode
-// fails the open instead of returning undecryptable frames.
-const canaryPlaintext = "tempest/log/v1/canary"
+// canaryPlaintext is sealed with the event-store key so a wrong key or a wrong
+// mode fails the open instead of returning undecryptable frames.
+const canaryPlaintext = "tempest/events/v1/canary"
 
 // isEntryKey reports whether a bucket key addresses an entry frame rather than a
 // metadata record.

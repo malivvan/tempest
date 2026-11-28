@@ -56,8 +56,8 @@ const (
 	EncryptGraphValues
 	// EncryptObjectValues encrypts object-store records.
 	EncryptObjectValues
-	// EncryptLogValues seals log frames and the log canary.
-	EncryptLogValues
+	// EncryptEventsValues seals event frames and the event-stream canary.
+	EncryptEventsValues
 	// EncryptRecord combines every db encryption flag.
 	EncryptRecord = EncryptRecordKeys | EncryptRecordValues | EncryptRecordMetadata
 	// EncryptFSTree combines every fs encryption flag.
@@ -70,11 +70,11 @@ const (
 	EncryptGraph = EncryptGraphValues
 	// EncryptObject combines every object-store encryption flag.
 	EncryptObject = EncryptObjectValues
-	// EncryptLog combines every log-store encryption flag.
-	EncryptLog = EncryptLogValues
+	// EncryptEvents combines every event-store encryption flag.
+	EncryptEvents = EncryptEventsValues
 	// EncryptAll enables encryption for every sub-store and is the default for
 	// a new store that does not set Config.Encrypt.
-	EncryptAll = EncryptRecord | EncryptFSTree | EncryptSeries | EncryptVector | EncryptGraph | EncryptObject | EncryptLog
+	EncryptAll = EncryptRecord | EncryptFSTree | EncryptSeries | EncryptVector | EncryptGraph | EncryptObject | EncryptEvents
 )
 
 // Trace flags. Every bit enables the trace log for one sub-store. Unlike
@@ -436,7 +436,7 @@ const (
 	LabelSearch = "tempest/fts/v1"
 	LabelGraphs = "tempest/graphs/v1"
 	LabelObject = "tempest/object/v1"
-	LabelLog    = "tempest/log/v1"
+	LabelEvents = "tempest/events/v1"
 )
 
 // SLIP-10 hardened paths for the per-store trace signing keys.
@@ -461,7 +461,7 @@ type Keys struct {
 	Search []byte
 	Graphs []byte
 	Object []byte
-	Log    []byte
+	Events []byte
 
 	TraceRecord ed25519.PrivateKey
 	TraceFSTree ed25519.PrivateKey
@@ -477,7 +477,7 @@ func (k *Keys) Wipe() {
 	if k == nil {
 		return
 	}
-	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Log,
+	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Events,
 		k.TraceRecord, k.TraceFSTree, k.TraceSeries, k.TraceVector, k.TraceGraphs, k.TraceObject, k.TraceSearch} {
 		wipe(b)
 	}
@@ -530,7 +530,7 @@ func Derive(password string, salt []byte, time, memory uint32, threads uint8) (*
 		{LabelSearch, &keys.Search},
 		{LabelGraphs, &keys.Graphs},
 		{LabelObject, &keys.Object},
-		{LabelLog, &keys.Log},
+		{LabelEvents, &keys.Events},
 	}
 	for _, item := range labels {
 		*item.dst, err = derive(item.label)

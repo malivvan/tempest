@@ -1516,19 +1516,19 @@ A `nil` context is rejected by context-aware operations with `ErrNilContext`
 takes no context. `tempest.Open` is the one exception: it treats a nil context
 as `context.Background()`.
 
-### Append-only log
+### Append-only event streams
 
-`store/log` is a durable, sequenced log: an outbox, write-ahead record or
-session log with replay and subscriptions.
+`store/events` is a durable, sequenced event stream: an outbox, write-ahead
+record or session log with replay and subscriptions.
 
 ```go
-events := store.Logs().Log("events")
+stream := store.Events().Stream("orders")
 
-seq, err := events.Append(ctx, payload, log.AppendOptions{Kind: "created", Key: "invoice-42"})
-entries, err := events.Read(ctx, 0, 100)       // from the beginning, at most 100
-head, err := events.Head(ctx)                  // the next sequence number
+seq, err := stream.Append(ctx, payload, events.AppendOptions{Kind: "created", Key: "invoice-42"})
+entries, err := stream.Read(ctx, 0, 100)       // from the beginning, at most 100
+head, err := stream.Head(ctx)                  // the next sequence number
 
-sub, err := events.Subscribe(ctx, seq+1, log.Filter{Kind: "created"})
+sub, err := stream.Subscribe(ctx, seq+1, events.Filter{Kind: "created"})
 for entry := range sub {                       // closes when ctx is cancelled
 	log.Printf("%d %s", entry.Seq, entry.Key)
 }
@@ -1536,16 +1536,16 @@ for entry := range sub {                       // closes when ctx is cancelled
 
 - Sequence numbers are gap-free and allocated inside the write transaction, so
   concurrent appends are ordered and a rolled-back transaction leaves neither an
-  entry nor a hole. `WithTransaction(tx)` binds the log to a caller-owned
-  transaction, which is the outbox pattern: the log entry commits with the data.
+  entry nor a hole. `WithTransaction(tx)` binds the stream to a caller-owned
+  transaction, which is the outbox pattern: the entry commits with the data.
 - Frames carry a CRC, timestamp, kind, key and payload, and are compressed and
   sealed like any other tempest value. A wrong password or encryption mode fails
   the open instead of returning undecryptable frames.
 - `Trim` drops a prefix and moves the watermark; reading below it returns
-  `log.ErrTrimmed`. `Subscribe` resumes from an acknowledged sequence, so a
+  `events.ErrTrimmed`. `Subscribe` resumes from an acknowledged sequence, so a
   consumer that restarts replays exactly what it missed.
 - The root wires the store behind `Options` like the others: `EncryptAll` covers
-  the log, and `Store.Rotate` re-keys it with everything else.
+  it, and `Store.Rotate` re-keys it with everything else.
 
 ### Store stats and quotas
 
@@ -1695,10 +1695,10 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
 - Exported: db records of the listed types, every named file system's tree,
   every time series (points, labels, retention), every vector collection
   (metadata and points; buffered points are flushed first), every full-text
-  index, every graph, every object bucket and every append-only log (its
-  retained entries, replayed in sequence order on import).
+  index, every graph, every object bucket and every event stream (its retained
+  entries, replayed in sequence order on import).
 - `ExportOptions.Stores` limits the export to named stores (`record`, `fstree`,
-  `series`, `vector`, `search`, `graphs`, `object`, `log`); empty exports all.
+  `series`, `vector`, `search`, `graphs`, `object`, `events`); empty exports all.
 - `ExportOptions.IncludeTrace` adds the retained ledger events as
   `ledger.event` records. Importing them requires tracing enabled on the
   destination; the events are re-signed there, so the audit content is

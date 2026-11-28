@@ -42,7 +42,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-16 | pending | |
 | GAP-17 | done | search/vector explain APIs and the root retrieval-event sink |
 | GAP-18 | done | record `AllPage`, search `SearchPage`, vector `ListPointsPage` with shape-checked cursors |
-| GAP-19 | done | `store/log` with framed entries, gap-free sequences, `Read`/`Range`/`Subscribe`/`Trim`, sealed + `VerifyAll`/`RotateAll`; `bucket.LOG`, `system.LabelLog`/`Keys.Log`/`EncryptLogValues`, root `Logs()` accessor, rotation coverage, `log.entry` export/import and replicated `log.append`/`log.trim` commands |
+| GAP-19 | done | `store/events` with framed entries, gap-free sequences, `Read`/`Range`/`Subscribe`/`Trim`, sealed + `VerifyAll`/`RotateAll`; `bucket.EVENTS`, `system.LabelEvents`/`Keys.Events`/`EncryptEventsValues`, root `Events()` accessor, rotation coverage, `events.entry` export/import and replicated `events.append`/`events.trim` commands |
 | GAP-20 | pending | |
 | GAP-21 | pending | |
 | GAP-22 | done | persisted graph schema, write validation, `Validate` report |
@@ -142,7 +142,7 @@ log, jobs, rollups) must each get:
 For deterministic tests of any time-dependent feature (TTL, tombstones, history,
 leases, jobs, expiry), reuse the existing per-store `SetNow` where present
 (series, vector, graphs) and add the same one-liner to `record`, `search`,
-`object` and `store/log`/`store/jobs` where missing.
+`object` and `store/events`/`store/jobs` where missing.
 
 ### 3.4 Generality test
 
@@ -1100,18 +1100,18 @@ func (l *Log) Trim(ctx context.Context, before uint64) (int, error)
 
 ### Storage & format
 
-- New root bucket `LOG` (append to `internal/bucket`). 8-byte big-endian seq
+- New root bucket `EVENTS` (append to `internal/bucket`). 8-byte big-endian seq
   keys; each frame length-prefixed + CRC + sealed when encryption on. Additive
   and versioned. `Append` inside a `Tx` commits with the caller's data (outbox).
 
 ### Files
 
-new `store/log`, root accessor, `internal/bucket` (new root), `Export`/`Import`,
+new `store/events`, root accessor, `internal/bucket` (new root), `Export`/`Import`,
 `cluster` (new command kinds).
 
 ### Steps
 
-1. Add `LOG` to `internal/bucket`; new `store/log` package with seq allocation,
+1. Add `EVENTS` to `internal/bucket`; new `store/events` package with seq allocation,
    sealed frames, `Append`/`Read`/`Range`/`Subscribe`/`Trim`.
 2. Root `Log(name)` accessor + key derivation (`tempest/log/v1`).
 3. `Subscribe` replays on restart from an acked seq.
@@ -1490,7 +1490,7 @@ root (`stats.go`), `internal/bucket`, every store's write path (quota check).
 
 ## GAP-28 — Export/Import completeness and selectivity
 
-**Priority P2 · Effort M · Depends on GAP-19 (the log)**
+**Priority P2 · Effort M · Depends on GAP-19 (the event stream)**
 
 ### Goal
 
@@ -1775,7 +1775,7 @@ new `internal/evals` (or `store/vector/quality`), CI workflow, benchmarks.
 | GAP-16 | named/sparse vectors | `CollectionFormatVersion` bump |
 | GAP-17 | none | — |
 | GAP-18 | none | — |
-| GAP-19 | new root bucket `LOG` | additive, versioned |
+| GAP-19 | new root bucket `EVENTS` | additive, versioned |
 | GAP-20 | job-state bucket | additive |
 | GAP-21 | graph index buckets | `graphs.FormatVersion` bump + rebuild |
 | GAP-22 | schema record | additive |

@@ -12,9 +12,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	eventstore "github.com/malivvan/tempest/store/events"
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/ledger"
-	logstore "github.com/malivvan/tempest/store/log"
 	"github.com/malivvan/tempest/store/record/q"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
@@ -860,14 +860,14 @@ func TestSelectiveExportReproduces(t *testing.T) {
 	require.Equal(t, "a", labels["host"])
 }
 
-func TestExportImportLog(t *testing.T) {
+func TestExportImportEvents(t *testing.T) {
 	ctx := context.Background()
 	src := mustOpen(t, filepath.Join(t.TempDir(), "source.db"), "pw")
 	defer func() { require.NoError(t, src.Close()) }()
 
-	logs := src.Logs().Log("events")
+	logs := src.Events().Stream("events")
 	for i := 0; i < 3; i++ {
-		_, err := logs.Append(ctx, []byte(fmt.Sprintf("payload-%d", i)), logstore.AppendOptions{Kind: "created", Key: "invoice"})
+		_, err := logs.Append(ctx, []byte(fmt.Sprintf("payload-%d", i)), eventstore.AppendOptions{Kind: "created", Key: "invoice"})
 		require.NoError(t, err)
 	}
 
@@ -883,7 +883,7 @@ func TestExportImportLog(t *testing.T) {
 	require.Equal(t, summary.Records, imported.Records)
 
 	// Entries replay in sequence order, so the destination reproduces the log.
-	entries, err := dst.Logs().Log("events").Read(ctx, 0, 0)
+	entries, err := dst.Events().Stream("events").Read(ctx, 0, 0)
 	require.NoError(t, err)
 	require.Len(t, entries, 3)
 	for i, entry := range entries {

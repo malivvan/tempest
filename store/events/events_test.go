@@ -1,4 +1,4 @@
-package log
+package events
 
 import (
 	"context"
@@ -14,12 +14,12 @@ import (
 
 func openTest(t *testing.T, cfg Config) (*Store, *bolt.DB) {
 	t.Helper()
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "log.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "events.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		t.Fatalf("bolt.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	cfg.Root = [][]byte{[]byte("log")}
+	cfg.Root = [][]byte{[]byte("events")}
 	store, err := Open(context.Background(), db, cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -27,10 +27,10 @@ func openTest(t *testing.T, cfg Config) (*Store, *bolt.DB) {
 	return store, db
 }
 
-func TestLogOrderedGapFree(t *testing.T) {
+func TestStreamOrderedGapFree(t *testing.T) {
 	store, _ := openTest(t, Config{})
 	ctx := context.Background()
-	l := store.Log("events")
+	l := store.Stream("events")
 
 	const writers, perWriter = 4, 25
 	var wg sync.WaitGroup
@@ -77,7 +77,7 @@ func TestSubscribeReplaysFromAck(t *testing.T) {
 	store, _ := openTest(t, Config{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	l := store.Log("sub")
+	l := store.Stream("sub")
 
 	for i := 0; i < 3; i++ {
 		if _, err := l.Append(ctx, []byte(fmt.Sprint(i)), AppendOptions{}); err != nil {
@@ -118,12 +118,12 @@ func TestSubscribeReplaysFromAck(t *testing.T) {
 func TestAppendRollbackNoEntry(t *testing.T) {
 	store, db := openTest(t, Config{})
 	ctx := context.Background()
-	l := store.Log("outbox")
+	l := store.Stream("outbox")
 
 	rollback := errors.New("rollback")
 	err := db.Update(func(tx *bolt.Tx) error {
 		bound := store.WithTransaction(tx)
-		if _, err := bound.Log("outbox").Append(ctx, []byte("dropped"), AppendOptions{}); err != nil {
+		if _, err := bound.Stream("outbox").Append(ctx, []byte("dropped"), AppendOptions{}); err != nil {
 			return err
 		}
 		return rollback
@@ -155,7 +155,7 @@ func TestAppendRollbackNoEntry(t *testing.T) {
 func TestTrimmedReturnsTypedError(t *testing.T) {
 	store, _ := openTest(t, Config{})
 	ctx := context.Background()
-	l := store.Log("trim")
+	l := store.Stream("trim")
 
 	for i := 0; i < 5; i++ {
 		if _, err := l.Append(ctx, []byte(fmt.Sprint(i)), AppendOptions{}); err != nil {
@@ -181,14 +181,14 @@ func TestTrimmedReturnsTypedError(t *testing.T) {
 	}
 }
 
-func TestLogSealedAndVerifyAll(t *testing.T) {
+func TestEventsSealedAndVerifyAll(t *testing.T) {
 	key := make([]byte, 32)
 	for i := range key {
 		key[i] = byte(i + 1)
 	}
 	store, db := openTest(t, Config{Secret: key, EncryptValues: true})
 	ctx := context.Background()
-	l := store.Log("secure")
+	l := store.Stream("secure")
 	for i := 0; i < 3; i++ {
 		if _, err := l.Append(ctx, []byte(fmt.Sprint(i)), AppendOptions{Kind: "k"}); err != nil {
 			t.Fatalf("Append: %v", err)
@@ -199,17 +199,17 @@ func TestLogSealedAndVerifyAll(t *testing.T) {
 	}
 
 	// A plaintext open of the same log fails closed.
-	plain, err := Open(ctx, db, Config{Root: [][]byte{[]byte("log")}})
+	plain, err := Open(ctx, db, Config{Root: [][]byte{[]byte("events")}})
 	if err != nil {
 		t.Fatalf("Open plaintext: %v", err)
 	}
-	if _, err := plain.Log("secure").Head(ctx); !errors.Is(err, ErrWrongMode) {
+	if _, err := plain.Stream("secure").Head(ctx); !errors.Is(err, ErrWrongMode) {
 		t.Fatalf("plaintext Head = %v, want ErrWrongMode", err)
 	}
 
 	// A tampered frame fails verification.
 	if err := db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte("log")).Bucket([]byte("secure"))
+		b := tx.Bucket([]byte("events")).Bucket([]byte("secure"))
 		c := b.Cursor()
 		k, v := c.First()
 		for v == nil || !isEntryKey(k) {
@@ -226,7 +226,7 @@ func TestLogSealedAndVerifyAll(t *testing.T) {
 	}
 }
 
-func TestLogRotationRekeys(t *testing.T) {
+func TestEventsRotationRekeys(t *testing.T) {
 	key := make([]byte, 32)
 	for i := range key {
 		key[i] = byte(i + 1)
@@ -237,7 +237,7 @@ func TestLogRotationRekeys(t *testing.T) {
 	}
 	store, _ := openTest(t, Config{Secret: key, EncryptValues: true})
 	ctx := context.Background()
-	l := store.Log("rot")
+	l := store.Stream("rot")
 	if _, err := l.Append(ctx, []byte("payload"), AppendOptions{}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}

@@ -135,7 +135,7 @@ func openWithCanary(canaryKey, sealed []byte) ([]byte, error) {
 // encodeKeys writes k into buf in a fixed order.
 func encodeKeys(buf []byte, k *Keys) {
 	off := 0
-	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Log} {
+	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Events} {
 		off += copy(buf[off:], b)
 	}
 	for _, key := range []ed25519.PrivateKey{k.TraceRecord, k.TraceFSTree, k.TraceSeries, k.TraceVector, k.TraceGraphs, k.TraceObject, k.TraceSearch} {
@@ -151,7 +151,7 @@ func decodeKeys(buf []byte) *Keys {
 		return k
 	}
 	off := 0
-	for _, dst := range []*[]byte{&k.Canary, &k.Record, &k.FSTree, &k.Series, &k.Vector, &k.Search, &k.Graphs, &k.Object, &k.Log} {
+	for _, dst := range []*[]byte{&k.Canary, &k.Record, &k.FSTree, &k.Series, &k.Vector, &k.Search, &k.Graphs, &k.Object, &k.Events} {
 		*dst = append([]byte(nil), buf[off:off+KeySize]...)
 		off += KeySize
 	}
@@ -185,8 +185,8 @@ func (r Rotation) PreviousKey(store string) []byte {
 		return r.Previous.Graphs
 	case "object":
 		return r.Previous.Object
-	case "log":
-		return r.Previous.Log
+	case "events":
+		return r.Previous.Events
 	}
 	return nil
 }

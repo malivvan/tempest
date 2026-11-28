@@ -20,10 +20,10 @@ import (
 	"sort"
 	"time"
 
+	eventstore "github.com/malivvan/tempest/store/events"
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/ledger"
-	logstore "github.com/malivvan/tempest/store/log"
 	"github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
@@ -69,7 +69,7 @@ const (
 	exportKindGraphDocument = "graph.document"
 	exportKindObject        = "object.put"
 	exportKindLedgerEvent   = "ledger.event"
-	exportKindLogEntry      = "log.entry"
+	exportKindEventEntry    = "events.entry"
 )
 
 // Errors returned by Export and Import.
@@ -315,7 +315,7 @@ func (e *exporter) exportSections() []struct {
 		{"graphs", e.exportGraphs},
 		{"object", e.exportObjects},
 		{"ledger", e.exportLedger},
-		{"log", e.exportLogs},
+		{"events", e.exportEvents},
 	}
 }
 
@@ -499,7 +499,7 @@ func recordID(rec exportRecord) string {
 			return rec.Key
 		}
 		return rec.Bucket + "/" + rec.Key
-	case exportKindLogEntry:
+	case exportKindEventEntry:
 		if rec.Key == "" {
 			return rec.Container
 		}
@@ -1204,16 +1204,16 @@ func ExportFile(ctx context.Context, src *Store, path string, opts ExportOptions
 	return e.exportSummary(info.Size()), nil
 }
 
-// exportLogs writes one log.entry record per log entry, in sequence order, so an
-// import replays them into the same order.
-func (e *exporter) exportLogs() error {
-	names, err := e.src.Logs().Logs(e.ctx)
+// exportEvents writes one events.entry record per stream entry, in sequence
+// order, so an import replays them into the same order.
+func (e *exporter) exportEvents() error {
+	names, err := e.src.Events().Streams(e.ctx)
 	if err != nil {
-		return fmt.Errorf("tempest: export log: %w", err)
+		return fmt.Errorf("tempest: export events: %w", err)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		events := e.src.Logs().Log(name)
+		events := e.src.Events().Stream(name)
 		var from uint64
 		for {
 			if err := e.ctx.Err(); err != nil {
@@ -1221,18 +1221,18 @@ func (e *exporter) exportLogs() error {
 			}
 			entries, err := events.Read(e.ctx, from, exportBatch)
 			if err != nil {
-				if errors.Is(err, logstore.ErrTrimmed) {
-					// A trimmed log exports what it still holds.
+				if errors.Is(err, eventstore.ErrTrimmed) {
+					// A trimmed stream exports what it still holds.
 					break
 				}
-				return fmt.Errorf("tempest: export log %q: %w", name, err)
+				return fmt.Errorf("tempest: export events %q: %w", name, err)
 			}
 			if len(entries) == 0 {
 				break
 			}
 			for _, entry := range entries {
 				if err := e.writeRecord(exportRecord{
-					Kind:      exportKindLogEntry,
+					Kind:      exportKindEventEntry,
 					Container: name,
 					Type:      entry.Kind,
 					Key:       entry.Key,

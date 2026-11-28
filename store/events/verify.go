@@ -1,4 +1,4 @@
-package log
+package events
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// VerifyAll re-reads every frame of every log and fails with the first frame
+// VerifyAll re-reads every frame of every stream and fails with the first frame
 // that does not decrypt or does not match its checksum.
 func (s *Store) VerifyAll(ctx context.Context) error {
 	if s == nil || s.db == nil {
@@ -28,7 +28,7 @@ func (s *Store) VerifyAll(ctx context.Context) error {
 			}
 			b := root.Bucket(name)
 			if err := s.checkMeta(b, true); err != nil {
-				return fmt.Errorf("log: verify %q: %w", name, err)
+				return fmt.Errorf("events: verify %q: %w", name, err)
 			}
 			c := b.Cursor()
 			for k, value := c.First(); k != nil; k, value = c.Next() {
@@ -36,7 +36,7 @@ func (s *Store) VerifyAll(ctx context.Context) error {
 					continue
 				}
 				if _, err := s.decodeEntry(b2u(k), value); err != nil {
-					return fmt.Errorf("log: verify %q: %w", name, err)
+					return fmt.Errorf("events: verify %q: %w", name, err)
 				}
 				if err := ctx.Err(); err != nil {
 					return err
@@ -61,7 +61,7 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 		return ErrInTransaction
 	}
 	if !s.enc.encrypted() {
-		return fmt.Errorf("%w: log store is not encrypted", ErrInvalidConfig)
+		return fmt.Errorf("%w: event store is not encrypted", ErrInvalidConfig)
 	}
 	keychain, err := crypto.NewKeychain([][]byte{newKey})
 	if err != nil {
@@ -82,7 +82,7 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 			rewrite := func(key, value []byte) error {
 				plain, err := s.open(value)
 				if err != nil {
-					return fmt.Errorf("log: rotate %q: %w", name, err)
+					return fmt.Errorf("events: rotate %q: %w", name, err)
 				}
 				sealed, err := next.seal(plain)
 				if err != nil {

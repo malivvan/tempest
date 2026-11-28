@@ -17,5 +17,5 @@ const (
 	GRAPHS string = "graphs" // GRAPHS identifies the property-graph store.
 	FSTREE string = "fstree" // FSTREE identifies the file-system store.
 	OBJECT string = "object" // OBJECT identifies the flat object store.
-	LOG    string = "log"    // LOG identifies the append-only log store.
+	EVENTS string = "events" // EVENTS identifies the append-only event-stream store.
 )

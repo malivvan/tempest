@@ -1,12 +1,12 @@
-// Package log is an append-only, sequenced log: a durable outbox, write-ahead
-// record or session log with gap-free sequence numbers, replay from an
-// acknowledged position, trimming and durable subscriptions.
+// Package events is an append-only, sequenced event stream: a durable outbox,
+// write-ahead record or session log with gap-free sequence numbers, replay from
+// an acknowledged position, trimming and durable subscriptions.
 //
-// Every log is its own bucket under the store's root. Entries are keyed by an
+// Every stream is its own bucket under the store's root. Entries are keyed by an
 // 8-byte big-endian sequence number, so a cursor walks them in append order, and
 // each value is a framed record (CRC, timestamp, kind, key and payload) that is
 // compressed and sealed like any other tempest value when encryption is on.
-package log
+package events
 
 import (
 	"context"
@@ -24,10 +24,10 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// FormatVersion is the on-disk log-store format this build writes and accepts.
+// FormatVersion is the on-disk event-store format this build writes and accepts.
 const FormatVersion uint64 = 1
 
-// Reserved keys inside one log. Every metadata key starts with a NUL byte and
+// Reserved keys inside one stream. Every metadata key starts with a NUL byte and
 // every entry key with entryPrefix, so a cursor can tell them apart without
 // relying on lengths: "__mode__" and "\x00trimmed" are eight bytes too.
 const (
@@ -50,38 +50,38 @@ const (
 // Errors returned by the package.
 var (
 	// ErrClosed reports an operation on a closed store.
-	ErrClosed = errors.New("log: store is closed")
+	ErrClosed = errors.New("events: store is closed")
 
 	// ErrNilContext reports a nil context.
-	ErrNilContext = errors.New("log: nil context")
+	ErrNilContext = errors.New("events: nil context")
 
 	// ErrNilParam reports a missing required parameter.
-	ErrNilParam = errors.New("log: nil parameter")
+	ErrNilParam = errors.New("events: nil parameter")
 
 	// ErrInvalidName reports an empty or reserved log name.
-	ErrInvalidName = errors.New("log: invalid log name")
+	ErrInvalidName = errors.New("events: invalid stream name")
 
 	// ErrInvalidConfig reports an unusable configuration.
-	ErrInvalidConfig = errors.New("log: invalid configuration")
+	ErrInvalidConfig = errors.New("events: invalid configuration")
 
 	// ErrInvalidKey reports a missing or malformed encryption key.
 	ErrInvalidKey = crypto.ErrInvalidKey
 
 	// ErrWrongMode reports a log opened with the wrong encryption mode.
-	ErrWrongMode = errors.New("log: encryption mode does not match")
+	ErrWrongMode = errors.New("events: encryption mode does not match")
 
 	// ErrIncompatibleVersion reports a log written by another format.
-	ErrIncompatibleVersion = errors.New("log: incompatible on-disk format version")
+	ErrIncompatibleVersion = errors.New("events: incompatible on-disk format version")
 
 	// ErrTrimmed reports a read that starts before the trimmed watermark.
-	ErrTrimmed = errors.New("log: entries were trimmed")
+	ErrTrimmed = errors.New("events: entries were trimmed")
 
 	// ErrCorrupt reports a frame that does not match its checksum.
-	ErrCorrupt = errors.New("log: corrupt entry frame")
+	ErrCorrupt = errors.New("events: corrupt entry frame")
 
 	// ErrInTransaction reports an operation that cannot run on a store bound to
 	// a caller-owned transaction (rotation).
-	ErrInTransaction = errors.New("log: operation is not available inside an explicit transaction")
+	ErrInTransaction = errors.New("events: operation is not available inside an explicit transaction")
 )
 
 // Config configures a Store.
@@ -120,7 +120,7 @@ type encState struct {
 
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
 
-// Store owns the log buckets of one database.
+// Store owns the event-stream buckets of one database.
 type Store struct {
 	db    *bolt.DB
 	tx    *bolt.Tx
@@ -133,7 +133,7 @@ type Store struct {
 	closed bool
 }
 
-// Open opens the log store over an already-open bbolt database. The caller owns
+// Open opens the event store over an already-open bbolt database. The caller owns
 // db and must not close it while the store is in use.
 func Open(ctx context.Context, db *bolt.DB, cfg Config) (*Store, error) {
 	if ctx == nil {
@@ -214,16 +214,16 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// Log returns the named log handle.
-func (s *Store) Log(name string) *Log {
+// Stream returns the named stream handle.
+func (s *Store) Stream(name string) *Stream {
 	if s == nil {
 		return nil
 	}
-	return &Log{store: s, name: name}
+	return &Stream{store: s, name: name}
 }
 
-// Logs lists the log names in the store, sorted.
-func (s *Store) Logs(ctx context.Context) ([]string, error) {
+// Streams lists the stream names in the store, sorted.
+func (s *Store) Streams(ctx context.Context) ([]string, error) {
 	if s == nil {
 		return nil, ErrClosed
 	}
@@ -404,14 +404,14 @@ func (e *encState) open(raw []byte) ([]byte, error) {
 	return plain, nil
 }
 
-// Log is one named append-only log.
-type Log struct {
+// Stream is one named append-only event stream.
+type Stream struct {
 	store *Store
 	name  string
 }
 
-// Name returns the log's name.
-func (l *Log) Name() string {
+// Name returns the stream's name.
+func (l *Stream) Name() string {
 	if l == nil {
 		return ""
 	}
@@ -457,10 +457,10 @@ func (f Filter) Matches(e Entry) bool {
 	return true
 }
 
-// Append adds one entry and returns its sequence number. The sequence is
+// Append adds one entry to the stream and returns its sequence number. The sequence is
 // allocated inside the write transaction, so concurrent appends are gap-free
 // and ordered, and a rolled-back transaction leaves no entry and no gap.
-func (l *Log) Append(ctx context.Context, payload []byte, opts AppendOptions) (uint64, error) {
+func (l *Stream) Append(ctx context.Context, payload []byte, opts AppendOptions) (uint64, error) {
 	if l == nil || l.store == nil {
 		return 0, ErrClosed
 	}
@@ -477,7 +477,7 @@ func (l *Log) Append(ctx context.Context, payload []byte, opts AppendOptions) (u
 	}
 	var seq uint64
 	err := s.update(ctx, func(tx *bolt.Tx) error {
-		b, err := s.ensureLog(tx, l.name, true)
+		b, err := s.ensureStream(tx, l.name, true)
 		if err != nil {
 			return err
 		}
@@ -505,9 +505,9 @@ func (l *Log) Append(ctx context.Context, payload []byte, opts AppendOptions) (u
 	return seq, nil
 }
 
-// Read returns up to limit entries starting at seq from. trim reports a from
-// position that has already been trimmed, and returns ErrTrimmed.
-func (l *Log) Read(ctx context.Context, from uint64, limit int) ([]Entry, error) {
+// Read returns up to limit entries starting at seq from. It reports a position
+// that has already been trimmed with ErrTrimmed.
+func (l *Stream) Read(ctx context.Context, from uint64, limit int) ([]Entry, error) {
 	if l == nil || l.store == nil {
 		return nil, ErrClosed
 	}
@@ -517,10 +517,10 @@ func (l *Log) Read(ctx context.Context, from uint64, limit int) ([]Entry, error)
 	}
 	var out []Entry
 	err := s.view(ctx, func(tx *bolt.Tx) error {
-		b, err := s.ensureLog(tx, l.name, false)
+		b, err := s.ensureStream(tx, l.name, false)
 		if err != nil || b == nil {
 			if err == nil && from > 0 {
-				return fmt.Errorf("%w: log %q does not exist", ErrTrimmed, l.name)
+				return fmt.Errorf("%w: stream %q does not exist", ErrTrimmed, l.name)
 			}
 			return err
 		}
@@ -562,7 +562,7 @@ func (l *Log) Read(ctx context.Context, from uint64, limit int) ([]Entry, error)
 
 // Range returns entries with from <= seq < to. A non-positive to means "to the
 // end".
-func (l *Log) Range(ctx context.Context, from, to uint64) ([]Entry, error) {
+func (l *Stream) Range(ctx context.Context, from, to uint64) ([]Entry, error) {
 	entries, err := l.Read(ctx, from, 0)
 	if err != nil {
 		return nil, err
@@ -581,7 +581,7 @@ func (l *Log) Range(ctx context.Context, from, to uint64) ([]Entry, error) {
 }
 
 // Head returns the sequence number the next Append will use.
-func (l *Log) Head(ctx context.Context) (uint64, error) {
+func (l *Stream) Head(ctx context.Context) (uint64, error) {
 	if l == nil || l.store == nil {
 		return 0, ErrClosed
 	}
@@ -591,7 +591,7 @@ func (l *Log) Head(ctx context.Context) (uint64, error) {
 	}
 	var next uint64
 	err := s.view(ctx, func(tx *bolt.Tx) error {
-		b, err := s.ensureLog(tx, l.name, false)
+		b, err := s.ensureStream(tx, l.name, false)
 		if err != nil || b == nil {
 			return err
 		}
@@ -604,7 +604,7 @@ func (l *Log) Head(ctx context.Context) (uint64, error) {
 // Subscribe streams matching entries from seq from onward until ctx is
 // cancelled, then closes the channel. The caller resumes after a restart by
 // passing the last sequence it acknowledged.
-func (l *Log) Subscribe(ctx context.Context, from uint64, filter Filter) (<-chan Entry, error) {
+func (l *Stream) Subscribe(ctx context.Context, from uint64, filter Filter) (<-chan Entry, error) {
 	if l == nil || l.store == nil {
 		return nil, ErrClosed
 	}
@@ -615,13 +615,13 @@ func (l *Log) Subscribe(ctx context.Context, from uint64, filter Filter) (<-chan
 		return nil, err
 	}
 	out := make(chan Entry)
-	go l.stream(ctx, from, filter, out)
+	go l.pump(ctx, from, filter, out)
 	return out, nil
 }
 
-// stream polls the log and forwards matches. Polling keeps the primitive small
-// and needs no in-process broker: the log itself is the durable queue.
-func (l *Log) stream(ctx context.Context, from uint64, filter Filter, out chan<- Entry) {
+// pump polls the stream and forwards matches. Polling keeps the primitive small
+// and needs no in-process broker: the stream itself is the durable queue.
+func (l *Stream) pump(ctx context.Context, from uint64, filter Filter, out chan<- Entry) {
 	defer close(out)
 	const interval = 20 * time.Millisecond
 	ticker := time.NewTicker(interval)
@@ -662,7 +662,7 @@ func (l *Log) stream(ctx context.Context, from uint64, filter Filter, out chan<-
 
 // Trim deletes entries below before and returns how many it removed. Reads that
 // start below the new watermark return ErrTrimmed.
-func (l *Log) Trim(ctx context.Context, before uint64) (int, error) {
+func (l *Stream) Trim(ctx context.Context, before uint64) (int, error) {
 	if l == nil || l.store == nil {
 		return 0, ErrClosed
 	}
@@ -672,7 +672,7 @@ func (l *Log) Trim(ctx context.Context, before uint64) (int, error) {
 	}
 	removed := 0
 	err := s.update(ctx, func(tx *bolt.Tx) error {
-		b, err := s.ensureLog(tx, l.name, false)
+		b, err := s.ensureStream(tx, l.name, false)
 		if err != nil || b == nil {
 			return err
 		}
@@ -704,10 +704,10 @@ func (l *Log) Trim(ctx context.Context, before uint64) (int, error) {
 	return removed, nil
 }
 
-// ensureLog returns the named log bucket. A missing log is a nil bucket, never an
-// error; creation writes the version, mode and canary so a reopened store fails
+// ensureStream returns the named stream bucket. A missing stream is a nil bucket,
+// never an error; creation writes the version, mode and canary so a reopened store fails
 // closed on a mode mismatch.
-func (s *Store) ensureLog(tx *bolt.Tx, name string, create bool) (*bolt.Bucket, error) {
+func (s *Store) ensureStream(tx *bolt.Tx, name string, create bool) (*bolt.Bucket, error) {
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
