@@ -70,6 +70,11 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 	if s.readOnly {
 		return ErrReadOnly
 	}
+	if s.content != nil {
+		// Outsourced bytes are sealed before they reach the target, so a
+		// rotation here would re-key the records only and strand the objects.
+		return fmt.Errorf("%w: re-key the content targets separately before rotating", ErrContentOutsourced)
+	}
 
 	next, err := s.withKey(newKey)
 	if err != nil {

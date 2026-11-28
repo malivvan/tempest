@@ -240,6 +240,9 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := s.refuseOutsourcedRotation(); err != nil {
+		return err
+	}
 
 	next, err := s.withKey(newKey)
 	if err != nil {

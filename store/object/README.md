@@ -154,7 +154,9 @@ store, err := object.Open(ctx, bdb, object.Config{
   the store still fails closed without it.
 - `Put`, `Get`, `GetRange` and `Delete` work against the targets; `PutStream`
   returns `ErrContentOutsourced` because it needs the bytes locally.
-  Outsourcing is rejected together with dedup, and with ownership scope for now.
+  Outsourcing is rejected together with dedup and with ownership scope for now,
+  and `RotateAll` refuses with `ErrContentOutsourced` while content is
+  outsourced (re-key the targets separately first).
 
 ## Compression and deduplication
 

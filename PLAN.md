@@ -1960,10 +1960,13 @@ different layout is refused with `ErrInvalidConfig`. Tests cover the round trip
 through a reopen, the target placement with an empty database `data` bucket, the
 revision marker and the mismatch refusal.
 
-Remaining for this feature: re-keying outsourced objects on `RotateAll`
-(content is sealed before it reaches the target, so rotation currently leaves it
-behind), and the same layout persistence for the object store's own targets
-already handled there.
+Rotation is guarded in both stores: `RotateAll` returns `ErrContentOutsourced`
+while content is outsourced, because the bytes are sealed before they reach the
+target and a rotation would strand them under the old key. Tests pin that in
+`store/fstree` and `store/object`.
+
+Remaining for this feature: actually re-keying the outsourced objects during a
+rotation, which needs a per-target rewrite pass.
 
 ### Done — the three backends are folded into store/fstree
 

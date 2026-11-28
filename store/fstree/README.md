@@ -417,6 +417,7 @@ content := fstree.HTTPContentFS("https://content.example", nil)
   already-outsourced filesystem with a different layout fails with
   `ErrInvalidConfig`; a build that does not know revision 2 refuses the
   filesystem rather than reading every file as empty.
-- Content is sealed before it reaches a target, so `RotateAll` re-keys the
-  database and not the outsourced objects. Re-key external content separately
-  when the store is rotated.
+- Content is sealed before it reaches a target, so `RotateAll` **refuses** with
+  `ErrContentOutsourced` while content is outsourced: rotating would re-key the
+  database and strand the target objects under the old key. Re-key the target
+  separately, reopen, and only then rotate.

@@ -126,3 +126,32 @@ func (s *Store) OpenWithContentTargets(name string, cfg ContentConfig) (*FS, err
 // ErrContentLayoutMissing reports a filesystem that claims the outsourced
 // revision but carries no layout record.
 var ErrContentLayoutMissing = errors.New("fstree: filesystem is outsourced but has no content layout")
+
+// ErrContentOutsourced reports an operation the store cannot perform while
+// content lives outside the database, such as re-keying: the objects are sealed
+// before they reach the target, so a rotation here would leave them behind.
+var ErrContentOutsourced = errors.New("fstree: filesystem outsources its content")
+
+// refuseOutsourcedRotation fails a rotation when any filesystem stores its
+// content outside the database. Refusing is the safe choice: rotating anyway
+// would re-key the database and strand the target objects under the old key.
+func (s *Store) refuseOutsourcedRotation() error {
+	names, err := s.FileSystems()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		fs, err := newFSReadOnly(s.db, s.bucketPath(name), s.encState(), s.obs)
+		if err != nil {
+			return err
+		}
+		raw, err := fs.readContentLayout()
+		if err != nil {
+			return err
+		}
+		if raw != nil {
+			return fmt.Errorf("%w: filesystem %q; re-key the target separately before rotating", ErrContentOutsourced, name)
+		}
+	}
+	return nil
+}

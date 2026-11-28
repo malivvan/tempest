@@ -174,7 +174,8 @@ chunks/       optional independently sealed content chunks
   raises the format revision to `FormatVersionOutsourced` (2), which this build
   accepts and older builds refuse; `Store.Open` restores the backend, and a
   different layout is refused. Content is sealed before it reaches the target,
-  so `RotateAll` does not re-key outsourced objects.
+  so `RotateAll` refuses with `ErrContentOutsourced` while a filesystem
+  outsources its content instead of stranding the objects under the old key.
 - Each `FS` maintains an inode cache (default 1000 entries, LRU eviction) for
   reads. The cache is not part of the persisted format.
 - Snapshots materialize inodes and content into memory and release the bbolt
