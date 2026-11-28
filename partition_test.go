@@ -10,6 +10,7 @@ import (
 
 	"github.com/malivvan/tempest/internal"
 	"github.com/malivvan/tempest/internal/crypto"
+	"github.com/malivvan/tempest/store/ledger"
 	"github.com/malivvan/tempest/store/system"
 	bolt "go.etcd.io/bbolt"
 )
@@ -298,6 +299,230 @@ func TestPartitionPhysicalDelete(t *testing.T) {
 	}
 }
 
+// TestPartitionRotate pins partition-local rotation: only the partition's own key
+// changes, its data stays readable, and every other key domain is untouched.
+func TestPartitionRotate(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openPartitionTestStore(t)
+	defer func() { _ = s.Close() }()
+
+	alice, err := s.Partition("alice", PartitionOptions{Create: true})
+	if err != nil {
+		t.Fatalf("Partition(alice): %v", err)
+	}
+	if err := alice.Record().Save(ctx, &tempestRecord{Name: "alice-only"}); err != nil {
+		t.Fatalf("save in alice: %v", err)
+	}
+	if err := alice.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	bob, err := s.Partition("bob", PartitionOptions{Create: true})
+	if err != nil {
+		t.Fatalf("Partition(bob): %v", err)
+	}
+	if err := bob.Record().Save(ctx, &tempestRecord{Name: "bob-only"}); err != nil {
+		t.Fatalf("save in bob: %v", err)
+	}
+	if err := bob.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := s.Record().Save(ctx, &tempestRecord{Name: "shared"}); err != nil {
+		t.Fatalf("save in the main store: %v", err)
+	}
+
+	before, found, err := system.LoadPartition(s.bs, s.canaryKey, "alice")
+	if err != nil || !found {
+		t.Fatalf("LoadPartition = %v, %v", found, err)
+	}
+	bobBefore, _, err := system.LoadPartition(s.bs, s.canaryKey, "bob")
+	if err != nil {
+		t.Fatalf("LoadPartition(bob): %v", err)
+	}
+
+	if err := s.RotatePartition(ctx, "alice"); err != nil {
+		t.Fatalf("RotatePartition: %v", err)
+	}
+
+	after, _, err := system.LoadPartition(s.bs, s.canaryKey, "alice")
+	if err != nil {
+		t.Fatalf("LoadPartition: %v", err)
+	}
+	if after.KeyID == before.KeyID {
+		t.Fatal("the rotated key id did not change")
+	}
+	if after.Pending() {
+		t.Fatal("the rotation left a staged key behind")
+	}
+	bobAfter, _, err := system.LoadPartition(s.bs, s.canaryKey, "bob")
+	if err != nil {
+		t.Fatalf("LoadPartition(bob): %v", err)
+	}
+	if bobAfter.KeyID != bobBefore.KeyID {
+		t.Fatal("rotating alice changed bob's key")
+	}
+
+	// Every domain still reads: the rotated partition, the other partition and
+	// the main store.
+	for _, tc := range []struct {
+		name string
+		open func() (*Store, error)
+	}{
+		{"alice", func() (*Store, error) { return s.Partition("alice", PartitionOptions{}) }},
+		{"bob", func() (*Store, error) { return s.Partition("bob", PartitionOptions{}) }},
+	} {
+		view, err := tc.open()
+		if err != nil {
+			t.Fatalf("reopen %s: %v", tc.name, err)
+		}
+		var rows []tempestRecord
+		if err := view.Record().All(ctx, &rows); err != nil {
+			t.Fatalf("%s All: %v", tc.name, err)
+		}
+		if len(rows) != 1 || rows[0].Name != tc.name+"-only" {
+			t.Fatalf("%s rows = %+v", tc.name, rows)
+		}
+		if err := view.Close(); err != nil {
+			t.Fatalf("Close %s: %v", tc.name, err)
+		}
+	}
+	var mainRows []tempestRecord
+	if err := s.Record().All(ctx, &mainRows); err != nil {
+		t.Fatalf("main All: %v", err)
+	}
+	if len(mainRows) != 1 || mainRows[0].Name != "shared" {
+		t.Fatalf("main rows = %+v", mainRows)
+	}
+
+	// Rotate through the option path too, so both entry points are covered.
+	if _, err := s.Partition("alice", PartitionOptions{Rotate: true}); err != nil {
+		t.Fatalf("Partition(Rotate): %v", err)
+	}
+}
+
+// TestPartitionRotateResumesAfterCrash pins the crash path: a rotation that was
+// interrupted after one sub-store had been re-keyed is finished by the next open
+// from the recorded step, not by guessing which key each store holds.
+func TestPartitionRotateResumesAfterCrash(t *testing.T) {
+	ctx := context.Background()
+	s, path := openPartitionTestStore(t)
+
+	alice, err := s.Partition("alice", PartitionOptions{Create: true})
+	if err != nil {
+		t.Fatalf("Partition: %v", err)
+	}
+	if err := alice.Record().Save(ctx, &tempestRecord{Name: "alice-only"}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	fsys, err := alice.Fstree().Open("notes")
+	if err != nil {
+		t.Fatalf("fstree Open: %v", err)
+	}
+	file, err := fsys.Create("/note.txt")
+	if err != nil {
+		t.Fatalf("fstree Create: %v", err)
+	}
+	if _, err := file.Write([]byte("hello")); err != nil {
+		t.Fatalf("fstree Write: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("fstree Close: %v", err)
+	}
+	if err := alice.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	// Simulate the crash: stage the next key, re-key the first store in the
+	// rotation order, and record that boundary exactly as the driver does.
+	staged, err := system.StagePartitionKey(s.bs, s.canaryKey, "alice")
+	if err != nil {
+		t.Fatalf("StagePartitionKey: %v", err)
+	}
+	oldKeys, err := system.DeriveFromSeed(staged.DEK)
+	if err != nil {
+		t.Fatalf("DeriveFromSeed: %v", err)
+	}
+	newKeys, err := system.DeriveFromSeed(staged.NextDEK)
+	if err != nil {
+		t.Fatalf("DeriveFromSeed: %v", err)
+	}
+	half, err := s.partitionViewWithKeys(ctx, "alice", oldKeys)
+	if err != nil {
+		t.Fatalf("open the partition with its current key: %v", err)
+	}
+	if err := half.Record().RotateAll(ctx, storeKey(newKeys, "record")); err != nil {
+		t.Fatalf("rotate one store: %v", err)
+	}
+	if err := half.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	oldKeys.Wipe()
+	newKeys.Wipe()
+	if err := system.SetPartitionRotateStep(s.bs, s.canaryKey, "alice", 1); err != nil {
+		t.Fatalf("SetPartitionRotateStep: %v", err)
+	}
+
+	// A fresh process resumes the rotation on open.
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	again, err := Open(ctx, path, 0o600, testOptions("partition-password"))
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = again.Close() }()
+
+	recovered, err := again.Partition("alice", PartitionOptions{})
+	if err != nil {
+		t.Fatalf("Partition after a crash: %v", err)
+	}
+	defer func() { _ = recovered.Close() }()
+
+	var rows []tempestRecord
+	if err := recovered.Record().All(ctx, &rows); err != nil {
+		t.Fatalf("record store after recovery: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Name != "alice-only" {
+		t.Fatalf("rows after recovery = %+v", rows)
+	}
+	reopenedFS, err := recovered.Fstree().Open("notes")
+	if err != nil {
+		t.Fatalf("fstree after recovery: %v", err)
+	}
+	content, err := reopenedFS.ReadFile("/note.txt")
+	if err != nil {
+		t.Fatalf("fstree ReadFile after recovery: %v", err)
+	}
+	if string(content) != "hello" {
+		t.Fatalf("file content = %q", content)
+	}
+	rec, _, err := system.LoadPartition(again.bs, again.canaryKey, "alice")
+	if err != nil {
+		t.Fatalf("LoadPartition: %v", err)
+	}
+	if rec.Pending() || rec.KeyID != staged.NextKeyID || rec.RotateStep != 0 {
+		t.Fatalf("record = %+v, want the staged key committed and no step", rec)
+	}
+}
+
+// partitionViewWithKeys opens a partition view with an explicit key set, which is
+// how a test reproduces a rotation that stopped part way.
+func (s *Store) partitionViewWithKeys(ctx context.Context, id string, keys *system.Keys) (*Store, error) {
+	view := &Store{
+		bs:          s.bs,
+		quota:       s.quota,
+		md:          s.md,
+		opts:        s.opts,
+		canaryKey:   append([]byte(nil), s.canaryKey...),
+		rootPrefix:  [][]byte{[]byte(internal.PARTITIONS), []byte(id)},
+		partitionID: id,
+	}
+	noTrace := func(uint16) ledger.Sink { return nil }
+	if err := view.openSubStores(ctx, s.bs, s.md, keys, &view.opts, nil, noTrace); err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
 // TestPartitionZeroValueIdentical pins that a store which never uses partitions
 // stays byte-for-byte what it was: no partition bucket, and the main store's
 // values are untouched by a partition's writes.
@@ -371,9 +596,6 @@ func TestPartitionErrors(t *testing.T) {
 	}
 	if after.KeyID != before.KeyID {
 		t.Fatalf("key id changed from %q to %q", before.KeyID, after.KeyID)
-	}
-	if _, err := s.Partition("alice", PartitionOptions{Rotate: true}); !errors.Is(err, ErrPartitionRotationUnavailable) {
-		t.Fatalf("rotate = %v, want ErrPartitionRotationUnavailable", err)
 	}
 	if err := s.DropPartition(nil, "alice", true); err == nil {
 		t.Fatal("a nil context was accepted")

@@ -98,6 +98,11 @@ type Config struct {
 
 	// Secret is the 32-byte key used when EncryptValues is enabled.
 	Secret []byte
+	// SecretFallbacks are additional keys the store decrypts values with, tried
+	// in order when Secret does not authenticate one. Writes always use Secret.
+	// A key rotation uses one so a store that has already been re-keyed and one
+	// that has not are both readable while it runs.
+	SecretFallbacks [][]byte
 
 	// EncryptValues seals the job records and the canary.
 	EncryptValues bool
@@ -282,7 +287,7 @@ func newEncState(cfg Config) (*encState, error) {
 			return nil, fmt.Errorf("%w: key must be %d bytes, got %d", ErrInvalidKey, crypto.KeySize, len(cfg.Secret))
 		}
 		var err error
-		kc, err = crypto.NewKeychain([][]byte{append([]byte(nil), cfg.Secret...)})
+		kc, err = crypto.NewKeychain(append([][]byte{append([]byte(nil), cfg.Secret...)}, cfg.SecretFallbacks...))
 		if err != nil {
 			return nil, err
 		}

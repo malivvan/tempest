@@ -97,6 +97,11 @@ type Config struct {
 
 	// Secret is the 32-byte key used when EncryptValues is enabled.
 	Secret []byte
+	// SecretFallbacks are additional keys the store decrypts values with, tried
+	// in order when Secret does not authenticate one. Writes always use Secret.
+	// A key rotation uses one so a store that has already been re-keyed and one
+	// that has not are both readable while it runs.
+	SecretFallbacks [][]byte
 
 	// EncryptValues seals node, edge and version records.
 	EncryptValues bool
@@ -213,7 +218,7 @@ func resolveEnc(cfg Config) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	kc, err := crypto.NewKeychain([][]byte{key})
+	kc, err := crypto.NewKeychain(append([][]byte{key}, cfg.SecretFallbacks...))
 	if err != nil {
 		return nil, err
 	}

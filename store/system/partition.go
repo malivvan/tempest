@@ -73,6 +73,11 @@ type PartitionRecord struct {
 	// instead of leaving the registry and the data on different keys.
 	NextDEK   []byte `json:"next_dek,omitempty"`
 	NextKeyID string `json:"next_key_id,omitempty"`
+	// RotateStep is how many of the partition's sub-stores the staged key has
+	// already been written to, in the rotation order. It is what makes an
+	// interrupted rotation resumable: the stores before the step are on the new
+	// key, the rest are still on the old one, and no detection is needed.
+	RotateStep int `json:"rotate_step,omitempty"`
 }
 
 // Pending reports a staged rotation key that has not been committed.
@@ -298,6 +303,7 @@ func StagePartitionKey(bdb *bolt.DB, canaryKey []byte, id string) (PartitionReco
 		}
 		rec.NextDEK = append([]byte(nil), dek...)
 		rec.NextKeyID = partitionKeyID(dek)
+		rec.RotateStep = 0
 		staged = rec
 		return putPartitionRecord(b, canaryKey, rec)
 	})
@@ -305,6 +311,40 @@ func StagePartitionKey(bdb *bolt.DB, canaryKey []byte, id string) (PartitionReco
 		return PartitionRecord{}, err
 	}
 	return staged, nil
+}
+
+// SetPartitionRotateStep records how many sub-stores the staged key has already
+// been written to. It is called after each store is re-keyed, so a crash resumes
+// at the next one instead of re-keying a store twice or skipping one.
+func SetPartitionRotateStep(bdb *bolt.DB, canaryKey []byte, id string, step int) error {
+	if err := ValidatePartitionID(id); err != nil {
+		return err
+	}
+	if step < 0 {
+		return fmt.Errorf("%w: negative rotation step", ErrInvalidPartition)
+	}
+	return bdb.Update(func(tx *bolt.Tx) error {
+		b, err := partitionsBucketFor(tx, false)
+		if err != nil || b == nil {
+			return fmt.Errorf("%w: %s", ErrPartitionNotFound, id)
+		}
+		raw := b.Get([]byte(id))
+		if raw == nil {
+			return fmt.Errorf("%w: %s", ErrPartitionNotFound, id)
+		}
+		rec, err := decodePartitionRecord(canaryKey, id, raw)
+		if err != nil {
+			return err
+		}
+		if rec.Shredded {
+			return fmt.Errorf("%w: %s", ErrPartitionShredded, id)
+		}
+		if !rec.Pending() {
+			return fmt.Errorf("%w: %s has no staged key", ErrPartitionNotFound, id)
+		}
+		rec.RotateStep = step
+		return putPartitionRecord(b, canaryKey, rec)
+	})
 }
 
 // CommitPartitionKey promotes a staged key to the live one.
@@ -332,6 +372,7 @@ func CommitPartitionKey(bdb *bolt.DB, canaryKey []byte, id string) error {
 		rec.KeyID = rec.NextKeyID
 		rec.NextDEK = nil
 		rec.NextKeyID = ""
+		rec.RotateStep = 0
 		return putPartitionRecord(b, canaryKey, rec)
 	})
 }

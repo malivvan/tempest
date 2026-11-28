@@ -168,6 +168,24 @@ type Store struct {
 	// opensHandle reports whether Close may close the bbolt handle. A partition
 	// view shares the handle its parent opened.
 	opensHandle bool
+	// fallbackKeys, when set, is the key domain a partition rotation is migrating
+	// away from. Every sub-store decrypts values with its new key and then the
+	// matching previous one, so a store that has already been re-keyed and one
+	// that has not are both readable while the rotation runs.
+	fallbackKeys *system.Keys
+}
+
+// secretFallbacks returns the previous-domain key one sub-store decrypts with
+// during a partition rotation, or nil outside one.
+func (s *Store) secretFallbacks(name string) [][]byte {
+	if s.fallbackKeys == nil {
+		return nil
+	}
+	key := storeKey(s.fallbackKeys, name)
+	if key == nil {
+		return nil
+	}
+	return [][]byte{key}
 }
 
 // wipeSecret overwrites derived key material this package still holds.
@@ -750,6 +768,7 @@ func (s *Store) openSubStores(
 			Root:            s.subRoot(internal.RECORD),
 			Codec:           options.Codec,
 			Secret:          key,
+			SecretFallbacks: s.secretFallbacks("record"),
 			EncryptKeys:     system.HasFlag(md.Flags, EncryptRecordKeys),
 			EncryptValues:   system.HasFlag(md.Flags, EncryptRecordValues),
 			EncryptMetadata: system.HasFlag(md.Flags, EncryptRecordMetadata),
@@ -771,6 +790,7 @@ func (s *Store) openSubStores(
 		return fstree.Open(ctx, bdb, fstree.Config{
 			Root:            s.subRoot(internal.FSTREE),
 			Secret:          key,
+			SecretFallbacks: s.secretFallbacks("fstree"),
 			EncryptMetadata: system.HasFlag(md.Flags, EncryptFSTreeMetadata),
 			EncryptContent:  system.HasFlag(md.Flags, EncryptFSTreeContent),
 			Dedup:           options.Dedup.FSTree,
@@ -787,6 +807,7 @@ func (s *Store) openSubStores(
 		return series.Open(ctx, bdb, series.Config{
 			Root:               s.subRoot(internal.SERIES),
 			Secret:             key,
+			SecretFallbacks:    s.secretFallbacks("series"),
 			EncryptValues:      system.HasFlag(md.Flags, EncryptSeriesValues),
 			EncryptSeriesNames: system.HasFlag(md.Flags, EncryptSeriesNames),
 			Compress:           options.Compression.Enable,
@@ -800,23 +821,25 @@ func (s *Store) openSubStores(
 	}
 	if s.search, searchKey, err = openSubStore("search", keys.Search, rotation, func(key []byte) (*search.Store, error) {
 		return search.Open(ctx, bdb, search.Config{
-			Root:          s.subRoot(internal.SEARCH),
-			Scope:         options.Scope.Search,
-			Secret:        key,
-			EncryptValues: system.HasFlag(md.Flags, EncryptRecordValues),
-			Compress:      options.Compression.Enable,
-			CompressLevel: options.Compression.Level,
-			MinCompress:   options.Compression.MinSize,
-			Trace:         traceSink(TraceSearch),
-			Metrics:       options.Metrics,
+			Root:            s.subRoot(internal.SEARCH),
+			Scope:           options.Scope.Search,
+			Secret:          key,
+			SecretFallbacks: s.secretFallbacks("search"),
+			EncryptValues:   system.HasFlag(md.Flags, EncryptRecordValues),
+			Compress:        options.Compression.Enable,
+			CompressLevel:   options.Compression.Level,
+			MinCompress:     options.Compression.MinSize,
+			Trace:           traceSink(TraceSearch),
+			Metrics:         options.Metrics,
 		})
 	}); err != nil {
 		return fmt.Errorf("tempest: open search store: %w", err)
 	}
 	if s.graphs, graphsKey, err = openSubStore("graphs", keys.Graphs, rotation, func(key []byte) (*graphs.Store, error) {
 		return graphs.Open(ctx, bdb, graphs.Config{
-			Root:   s.subRoot(internal.GRAPHS),
-			Secret: key,
+			Root:            s.subRoot(internal.GRAPHS),
+			Secret:          key,
+			SecretFallbacks: s.secretFallbacks("graphs"),
 			// Graph values follow the graph flag for new stores and the db value
 			// flag for stores created before the graph flag existed.
 			EncryptValues: system.HasFlag(md.Flags, EncryptGraphValues) || system.HasFlag(md.Flags, EncryptRecordValues),
@@ -831,16 +854,17 @@ func (s *Store) openSubStores(
 	}
 	if s.object, objectKey, err = openSubStore("object", keys.Object, rotation, func(key []byte) (*object.Store, error) {
 		return object.Open(ctx, bdb, object.Config{
-			Root:          s.subRoot(internal.OBJECT),
-			Scope:         options.Scope.Object,
-			Secret:        key,
-			EncryptValues: system.HasFlag(md.Flags, EncryptObjectValues) || system.HasFlag(md.Flags, EncryptRecordValues),
-			Dedup:         options.Dedup.Objects,
-			Compress:      options.Compression.Enable,
-			CompressLevel: options.Compression.Level,
-			MinCompress:   options.Compression.MinSize,
-			Trace:         traceSink(TraceObject),
-			Metrics:       options.Metrics,
+			Root:            s.subRoot(internal.OBJECT),
+			Scope:           options.Scope.Object,
+			Secret:          key,
+			SecretFallbacks: s.secretFallbacks("object"),
+			EncryptValues:   system.HasFlag(md.Flags, EncryptObjectValues) || system.HasFlag(md.Flags, EncryptRecordValues),
+			Dedup:           options.Dedup.Objects,
+			Compress:        options.Compression.Enable,
+			CompressLevel:   options.Compression.Level,
+			MinCompress:     options.Compression.MinSize,
+			Trace:           traceSink(TraceObject),
+			Metrics:         options.Metrics,
 		})
 	}); err != nil {
 		return fmt.Errorf("tempest: open object store: %w", err)
@@ -850,6 +874,7 @@ func (s *Store) openSubStores(
 			Root:                   s.subRoot(internal.VECTOR),
 			Scope:                  options.Scope.Vector,
 			Secret:                 key,
+			SecretFallbacks:        s.secretFallbacks("vector"),
 			UseQuant:               options.UseQuant,
 			Quantizer:              options.Quantizer,
 			EncryptPoints:          system.HasFlag(md.Flags, EncryptVectorPoints),
@@ -870,13 +895,14 @@ func (s *Store) openSubStores(
 
 	if s.events, eventsKey, err = openSubStore("events", keys.Events, rotation, func(key []byte) (*eventstore.Store, error) {
 		return eventstore.Open(ctx, bdb, eventstore.Config{
-			Root:          s.subRoot(internal.EVENTS),
-			Secret:        key,
-			EncryptValues: system.HasFlag(md.Flags, EncryptEventsValues),
-			Compress:      options.Compression.Enable,
-			CompressLevel: options.Compression.Level,
-			MinCompress:   options.Compression.MinSize,
-			Metrics:       options.Metrics,
+			Root:            s.subRoot(internal.EVENTS),
+			Secret:          key,
+			SecretFallbacks: s.secretFallbacks("events"),
+			EncryptValues:   system.HasFlag(md.Flags, EncryptEventsValues),
+			Compress:        options.Compression.Enable,
+			CompressLevel:   options.Compression.Level,
+			MinCompress:     options.Compression.MinSize,
+			Metrics:         options.Metrics,
 		})
 	}); err != nil {
 		return fmt.Errorf("tempest: open events store: %w", err)
@@ -884,13 +910,14 @@ func (s *Store) openSubStores(
 
 	if s.queues, queuesKey, err = openSubStore("queues", keys.Queues, rotation, func(key []byte) (*queuestore.Store, error) {
 		return queuestore.Open(ctx, bdb, queuestore.Config{
-			Root:          s.subRoot(internal.QUEUES),
-			Secret:        key,
-			EncryptValues: system.HasFlag(md.Flags, EncryptQueuesValues),
-			Compress:      options.Compression.Enable,
-			CompressLevel: options.Compression.Level,
-			MinCompress:   options.Compression.MinSize,
-			Metrics:       options.Metrics,
+			Root:            s.subRoot(internal.QUEUES),
+			Secret:          key,
+			SecretFallbacks: s.secretFallbacks("queues"),
+			EncryptValues:   system.HasFlag(md.Flags, EncryptQueuesValues),
+			Compress:        options.Compression.Enable,
+			CompressLevel:   options.Compression.Level,
+			MinCompress:     options.Compression.MinSize,
+			Metrics:         options.Metrics,
 		})
 	}); err != nil {
 		return fmt.Errorf("tempest: open queues store: %w", err)

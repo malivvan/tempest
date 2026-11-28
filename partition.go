@@ -38,10 +38,10 @@ var (
 	// ErrInvalidPartition reports an unusable partition id.
 	ErrInvalidPartition = system.ErrInvalidPartition
 
-	// ErrPartitionRotationUnavailable reports Rotate on a build that cannot
-	// re-key one partition's stores yet. Store.Rotate re-keys the whole
-	// database, which remains the supported way to change a password or key.
-	ErrPartitionRotationUnavailable = errors.New("tempest: partition rotation is not available")
+	// ErrPartitionRotationIncomplete reports a partition rotation that stopped
+	// before it finished. The registry keeps the staged key and the number of
+	// stores already re-keyed, so opening the partition again resumes it.
+	ErrPartitionRotationIncomplete = errors.New("tempest: partition rotation is incomplete")
 )
 
 // PartitionOptions configures Store.Partition.
@@ -50,10 +50,10 @@ type PartitionOptions struct {
 	// exist yet. Without it an unknown partition returns ErrPartitionNotFound.
 	Create bool
 
-	// Rotate replaces the partition's data key. It is not implemented yet: it
-	// returns ErrPartitionRotationUnavailable, because rotating one partition
-	// needs a pending-key record so a crash cannot leave half of its stores on
-	// the previous key.
+	// Rotate replaces the partition's data key before opening it. The new key is
+	// staged in the registry, every sub-store is re-keyed under it one at a time
+	// and the staged key is committed last, so an interrupted rotation resumes
+	// where it stopped instead of splitting the partition across two keys.
 	Rotate bool
 }
 
@@ -88,9 +88,6 @@ func (s *Store) Partition(id string, opts PartitionOptions) (*Store, error) {
 	if bdb == nil {
 		return nil, ErrClosed
 	}
-	if opts.Rotate {
-		return nil, fmt.Errorf("%w: reopen the partition and call Store.Rotate instead", ErrPartitionRotationUnavailable)
-	}
 
 	rec, found, err := system.LoadPartition(bdb, canaryKey, id)
 	if err != nil {
@@ -108,10 +105,22 @@ func (s *Store) Partition(id string, opts PartitionOptions) (*Store, error) {
 	if rec.Shredded {
 		return nil, fmt.Errorf("%w: %s", ErrPartitionShredded, id)
 	}
-	if rec.Pending() {
-		// A staged key means an interrupted rotation; opening would silently pick
-		// one of the two keys, so it fails closed instead.
-		return nil, fmt.Errorf("%w: %s has an unfinished key rotation", ErrPartitionShredded, id)
+	if opts.Rotate || rec.Pending() {
+		// A staged key means an interrupted rotation: the stores may be split
+		// across the two keys, and only the rotation path knows where it stopped.
+		if err := s.rotatePartition(context.Background(), id); err != nil {
+			return nil, err
+		}
+		rec, found, err = system.LoadPartition(bdb, canaryKey, id)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, fmt.Errorf("%w: %s", ErrPartitionNotFound, id)
+		}
+		if rec.Shredded {
+			return nil, fmt.Errorf("%w: %s", ErrPartitionShredded, id)
+		}
 	}
 
 	keys, err := system.DeriveFromSeed(rec.DEK)
@@ -138,6 +147,114 @@ func (s *Store) Partition(id string, opts PartitionOptions) (*Store, error) {
 		return nil, fmt.Errorf("tempest: open partition %q: %w", id, err)
 	}
 	return view, nil
+}
+
+// RotatePartition replaces one partition's data key. Only that partition is
+// re-keyed: the main store and every other partition keep their own keys.
+//
+// The new key is staged in the registry, each of the partition's sub-stores is
+// re-keyed under it with the number of finished stores recorded as it goes, and
+// the staged key is committed last. A crash anywhere before that commit leaves
+// the registry describing exactly what to do next, so the following open of the
+// partition resumes the rotation instead of serving half of it.
+func (s *Store) RotatePartition(ctx context.Context, id string) error {
+	if s == nil {
+		return ErrClosed
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := system.ValidatePartitionID(id); err != nil {
+		return err
+	}
+	return s.rotatePartition(ctx, id)
+}
+
+// rotatePartition finishes a staged rotation, staging a fresh key when there is
+// none.
+//
+// The view is opened with the key the not-yet-rotated stores still use and the
+// staged key as a fallback, so stores that an interrupted run already re-keyed
+// still open: SIV names are derived from one key, so the stores before
+// RotateStep are skipped rather than probed.
+func (s *Store) rotatePartition(ctx context.Context, id string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.mu.RLock()
+	bdb, canaryKey, md, options := s.bs, s.canaryKey, s.md, s.opts
+	s.mu.RUnlock()
+	if bdb == nil {
+		return ErrClosed
+	}
+
+	rec, found, err := system.LoadPartition(bdb, canaryKey, id)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("%w: %s", ErrPartitionNotFound, id)
+	}
+	if rec.Shredded {
+		return fmt.Errorf("%w: %s", ErrPartitionShredded, id)
+	}
+	if !rec.Pending() {
+		if rec, err = system.StagePartitionKey(bdb, canaryKey, id); err != nil {
+			return err
+		}
+	}
+
+	oldKeys, err := system.DeriveFromSeed(rec.DEK)
+	if err != nil {
+		return err
+	}
+	defer oldKeys.Wipe()
+	newKeys, err := system.DeriveFromSeed(rec.NextDEK)
+	if err != nil {
+		return err
+	}
+	defer newKeys.Wipe()
+
+	view := &Store{
+		bs:           bdb,
+		quota:        s.quota,
+		md:           md,
+		opts:         options,
+		canaryKey:    append([]byte(nil), canaryKey...),
+		rootPrefix:   [][]byte{[]byte(internal.PARTITIONS), []byte(id)},
+		partitionID:  id,
+		fallbackKeys: newKeys,
+	}
+	// Partition writes are not traced: the trace log is sealed with the master
+	// key and shared by the whole database, so a digest recorded there would
+	// outlive a shred.
+	noTrace := func(uint16) ledger.Sink { return nil }
+	if err := view.openSubStores(ctx, bdb, md, oldKeys, &view.opts, nil, noTrace); err != nil {
+		wipeSecret(view.canaryKey)
+		return fmt.Errorf("%w: %s: %v", ErrPartitionRotationIncomplete, id, err)
+	}
+	defer func() { _ = view.Close() }()
+
+	for i, target := range view.rotateTargets(md.Flags) {
+		if i < rec.RotateStep {
+			continue
+		}
+		want := storeKey(newKeys, target.name)
+		if want == nil {
+			continue
+		}
+		if err := target.store.RotateAll(ctx, want); err != nil {
+			return fmt.Errorf("%w: %s: %s: %v", ErrPartitionRotationIncomplete, id, target.name, err)
+		}
+		// Record the boundary before the next store so a crash resumes there.
+		if err := system.SetPartitionRotateStep(bdb, canaryKey, id, i+1); err != nil {
+			return err
+		}
+	}
+	return system.CommitPartitionKey(bdb, canaryKey, id)
 }
 
 // Partitions lists the partition registry, sorted by id. A shredded partition is

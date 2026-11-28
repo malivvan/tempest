@@ -190,11 +190,23 @@ partitions/<id>/<store>
   Close views before dropping.
 - A store that never calls `Partition` keeps its exact previous layout: no
   `partitions/` bucket and no `system/Partitions` registry.
-- Partition-local key rotation is not implemented yet: `PartitionOptions.Rotate`
-  returns `ErrPartitionRotationUnavailable` and opening a record with a staged
-  key fails closed. It needs the same pending-key record the whole-database
-  rotation uses, so a crash cannot leave half of a partition's stores on the
-  previous key. `Store.Rotate` re-keys the whole database today.
+- `Store.RotatePartition(ctx, id)` (and `PartitionOptions.Rotate`) re-keys one
+  partition and nothing else. The registry stages the next data key
+  (`NextDEK`/`NextKeyID`) and `RotateStep`, the number of sub-stores already
+  re-keyed in `rotateTargets` order; the driver opens the partition with the
+  current key and the staged key as a fallback, skips the stores before the step,
+  `RotateAll`s the rest, and commits `RotateStep` after each one. The staged key
+  becomes live only in `CommitPartitionKey`, so a crash resumes at the next store
+  instead of leaving the partition split across two keys. Opening a record with a
+  pending key finishes the rotation before serving reads.
+- The partition path never needs to *detect* which key a store is on, and that is
+  deliberate: each store's SIV name cipher is derived from one key, so a
+  fallback keychain helps values only. The recorded step is the source of truth;
+  values of stores that are already re-keyed stay readable through
+  `Config.SecretFallbacks` because `__database`-style markers are sealed values.
+- Rotation is partition-local: the main store's key and every other partition's
+  key are untouched, so a `RotatePartition` never needs the main password and
+  never touches the trace log (partitions are not traced).
 
 ### fstree layout
 
@@ -1131,7 +1143,9 @@ sealed like any other point data.
 
 Key rotation rewrites existing data under a new raw 32-byte key. The store's
 `Keychain` writes with the primary key and tries fallback keys in order when
-decrypting. Per-entity rotation installs the new key while keeping the previous
+decrypting; `Config.SecretFallbacks` on every store exposes that so a partition
+rotation can read a store that is mid-switch. Fallbacks cover *values* only: SIV
+names (`openKey`/`sealKey`) are derived from the primary key alone. Per-entity rotation installs the new key while keeping the previous
 keys as fallbacks and deliberately leaves the marker under the current key;
 the store is only self-consistent for a fresh process after `RotateAll`.
 

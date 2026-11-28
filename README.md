@@ -1232,10 +1232,13 @@ err = store.DropPartition(ctx, "tenant-a", true)
   frees the id. Close partition views before dropping them.
 - `Store.Partitions()` lists the registry, including tombstones.
 - A store that never creates a partition keeps its exact previous layout.
-- Partition-local key rotation is not available yet: `PartitionOptions.Rotate`
-  returns `ErrPartitionRotationUnavailable`. `Store.Rotate` re-keys the whole
-  database today, partitions included, because a partition's keys derive from the
-  master seed.
+- `Store.RotatePartition(ctx, id)` (or `PartitionOptions{Rotate: true}`) gives a
+  partition a new data key and re-keys only that partition; the main store and
+  the other partitions keep theirs. The new key is staged in the registry and
+  committed last, with the number of stores already re-keyed recorded as it goes,
+  so an interrupted rotation is finished by the next open instead of leaving the
+  partition half on each key. `Store.Rotate` still re-keys the whole database
+  when the password changes.
 
 ### Rotation
 

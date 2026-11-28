@@ -24,6 +24,11 @@ type Config struct {
 	// Secret is a raw 32-byte master key. It must be set when encryption is
 	// enabled.
 	Secret []byte
+	// SecretFallbacks are additional keys the store decrypts values with, tried
+	// in order when Secret does not authenticate one. Writes always use Secret.
+	// A key rotation uses one so a store that has already been re-keyed and one
+	// that has not are both readable while it runs.
+	SecretFallbacks [][]byte
 
 	// EncryptContent seals file contents (the data bucket).
 	EncryptContent bool
@@ -297,7 +302,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 		return nil, err
 	}
 
-	kc, err := crypto.NewKeychain([][]byte{key})
+	kc, err := crypto.NewKeychain(append([][]byte{key}, cfg.SecretFallbacks...))
 	if err != nil {
 		return nil, err
 	}
