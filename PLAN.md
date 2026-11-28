@@ -52,7 +52,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-26 | pending | |
 | GAP-27 | pending | |
 | GAP-28 | pending | |
-| GAP-29 | pending | |
+| GAP-29 | done | `QueryEvents`, `Export`, anchor-preserving `Prune` and `ApplyRetention` |
 | GAP-30 | pending | |
 | GAP-31 | pending | |
 | GAP-32 | done | typed record schemas (required/enums/defaults), `Validate`, transactional `MigrateTypes` |

@@ -34,6 +34,7 @@ const (
 	traceBucket  = bucket.LEDGER
 	eventsBucket = "events"
 	headKey      = "head"
+	anchorKey    = "anchor"
 
 	// FormatVersion is the on-disk trace format. Unknown versions fail closed.
 	FormatVersion = 1
@@ -58,6 +59,8 @@ const (
 var (
 	// ErrNoLog is returned when verification finds no trace log.
 	ErrNoLog = errors.New("trace: no trace log")
+	// ErrNilContext reports a nil context passed to a context-aware operation.
+	ErrNilContext = errors.New("trace: nil context")
 )
 
 // Entry is what a store reports after a committed write. It is the unsigned
@@ -199,15 +202,25 @@ func Verify(b *bolt.DB, keys map[string]ed25519.PublicKey) (Result, error) {
 		if root == nil {
 			return ErrNoLog
 		}
+		anchorSeq, anchorHash, hasAnchor, err := readAnchor(root)
+		if err != nil {
+			return err
+		}
+		prev := genesisHash()
+		var count uint64
+		if hasAnchor {
+			prev = anchorHash
+			count = anchorSeq
+		}
+
 		events := root.Bucket([]byte(eventsBucket))
 		if events == nil {
-			res.Tip = genesisHash()
+			res.Count = count
+			res.Tip = prev
 			return nil
 		}
 
-		prev := genesisHash()
-		var count uint64
-		err := events.ForEach(func(_, v []byte) error {
+		err = events.ForEach(func(_, v []byte) error {
 			if len(v) < ed25519.SignatureSize {
 				return fmt.Errorf("trace: event %d: truncated record", count)
 			}

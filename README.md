@@ -1285,6 +1285,10 @@ if err != nil {
 log.Printf("trace: %d events, tip %x", res.Count, res.Tip)
 ```
 
+`store.Trace()` returns the recorder. `ledger.QueryEvents`, `Recorder.Export`,
+`Recorder.Prune` and `Recorder.ApplyRetention` query and bound the log; a prune
+writes an anchor so verification continues from the retained tail.
+
 | Flag | Records |
 |------|---------|
 | `TraceNone` | nothing (default) |

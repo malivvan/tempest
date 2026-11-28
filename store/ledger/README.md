@@ -193,6 +193,25 @@ Not guaranteed (by design, not by omission):
   the data write commits. A crash in between loses the *trailing* trace event
   (the data is present, the event is not) — the same model as `record.ChangeHook`.
 
+## Query, retention and export
+
+`ledger.QueryEvents` filters retained events by store, op, entity, and a time
+range. `Recorder.Export` writes retained events as newline-delimited JSON.
+`Recorder.Prune` drops the contiguous prefix older than a cutoff and writes an
+anchor (sequence + hash) so `Verify` starts from the retained tail instead of
+genesis; the anchor is what keeps a pruned log verifiable. `ApplyRetention`
+combines a maximum age and a maximum event count.
+
+```go
+events, err := ledger.QueryEvents(ctx, bdb, ledger.EventFilter{Entity: "memory:42"}, 100)
+n, err := rec.ApplyRetention(ctx, time.Now(), ledger.Retention{MaxAge: 30 * 24 * time.Hour})
+count, err := rec.Export(ctx, w, 0)
+```
+
+An anchor that predates the prune still covers the whole chain; keep the tip
+alongside the anchor when you need an external witness. Pruning never advances
+the head, so new events continue from the retained tail.
+
 ## Verification
 
 `ledger.Verify` replays every event in sequence and returns the count and tip
