@@ -404,15 +404,21 @@ func TestNativeKVInteroperability(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	require.Equal(t, `"tempest_value"`, string(nativeVal), "tempest value must be visible through native DB")
+	// The bytes are the codec's encoding of the value, which is what a native
+	// reader has to decode.
+	var nativeDecoded string
+	require.NoError(t, db.Node.Codec().Unmarshal(nativeVal, &nativeDecoded))
+	require.Equal(t, "tempest_value", nativeDecoded, "tempest value must be visible through native DB")
 
-	// Step 3: Native write via native DB (write raw JSON-encoded string).
+	// Step 3: Native write via native DB (write codec-encoded bytes).
+	nativeRaw, err := db.Node.Codec().Marshal("native_value")
+	require.NoError(t, err)
 	err = db.bolt.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte("interop"))
 		if b == nil {
 			return ErrNotFound
 		}
-		return b.Put([]byte("key2"), []byte(`"native_value"`))
+		return b.Put([]byte("key2"), nativeRaw)
 	})
 	require.NoError(t, err)
 

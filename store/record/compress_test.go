@@ -3,7 +3,6 @@ package record
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,7 +52,7 @@ func TestRecordCompressRoundTrip(t *testing.T) {
 
 	// Compare the sealed size against the same value written without
 	// compression: compression must actually shrink the stored bytes.
-	plain, err := json.Marshal(compressDoc{Content: compressPayload()})
+	plain, err := MsgpCodec.Marshal(compressDoc{Content: compressPayload()})
 	require.NoError(t, err)
 	records := aeadRawEntries(t, bdb, "compress_docs")
 	require.NotEmpty(t, records)
@@ -102,7 +101,7 @@ func TestRecordCompressPlaintextStore(t *testing.T) {
 	// than the JSON encoding.
 	records := aeadRawEntries(t, bdb, "compress_docs")
 	require.NotEmpty(t, records)
-	raw, err := json.Marshal(compressDoc{Content: compressPayload()})
+	raw, err := MsgpCodec.Marshal(compressDoc{Content: compressPayload()})
 	require.NoError(t, err)
 	for _, value := range records {
 		require.True(t, bytes.HasPrefix(value, []byte(compress.Magic)), "expected a ZCMP envelope")

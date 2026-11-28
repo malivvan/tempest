@@ -812,7 +812,7 @@ func TestOne_IndexedCancellationDuringUnmarshalPreservesDestination(t *testing.T
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() { cancel() })
 
 	n := db.WithCodec(cc).(*node)
@@ -832,7 +832,7 @@ func TestOne_IndexedCodecErrorPreservesDestination(t *testing.T) {
 	require.NoError(t, err)
 
 	// Use the error codec so Unmarshal writes then returns an error.
-	n := db.WithCodec(&codecErrorCodec{delegate: JSONCodec}).(*node)
+	n := db.WithCodec(&codecErrorCodec{delegate: MsgpCodec}).(*node)
 	dest := UniqueNameUser{ID: 999, Name: "SENTINEL", Age: 999}
 	err = n.One(context.Background(), "Name", "john", &dest)
 	require.True(t, errors.Is(err, errCodec), "expected errCodec, got %v", err)
@@ -852,7 +852,7 @@ func TestOne_ByIDCancellationDuringUnmarshalPreservesDestination(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() { cancel() })
 
 	n := db.WithCodec(cc).(*node)
@@ -882,7 +882,7 @@ func TestFind_IndexedCancellationDuringMaterializationPreservesDestination(t *te
 	// Cancel on the second unmarshal during materialization.
 	ctx, cancel := context.WithCancel(context.Background())
 	var unmarshalCalls int
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() {
 		unmarshalCalls++
 		if unmarshalCalls >= 2 {
@@ -980,7 +980,7 @@ func TestAllByIndex_CancellationDuringDecodePreservesDestination(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var unmarshalCalls int
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() {
 		unmarshalCalls++
 		if unmarshalCalls >= 2 {
@@ -1044,7 +1044,7 @@ func TestAllByIndex_CodecErrorPreservesDestination(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	n := db.WithCodec(&codecErrorCodec{delegate: JSONCodec}).(*node)
+	n := db.WithCodec(&codecErrorCodec{delegate: MsgpCodec}).(*node)
 
 	sentinel := User{ID: 999, Name: "SENTINEL"}
 	dest := []User{sentinel}
@@ -1075,7 +1075,7 @@ func TestRange_IndexedCancellationDuringMaterializationPreservesDestination(t *t
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var unmarshalCalls int
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() {
 		unmarshalCalls++
 		if unmarshalCalls >= 2 {
@@ -1156,7 +1156,7 @@ func TestPrefix_IndexedCancellationDuringMaterializationPreservesDestination(t *
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var unmarshalCalls int
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() {
 		unmarshalCalls++
 		if unmarshalCalls >= 2 {

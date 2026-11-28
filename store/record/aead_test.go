@@ -194,7 +194,7 @@ func TestAEADOptionalityKeepsPlaintextFormat(t *testing.T) {
 
 	rawID, err := toBytes(7, nil)
 	require.NoError(t, err)
-	rawUser, err := JSONCodec.Marshal(u)
+	rawUser, err := MsgpCodec.Marshal(u)
 	require.NoError(t, err)
 
 	records := aeadRawEntries(t, bdb, "aeadUser")
@@ -202,14 +202,14 @@ func TestAEADOptionalityKeepsPlaintextFormat(t *testing.T) {
 	require.Equal(t, rawUser, records[string(rawID)])
 
 	settings := aeadRawEntries(t, bdb, "aeadsettings")
-	rawTheme, err := JSONCodec.Marshal("dark")
+	rawTheme, err := MsgpCodec.Marshal("dark")
 	require.NoError(t, err)
 	require.Equal(t, rawTheme, settings["theme"])
 	require.Equal(t, []byte{1, 2, 3}, settings["blob"])
 
 	info := aeadRawEntries(t, bdb, databaseInfo)
 	require.NotContains(t, info, markerKey, "a plaintext store must not write an encryption marker")
-	rawVersion, err := JSONCodec.Marshal(Version)
+	rawVersion, err := MsgpCodec.Marshal(Version)
 	require.NoError(t, err)
 	require.Equal(t, rawVersion, info[versionKey])
 	require.NoError(t, bdb.Close())
@@ -275,7 +275,7 @@ func TestAEADHidesValuesAndCounters(t *testing.T) {
 	require.Contains(t, records, string(rawID), "tier 1 leaves primary keys readable")
 
 	meta := aeadRawEntries(t, bdb, "aeadUser", metadataBucket)
-	require.Equal(t, "json", string(meta[metaCodec]))
+	require.Equal(t, "msgp", string(meta[metaCodec]))
 	counter, ok := meta["IDcounter"]
 	require.True(t, ok)
 	plainCounter, err := numbertob(int64(1))

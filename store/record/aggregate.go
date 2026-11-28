@@ -2,9 +2,9 @@ package record
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal/codec"
 	"math"
 	"sort"
 	"time"
@@ -478,7 +478,7 @@ func percentile(values []float64, p float64) float64 {
 
 // canonicalKey encodes group-by values into a stable map key.
 func canonicalKey(values []any) string {
-	raw, err := json.Marshal(values)
+	raw, err := codec.Marshal(values)
 	if err != nil {
 		// Fall back to a type-tagged rendering for values JSON cannot encode.
 		out := make([]string, len(values))
@@ -517,9 +517,6 @@ func numericValue(v any) (float64, bool) {
 		return float64(t), true
 	case uint64:
 		return float64(t), true
-	case json.Number:
-		f, err := t.Float64()
-		return f, err == nil
 	}
 	return 0, false
 }
@@ -545,12 +542,6 @@ func timeBucketOf(v any, unit TimeUnit) (time.Time, bool) {
 		t = time.Unix(value, 0)
 	case int:
 		t = time.Unix(int64(value), 0)
-	case json.Number:
-		secs, err := value.Int64()
-		if err != nil {
-			return time.Time{}, false
-		}
-		t = time.Unix(secs, 0)
 	default:
 		return time.Time{}, false
 	}

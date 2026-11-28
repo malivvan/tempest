@@ -40,9 +40,11 @@ func TestJSONCodecRoundtrip(t *testing.T) {
 	require.Equal(t, in, out)
 }
 
-func TestJSONCodecName(t *testing.T) {
+func TestCodecNames(t *testing.T) {
 	require.Equal(t, "json", JSONCodec.Name(), "the name is stored in bucket metadata")
-	require.Equal(t, "json", defaultCodec.Name(), "JSON is the default codec")
+	require.Equal(t, "msgp", MsgpCodec.Name(), "the name is stored in bucket metadata")
+	require.Equal(t, "msgp", defaultCodec.Name(), "msgp is the default codec")
+	require.NotEqual(t, JSONCodec.Name(), MsgpCodec.Name())
 }
 
 func TestAltCodecIsDistinct(t *testing.T) {

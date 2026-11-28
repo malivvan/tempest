@@ -28,7 +28,7 @@ func TestConfigValidateAndNormalize(t *testing.T) {
 	// Normalize applies the codec default and keeps a supplied codec.
 	got, err := Config{}.Normalize()
 	require.NoError(t, err)
-	require.Equal(t, JSONCodec, got.Codec)
+	require.Equal(t, MsgpCodec, got.Codec)
 
 	got, err = Config{Codec: JSONCodec, Secret: key, EncryptValues: true}.Normalize()
 	require.NoError(t, err)

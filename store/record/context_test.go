@@ -459,7 +459,7 @@ func TestSave_IndexCancellationRollsBackTransaction(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnMarshal(func() { cancel() })
 
 	n := db.WithCodec(cc).(*node)
@@ -500,7 +500,7 @@ func TestUpdate_CancellationDuringMarshalPreservesRecordAndIndexes(t *testing.T)
 
 	// Update with cancellation during marshal.
 	updateCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnMarshal(func() { cancel() })
 
 	n := db.WithCodec(cc).(*node)
@@ -543,7 +543,7 @@ func TestUpdateField_CancellationDuringMarshalPreservesStoredValue(t *testing.T)
 	require.NoError(t, err)
 
 	updateCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnMarshal(func() { cancel() })
 
 	n := db.WithCodec(cc).(*node)
@@ -567,7 +567,7 @@ func TestSet_CancellationDuringMarshalDoesNotPersist(t *testing.T) {
 	defer cleanup()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnMarshal(func() { cancel() })
 
 	n := db.WithCodec(cc).(*node)
@@ -597,7 +597,7 @@ func TestGet_CancellationDuringUnmarshalPreservesDestination(t *testing.T) {
 
 	// Now read with a codec that cancels during unmarshal.
 	getCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: JSONCodec}
+	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() { cancel() })
 
 	n := db.WithCodec(cc).(*node)

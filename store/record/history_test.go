@@ -2,7 +2,6 @@ package record
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -30,9 +29,9 @@ func TestHistoryLifecycleAsOfAndDiff(t *testing.T) {
 	require.Equal(t, uint64(2), h[1].Seq)
 
 	var decoded revisionDoc
-	require.NoError(t, json.Unmarshal(h[0].Value, &decoded))
+	require.NoError(t, MsgpCodec.Unmarshal(h[0].Value, &decoded))
 	require.Equal(t, "one", decoded.Name)
-	require.NoError(t, json.Unmarshal(h[1].Value, &decoded))
+	require.NoError(t, MsgpCodec.Unmarshal(h[1].Value, &decoded))
 	require.Equal(t, "two", decoded.Name)
 	require.Equal(t, 1, decoded.N) // update merged, history kept the stored value
 

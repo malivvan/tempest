@@ -108,8 +108,9 @@ __database/
 
 - Records are keyed by their encoded primary key and stored with the codec's
   `Marshal` output.
-- `__metadata` is created per mapped bucket and records the codec name. Opening
-  a bucket with a different codec returns `ErrDifferentCodec`.
+- `__metadata` is created per mapped bucket and records the codec name (`msgp`
+  for the default MessagePack encoding). Opening a bucket with a different codec
+  returns `ErrDifferentCodec`.
 - Index buckets use the reserved `__tempest_index_` prefix. List indexes map
   value → primary keys; unique indexes enforce uniqueness.
 - `__database` holds the on-disk version and, when encryption is enabled, the
@@ -405,6 +406,41 @@ is a standing design requirement, not an implementation detail:
   for `object`), so a rotation can never overwrite the generation the live
   records still point at, and one commit is the single moment the new one
   becomes current.
+
+### Encoding and codecs
+
+The record store encodes entities with **MessagePack**, through the vendored
+reflection encoder in `internal/msgp` (a pruned copy of `vmihailenco/msgpack`
+v5, package renamed `msgp`; interning, the query API and the appengine extra are
+removed, and the code constants and tag parsing live in the package).
+`internal/codec` pins the profile every user of that encoder must share:
+
+- map keys are written in sorted order, so a value encodes deterministically.
+  That is what keeps trace digests, exports and payload comparisons stable.
+- the `json` struct tag is the fallback field name (a `msgpack` tag wins when
+  present), so a type carries one set of tags.
+- the profile is re-applied after every encoder/decoder `Reset`: a reset clears
+  the flags and the struct tag.
+
+The codec is a seam, never a hard-wired choice. `record.MsgpCodec` is only the
+default — chosen because it is a reflect-based, high-performance and
+low-size encoding for entities — and `record.JSONCodec` remains available.
+`record.Config.Codec`, `Config.WithCodec` and `Node.WithCodec` accept any
+`record.Codec` implementation, and the name that codec reports is what
+`__metadata` records, so a store written with a different codec fails closed with
+`ErrDifferentCodec` instead of being decoded by the wrong one.
+
+Bucket and index keys are *not* encoded by the value codec. `toBytes` gives
+integers, unsigned integers and floats a fixed-width big-endian encoding whose
+byte order matches their numeric order, and encodes `time.Time` as UnixNano, so
+`Range` keeps working whatever codec a caller supplies. A typed nil pointer
+encodes as an absent key.
+
+Scope: the record store uses this encoding today. The other stores still encode
+their persisted values with `encoding/json`; moving them is a staged step and
+needs a persisted format bump per store (see PLAN.md). JSON stays where it is an
+interop or human format on purpose: the graphs JSON interchange, and the backup
+manifest sidecar.
 
 ### Compression and deduplication
 

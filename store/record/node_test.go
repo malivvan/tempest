@@ -56,9 +56,9 @@ func TestNodeWithCodec(t *testing.T) {
 		defer cleanup()
 
 		n := db.From("a").(*node)
-		require.Equal(t, JSONCodec, n.codec)
+		require.Equal(t, MsgpCodec, n.codec)
 		n = n.From("b", "c", "d").(*node)
-		require.Equal(t, JSONCodec, n.codec)
+		require.Equal(t, MsgpCodec, n.codec)
 		n = db.WithCodec(altCodec).(*node)
 		n = n.From("e").(*node)
 		require.Equal(t, altCodec, n.codec)

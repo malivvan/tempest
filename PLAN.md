@@ -1851,6 +1851,54 @@ companion fails the generality test and is out of scope.
 
 ---
 
+## Done — msgp is the default encoding for records
+
+**Decision.** tempest encodes record entities with MessagePack, through the
+vendored reflection encoder in `internal/msgp` (a pruned copy of
+`vmihailenco/msgpack` v5: package renamed `msgp`, `msgpcode` folded in, struct
+tags parsed in the package, interning / query API / appengine extra removed).
+The reason to make it the default is that it is a reflect-based,
+high-performance and low-size encoding, which is what the entity layer needs;
+`encoding/json` was neither compact nor deterministic for free-form payloads.
+
+**The codec is a seam.** `record.MsgpCodec` is only the default;
+`record.JSONCodec` remains available, and `record.Config.Codec`,
+`Config.WithCodec` and `Node.WithCodec` accept any `record.Codec`
+implementation. The name a codec reports is persisted in `__metadata`, so a
+store written with another codec fails closed with `ErrDifferentCodec`.
+
+**Landing so far.**
+
+- `internal/msgp` is the vendored engine, green on its own suite.
+- `internal/codec` pins the profile: sorted map keys (deterministic bytes), the
+  `json` struct tag as field-name fallback, re-applied after every `Reset`.
+- `store/record` writes `msgp` by default: values, history revisions, reference
+  schemas, aggregate group keys, trace digests and change hooks all go through
+  the store codec. Bucket and index keys keep their own order-preserving
+  encoding (`toBytes`: sign-flipped big-endian integers, floats, `time.Time` as
+  UnixNano), so `Range` stays correct under any value codec.
+- `store/record`, the root package and every `internal/...` package are green.
+
+**Remaining — the store sweep.** The other stores still encode persisted values
+with `encoding/json`. Moving each one changes its persisted bytes, so it needs
+its own format bump and a fail-closed check, plus the fixture and version test
+updates in that package:
+
+| Store / path | Persisted JSON today | Bump needed |
+|---|---|---|
+| `store/object` | object record, `__content_targets__` | object format revision |
+| `store/graphs` | node/edge records, schema record | `graphs.FormatVersion` |
+| `store/series` | series metadata, rollups | `series.FormatVersion` |
+| `store/search` | index metadata | search format revision |
+| `store/vector` | collection metadata, payload documents | `CollectionFormatVersion` |
+| `store/ledger` | events, canonical values | `ledger.FormatVersion` |
+| `store/fstree` | `state/contentTargets` | `FormatVersionOutsourced` |
+| root `export.go`/`import.go` | container sections, vector batches | `exportVersion` |
+| `cluster` | command payloads | raft log compatibility note |
+
+JSON stays where it is an interop or human format on purpose: the graphs JSON
+interchange and the backup manifest sidecar.
+
 ## Backlog — content outsourcing (N target stores)
 
 Not part of the GAP audit; recorded so the requirement and its decisions survive.

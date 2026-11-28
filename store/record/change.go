@@ -3,7 +3,6 @@ package record
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 
 	"github.com/malivvan/tempest/store/ledger"
@@ -89,7 +88,7 @@ func (n *node) emitUpsert(cfg *structConfig, data any) {
 	if n.tx != nil || n.s == nil {
 		return
 	}
-	raw, err := json.Marshal(data)
+	raw, err := n.codec.Marshal(data)
 	if err != nil {
 		return
 	}
@@ -187,7 +186,7 @@ func (n *node) traceRecordStruct(op string, cfg *structConfig, data any) error {
 	if n == nil || n.s == nil || n.s.trace == nil {
 		return nil
 	}
-	raw, err := json.Marshal(data)
+	raw, err := n.codec.Marshal(data)
 	if err != nil {
 		return nil
 	}

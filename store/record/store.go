@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,8 +32,9 @@ type BucketNamer interface {
 	TempestBucketName() string
 }
 
-// defaultCodec is the codec used when none is supplied.
-var defaultCodec = JSONCodec
+// defaultCodec is the codec used when none is supplied. Callers can always
+// replace it through Config.Codec or Node.WithCodec.
+var defaultCodec = MsgpCodec
 
 // Open initializes tempest on an already-open bbolt database.
 //
@@ -42,7 +44,7 @@ var defaultCodec = JSONCodec
 // cfg configures the store. cfg.Root is an optional bucket path; an empty path
 // means the database root. A zero cfg selects the default JSON codec and
 // creates a plaintext store. cfg.Codec is the codec used to encode and decode
-// entities; a nil Codec selects the default JSON codec.
+// entities; a nil Codec selects MsgpCodec, tempest's default encoding.
 //
 // When cfg enables encryption the store writes an unencrypted marker into the
 // __database bucket and verifies it with a sealed canary, so:
@@ -332,6 +334,15 @@ func toBytes(key interface{}, c Codec) ([]byte, error) {
 	if key == nil {
 		return nil, nil
 	}
+	// A typed nil pointer (a nil *time.Time index value, for instance) must encode
+	// like the untyped nil a lookup passes in, and a non-nil pointer must encode
+	// like the value it points at.
+	if rv := reflect.ValueOf(key); rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return nil, nil
+		}
+		key = rv.Elem().Interface()
+	}
 	switch t := key.(type) {
 	case []byte:
 		return t, nil
@@ -361,6 +372,11 @@ func toBytes(key interface{}, c Codec) ([]byte, error) {
 		return encodeFloatKey(float64(t)), nil
 	case float64:
 		return encodeFloatKey(t), nil
+	case time.Time:
+		// A time key is encoded as its instant, so the byte order matches the
+		// chronological order. A general-purpose codec may pick a variable-width
+		// representation (MessagePack timestamps do), which would break Range.
+		return encodeIntKey(t.UTC().UnixNano()), nil
 	default:
 		return c.Marshal(key)
 	}
