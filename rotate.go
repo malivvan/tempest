@@ -216,8 +216,8 @@ func (s *Store) rotateTargets(flags uint16) []struct {
 	if s.events != nil {
 		add("events", EncryptEventsValues, s.events)
 	}
-	if s.jobs != nil {
-		add("jobs", EncryptJobsValues, s.jobs)
+	if s.queues != nil {
+		add("queues", EncryptQueuesValues, s.queues)
 	}
 	return out
 }
@@ -272,8 +272,8 @@ func storeKey(keys *system.Keys, name string) []byte {
 		return keys.Object
 	case "events":
 		return keys.Events
-	case "jobs":
-		return keys.Jobs
+	case "queues":
+		return keys.Queues
 	}
 	return nil
 }

@@ -137,7 +137,7 @@ func openWithCanary(canaryKey, sealed []byte) ([]byte, error) {
 // shifting the keys that follow it.
 func encodeKeys(buf []byte, k *Keys) {
 	off := 0
-	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Events, k.Jobs} {
+	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Events, k.Queues} {
 		copy(buf[off:off+KeySize], b)
 		off += KeySize
 	}
@@ -154,7 +154,7 @@ func decodeKeys(buf []byte) *Keys {
 		return k
 	}
 	off := 0
-	for _, dst := range []*[]byte{&k.Canary, &k.Record, &k.FSTree, &k.Series, &k.Vector, &k.Search, &k.Graphs, &k.Object, &k.Events, &k.Jobs} {
+	for _, dst := range []*[]byte{&k.Canary, &k.Record, &k.FSTree, &k.Series, &k.Vector, &k.Search, &k.Graphs, &k.Object, &k.Events, &k.Queues} {
 		*dst = append([]byte(nil), buf[off:off+KeySize]...)
 		off += KeySize
 	}
@@ -190,8 +190,8 @@ func (r Rotation) PreviousKey(store string) []byte {
 		return r.Previous.Object
 	case "events":
 		return r.Previous.Events
-	case "jobs":
-		return r.Previous.Jobs
+	case "queues":
+		return r.Previous.Queues
 	}
 	return nil
 }

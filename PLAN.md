@@ -43,7 +43,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-17 | done | search/vector explain APIs and the root retrieval-event sink |
 | GAP-18 | done | record `AllPage`, search `SearchPage`, vector `ListPointsPage` with shape-checked cursors |
 | GAP-19 | done | `store/events` with framed entries, gap-free sequences, `Read`/`Range`/`Subscribe`/`Trim`, sealed + `VerifyAll`/`RotateAll`; `bucket.EVENTS`, `system.LabelEvents`/`Keys.Events`/`EncryptEventsValues`, root `Events()` accessor, rotation coverage, `events.entry` export/import and replicated `events.append`/`events.trim` commands |
-| GAP-20 | in progress | `store/jobs` landed: persisted schedule/last-run/next-due with run and failure counters, an exclusive lease claimed in the same transaction as the due check (exactly-once under a race), one run per missed interval, failure clears the lease, sealed records with `VerifyAll`/`RotateAll` and a fail-closed mode/version. Tests: exactly-once, failure release, missed interval, reopen, lease contention, rotation. The root `Store.Jobs()` accessor, `internal.JOBS`, `system.LabelJobs`/`EncryptJobsValues` and rotation coverage landed after that. Still open: migrating `backup.Scheduler` onto the registry and the `TestSchedulerStopsOnCancel` case that would cover it. |
+| GAP-20 | in progress | `store/queues` landed: persisted schedule/last-run/next-due with run and failure counters, an exclusive lease claimed in the same transaction as the due check (exactly-once under a race), one run per missed interval, failure clears the lease, sealed records with `VerifyAll`/`RotateAll` and a fail-closed mode/version. Tests: exactly-once, failure release, missed interval, reopen, lease contention, rotation. The root `Store.Queues()` accessor, `internal.QUEUES`, `system.LabelQueues`/`EncryptQueuesValues` and rotation coverage landed after that. Still open: migrating `backup.Scheduler` onto the registry and the `TestSchedulerStopsOnCancel` case that would cover it. |
 | GAP-21 | done | property indexes: `CreatePropertyIndex` declares, backfills and bumps `FormatVersionIndexed` (2) in one transaction; entries are maintained on every node/edge write; equality and ordered-range lookups seek the index and fall back to a scan when nothing is declared; encrypted graphs refuse with `ErrIndexEncrypted`, the legacy record layout with `ErrIndexUnsupported` |
 | GAP-22 | done | persisted graph schema, write validation, `Validate` report |
 | GAP-23 | done | PPR, label-propagation communities, degree centrality and weighted shortest path |
@@ -142,7 +142,7 @@ log, jobs, rollups) must each get:
 For deterministic tests of any time-dependent feature (TTL, tombstones, history,
 leases, jobs, expiry), reuse the existing per-store `SetNow` where present
 (series, vector, graphs) and add the same one-liner to `record`, `search`,
-`object` and `store/events`/`store/jobs` where missing.
+`object` and `store/events`/`store/queues` where missing.
 
 ### 3.4 Generality test
 
@@ -1156,11 +1156,11 @@ func (j *Jobs) Lease(ctx context.Context, name string, ttl time.Duration) (Lease
 
 ### Files
 
-new `store/jobs`, root accessor, `backup.Scheduler` (migrate onto it), `cluster`.
+new `store/queues`, root accessor, `backup.Scheduler` (migrate onto it), `cluster`.
 
 ### Steps
 
-1. Add `store/jobs` with persisted schedule + lease state.
+1. Add `store/queues` with persisted schedule + lease state.
 2. `Register`/`RunDue` (claim only unleased jobs; expiry releases crashed
    holders)/`Lease`.
 3. Migrate `backup.Scheduler` to use it.

@@ -1,4 +1,4 @@
-package jobs
+package queues
 
 import (
 	"context"
@@ -40,7 +40,7 @@ func openTestStore(t *testing.T, db *bolt.DB, cfg Config) *Store {
 	t.Helper()
 	if db == nil {
 		var err error
-		db, err = bolt.Open(filepath.Join(t.TempDir(), "jobs.db"), 0o600, &bolt.Options{Timeout: time.Second})
+		db, err = bolt.Open(filepath.Join(t.TempDir(), "queues.db"), 0o600, &bolt.Options{Timeout: time.Second})
 		if err != nil {
 			t.Fatalf("bolt.Open: %v", err)
 		}
@@ -61,7 +61,7 @@ func openTestStore(t *testing.T, db *bolt.DB, cfg Config) *Store {
 // cannot both run the same due job.
 func TestRunDueExactlyOnce(t *testing.T) {
 	ctx := context.Background()
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "jobs.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "queues.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		t.Fatalf("bolt.Open: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestMissedIntervalRunsOnce(t *testing.T) {
 // TestJobStateSurvivesReopen pins that the schedule and counters are durable.
 func TestJobStateSurvivesReopen(t *testing.T) {
 	ctx := context.Background()
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "jobs.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "queues.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		t.Fatalf("bolt.Open: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestJobStateSurvivesReopen(t *testing.T) {
 // released or expires.
 func TestLeaseContention(t *testing.T) {
 	ctx := context.Background()
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "jobs.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "queues.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		t.Fatalf("bolt.Open: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestLeaseContention(t *testing.T) {
 // the state readable under the new key only.
 func TestEncryptedRegistryAndRotation(t *testing.T) {
 	ctx := context.Background()
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "jobs.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "queues.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		t.Fatalf("bolt.Open: %v", err)
 	}

@@ -26,7 +26,7 @@ separate `docs/` tree.
 | `.../store/ledger` | Tamper-evident, append-only trace log: signed, hash-linked events for every store write (record, file, series, vector, graphs, object, search), encoded with the package's deterministic JSON encoder. |
 | `.../cluster` | Raft-backed cluster replication of a whole store: replicated command facades, snapshots, and the bolt-backed raft log/stable store it persists with (no raft-boltdb dependency). |
 | `.../store/events` | Append-only, sequenced event-stream store: named streams of framed entries with gap-free sequence numbers, replay from an acknowledged position, trimming, polling subscriptions, a sealed canary and rotation. |
-| `.../store/jobs` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
+| `.../store/queues` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. |
 | `.../backup/blobstore` | Adapter from `backup.ObjectStore` to one bucket of the object store. |
@@ -348,7 +348,7 @@ Inside the configured root (`bucket.EVENTS`), one bucket per named stream:
   `Subscribe` polls the stream and forwards matches from an acknowledged
   sequence.
 
-### jobs layout
+### queues layout
 
 Inside the configured root, one record per job:
 
@@ -376,9 +376,9 @@ Inside the configured root, one record per job:
 - Records and the canary are sealed when `EncryptValues` is set; `VerifyAll`
   re-reads them and `RotateAll` re-keys them. The registry records its own
   format revision and mode byte, and refuses a mismatched mode or version.
-- The root `Store` opens the registry as `Store.Jobs()` under the `jobs` root
-  bucket, with its own derived key (`tempest/jobs/v1`) and encryption flag
-  `EncryptJobsValues`. It takes part in `Store.Rotate`, and the pending-rotation
+- The root `Store` opens the registry as `Store.Queues()` under the `queues`
+  root bucket, with its own derived key (`tempest/queues/v1`) and encryption flag
+  `EncryptQueuesValues`. It takes part in `Store.Rotate`, and the pending-rotation
   record carries its key like every other sub-store, so an interrupted rotation
   re-keys it too.
 - `Export`/`Import` excludes the registry on purpose: the state is transient

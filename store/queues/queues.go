@@ -1,4 +1,4 @@
-// Package jobs is a durable job and lease registry: named periodic jobs whose
+// Package queues is a durable job and lease queue: named periodic jobs whose
 // schedule survives a restart, and an exclusive lease so exactly one worker runs
 // a due job even when several processes share the store.
 //
@@ -12,7 +12,7 @@
 // handler to a name in the running process, and RunDue executes the handlers
 // that are due. A job that is due but not registered here is simply skipped, so
 // the same store can be driven by one process that owns the work.
-package jobs
+package queues
 
 import (
 	"context"
@@ -55,40 +55,40 @@ const canaryPlaintext = "tempest/jobs/v1"
 // Errors returned by the package.
 var (
 	// ErrClosed reports an operation on a closed store.
-	ErrClosed = errors.New("jobs: store is closed")
+	ErrClosed = errors.New("queues: store is closed")
 
 	// ErrNilContext reports a nil context.
-	ErrNilContext = errors.New("jobs: nil context")
+	ErrNilContext = errors.New("queues: nil context")
 
 	// ErrNilParam reports a missing required parameter.
-	ErrNilParam = errors.New("jobs: nil parameter")
+	ErrNilParam = errors.New("queues: nil parameter")
 
 	// ErrInvalidConfig reports an unusable configuration.
-	ErrInvalidConfig = errors.New("jobs: invalid configuration")
+	ErrInvalidConfig = errors.New("queues: invalid configuration")
 
 	// ErrInvalidName reports an empty or reserved job name.
-	ErrInvalidName = errors.New("jobs: invalid job name")
+	ErrInvalidName = errors.New("queues: invalid job name")
 
 	// ErrInvalidInterval reports a non-positive schedule interval.
-	ErrInvalidInterval = errors.New("jobs: interval must be positive")
+	ErrInvalidInterval = errors.New("queues: interval must be positive")
 
 	// ErrNotFound reports an unknown job.
-	ErrNotFound = errors.New("jobs: job not found")
+	ErrNotFound = errors.New("queues: job not found")
 
 	// ErrLeaseHeld reports a lease owned by another worker that has not expired.
-	ErrLeaseHeld = errors.New("jobs: job is leased by another worker")
+	ErrLeaseHeld = errors.New("queues: job is leased by another worker")
 
 	// ErrInvalidKey reports a missing or malformed encryption key.
 	ErrInvalidKey = crypto.ErrInvalidKey
 
 	// ErrWrongMode reports a registry opened with the wrong encryption mode.
-	ErrWrongMode = errors.New("jobs: encryption mode does not match")
+	ErrWrongMode = errors.New("queues: encryption mode does not match")
 
 	// ErrIncompatibleVersion reports a registry written by another format.
-	ErrIncompatibleVersion = errors.New("jobs: incompatible on-disk format version")
+	ErrIncompatibleVersion = errors.New("queues: incompatible on-disk format version")
 
 	// ErrInTransaction reports rotation on a store bound to a caller transaction.
-	ErrInTransaction = errors.New("jobs: rotation is not available inside an explicit transaction")
+	ErrInTransaction = errors.New("queues: rotation is not available inside an explicit transaction")
 )
 
 // Config configures a job registry.
@@ -623,7 +623,7 @@ func (s *Store) loadState(tx *bolt.Tx, name string) (*State, error) {
 	}
 	var st State
 	if err := msgp.Unmarshal(plain, &st); err != nil {
-		return nil, fmt.Errorf("jobs: decode %q: %w", name, err)
+		return nil, fmt.Errorf("queues: decode %q: %w", name, err)
 	}
 	return &st, nil
 }

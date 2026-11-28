@@ -57,8 +57,8 @@ const (
 	EncryptObjectValues
 	// EncryptEventsValues seals event frames and the event-stream canary.
 	EncryptEventsValues
-	// EncryptJobsValues seals job records and the job-registry canary.
-	EncryptJobsValues
+	// EncryptQueuesValues seals job records and the job-registry canary.
+	EncryptQueuesValues
 	// EncryptRecord combines every db encryption flag.
 	EncryptRecord = EncryptRecordKeys | EncryptRecordValues | EncryptRecordMetadata
 	// EncryptFSTree combines every fs encryption flag.
@@ -73,11 +73,11 @@ const (
 	EncryptObject = EncryptObjectValues
 	// EncryptEvents combines every event-store encryption flag.
 	EncryptEvents = EncryptEventsValues
-	// EncryptJobs combines every job-registry encryption flag.
-	EncryptJobs = EncryptJobsValues
+	// EncryptQueues combines every job-registry encryption flag.
+	EncryptQueues = EncryptQueuesValues
 	// EncryptAll enables encryption for every sub-store and is the default for
 	// a new store that does not set Config.Encrypt.
-	EncryptAll = EncryptRecord | EncryptFSTree | EncryptSeries | EncryptVector | EncryptGraph | EncryptObject | EncryptEvents | EncryptJobs
+	EncryptAll = EncryptRecord | EncryptFSTree | EncryptSeries | EncryptVector | EncryptGraph | EncryptObject | EncryptEvents | EncryptQueues
 )
 
 // Trace flags. Every bit enables the trace log for one sub-store. Unlike
@@ -440,7 +440,7 @@ const (
 	LabelGraphs = "tempest/graphs/v1"
 	LabelObject = "tempest/object/v1"
 	LabelEvents = "tempest/events/v1"
-	LabelJobs   = "tempest/jobs/v1"
+	LabelQueues = "tempest/queues/v1"
 )
 
 // SLIP-10 hardened paths for the per-store trace signing keys.
@@ -466,7 +466,7 @@ type Keys struct {
 	Graphs []byte
 	Object []byte
 	Events []byte
-	Jobs   []byte
+	Queues []byte
 
 	TraceRecord ed25519.PrivateKey
 	TraceFSTree ed25519.PrivateKey
@@ -536,7 +536,7 @@ func Derive(password string, salt []byte, time, memory uint32, threads uint8) (*
 		{LabelGraphs, &keys.Graphs},
 		{LabelObject, &keys.Object},
 		{LabelEvents, &keys.Events},
-		{LabelJobs, &keys.Jobs},
+		{LabelQueues, &keys.Queues},
 	}
 	for _, item := range labels {
 		*item.dst, err = derive(item.label)
