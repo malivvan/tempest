@@ -384,3 +384,30 @@ returned through `*os.PathError`/`*os.LinkError` where applicable.
 
 MIT — see [../LICENSE](../../LICENSE). Start the whole-module tour at
 [../README.md](../../README.md).
+
+## Content targets
+
+`ContentFS` is the seam for keeping file content outside the bbolt database.
+The package ships the backends, so a caller does not have to write one:
+
+```go
+content, err := fstree.OSContentFS("/var/lib/tempest-content", 0o600)
+docs, err := store.OpenWithContentFS("docs", content)
+
+// S3, through the in-package backend:
+s3, err := fstree.NewS3FS(&fstree.S3Config{Bucket: "content"})
+docs, err := store.OpenWithContentFS("docs", fstree.FilerContentFS(s3))
+
+// A plain HTTP server that answers GET/PUT/DELETE:
+content := fstree.HTTPContentFS("https://content.example", nil)
+```
+
+- `OSContentFS` writes files below its root and rejects `..` segments instead of
+  cleaning them away, so a content key cannot escape the directory.
+- `HTTPContentFS` speaks `GET`, `PUT` and `DELETE` for `<base>/<key>` and treats
+  a `404` as missing content (the "empty file" contract the store relies on).
+- `FilerContentFS` adapts any `absfs.Filer`, including `NewOSFS()` and
+  `NewS3FS(...)`, creating missing parent directories on write.
+- `OpenWithContentFS` sets the backend for that open only; it cannot be
+  reconstructed, so callers pass it again. Persisting the target layout inside
+  the filesystem is the remaining half of this feature (PLAN.md).

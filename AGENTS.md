@@ -357,9 +357,12 @@ is a standing design requirement, not an implementation detail:
   seam; `object.ContentSource` (`Put`/`Get`/`Delete`) is the object store's
   counterpart. Both are whole-object contracts over slash-separated keys, so one
   implementation can serve either store.
-- Tempest ships `os`, `s3` and `http` targets for both. A caller that needs
-  another backend implements the interface and passes it in; it does not need a
-  new release of this module, and `store/` gains no new package for it.
+- Tempest ships `os`, `s3` and `http` targets for both. For `fstree` they are
+  `OSContentFS(root, perm)`, `HTTPContentFS(baseURL, client)` and
+  `FilerContentFS(filer)` (which adapts the in-package `*fstree.S3FS` and
+  `*fstree.OSFS`); for `object` they are the `ContentTarget` kinds. A caller that
+  needs another backend implements the interface and passes it in; it does not
+  need a new release of this module, and `store/` gains no new package for it.
 - Placement and the layout rule are shared: an outsourced store records its
   target layout in its own bucket, assigns content by a stable hash so appending
   a target never moves existing content, and refuses to open without the matching

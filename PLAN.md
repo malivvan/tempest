@@ -1937,11 +1937,18 @@ The object store ports the same idea onto `ContentFS`-style targets:
 
 ### fstree — still to build
 
-The file-system store keeps the design above: `Config.Content` (or a
-`OpenWithContentTargets` entry point) with the same kinds and placement, the
-record under `state/contentTargets`, owning-target reads and removals, and
-fail-closed reopen. `httpfs` is the serving adapter; the `http` target is the
-client.
+Shipped: the backends exist as `ContentFS` implementations —
+`OSContentFS(root, perm)`, `HTTPContentFS(baseURL, client)` and
+`FilerContentFS(filer)` (which adapts `*fstree.S3FS` and `*fstree.OSFS`) — so a
+caller can outsource fstree content today with `OpenWithContentFS`, and
+`store/fstree/content_targets_test.go` covers the OS round trip, the traversal
+rejection, the HTTP round trip and the filer adapter.
+
+Still to build: persisting the layout. `Config.Content` on the store, the
+credential-free record under the filesystem's `state/contentTargets`, placement
+by hash across N targets, the format revision that makes an older build refuse
+an outsourced filesystem, and a fail-closed reopen when the layout is missing or
+different.
 
 ### Done — the three backends are folded into store/fstree
 
