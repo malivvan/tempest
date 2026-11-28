@@ -597,6 +597,8 @@ func TestPartitionErrors(t *testing.T) {
 	if after.KeyID != before.KeyID {
 		t.Fatalf("key id changed from %q to %q", before.KeyID, after.KeyID)
 	}
+	//lint:ignore SA1012 the nil context is the value under test: DropPartition
+	// must reject it, not dereference it.
 	if err := s.DropPartition(nil, "alice", true); err == nil {
 		t.Fatal("a nil context was accepted")
 	}

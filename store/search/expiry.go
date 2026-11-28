@@ -117,7 +117,7 @@ func (idx *Index) setExpiry(tx *bolt.Tx, b *bolt.Bucket, id string, ns int64) er
 		at = eb.Bucket([]byte(expiryAtBucket))
 	}
 
-	if old := byID.Get([]byte(id)); old != nil && len(old) == 8 {
+	if old := byID.Get([]byte(id)); len(old) == 8 {
 		if err := at.Delete(expiryAtKey(int64(binary.BigEndian.Uint64(old)), id)); err != nil {
 			return err
 		}
