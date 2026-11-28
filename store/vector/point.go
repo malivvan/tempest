@@ -136,6 +136,9 @@ func (p *PointStruct) namedVectors() (map[string]Vector, error) {
 		if len(v.Dense) == 0 && len(v.Sparse) == 0 {
 			return nil, fmt.Errorf("%w: point %s has an empty vector %q", ErrInvalidConfig, p.ID, name)
 		}
+		if len(v.Dense) > 0 && len(v.Sparse) > 0 {
+			return nil, fmt.Errorf("%w: point %s vector %q is both dense and sparse", ErrInvalidConfig, p.ID, name)
+		}
 		out[name] = v
 	}
 	if len(out) == 0 {

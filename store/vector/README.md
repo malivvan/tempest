@@ -148,10 +148,18 @@ err := col.Upsert([]vector.PointStruct{{
 hits, err := col.SearchVector("title", []float32{0.4, 0.5, 0.6}, nil, 10)
 ```
 
-- `SearchVector` scores one name. The default name (`""` or `"default"`) uses the
-  in-memory Flat/HNSW index; any other name scans the points the filter matches,
-  so it is exact and costs one pass over them. `SearchVectors` takes several
-  queries and per-name weights and scores a point with their weighted sum.
+- `SearchVector` scores one dense name. `SearchVectorQuery` takes a whole
+  `Vector`, so a query can be sparse (`{Sparse: map[uint32]float32{…}}`); sparse
+  scoring is a dot product, a cosine similarity or a Euclidean distance over the
+  union of indices, with a missing index counting as zero. `SearchVectors` and
+  `SearchVectorQueries` take several queries with per-name weights and score a
+  point with their weighted sum.
+- A name is either dense or sparse: a stored named vector or a query that carries
+  both parts is refused with `vector.ErrInvalidConfig`.
+- The default name (`""` or `"default"`) uses the in-memory Flat/HNSW index; any
+  other name scans the points the filter matches, so it is exact and costs one
+  pass over them. The index covers the default vector only — indexing a named
+  vector is not part of this API.
 - Ordering follows the metric: descending for Cosine and Dot, ascending for
   Euclid, whose score is a distance. A point that has none of the queried vectors
   is not a hit.

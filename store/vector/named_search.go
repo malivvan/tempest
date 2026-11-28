@@ -18,24 +18,44 @@ func isDefaultVector(name string) bool {
 	return name == "" || name == defaultVectorName
 }
 
-// SearchVector scores the collection by one named vector and returns the closest
-// topK points. The default vector ("" or "default") is answered by the in-memory
-// index; any other name scans the stored points, because the Flat and HNSW
-// indexes cover the default vector only.
+// SearchVector scores the collection by one dense named vector and returns the
+// closest topK points. The default vector ("" or "default") is answered by the
+// in-memory index; any other name scans the stored points.
 func (c *Collection) SearchVector(name string, query []float32, filter *Filter, topK int) ([]ScoredPoint, error) {
-	return c.SearchVectors(map[string][]float32{name: query}, nil, filter, topK)
+	return c.SearchVectorQuery(name, Vector{Dense: query}, filter, topK)
 }
 
-// SearchVectors scores every candidate as the weighted sum of its per-name
+// SearchVectors scores every candidate as the weighted sum of its per-name dense
 // similarity, which is what a multi-vector collection needs (a title vector and a
-// body vector, weighted differently). A negative weight is rejected; a missing
-// weight counts as 1.
+// body vector, weighted differently).
+func (c *Collection) SearchVectors(queries map[string][]float32, weights map[string]float32, filter *Filter, topK int) ([]ScoredPoint, error) {
+	vectors := make(map[string]Vector, len(queries))
+	for name, query := range queries {
+		vectors[name] = Vector{Dense: query}
+	}
+	return c.SearchVectorQueries(vectors, weights, filter, topK)
+}
+
+// SearchVectorQuery scores the collection by one named vector, dense or sparse.
+// A sparse query matches the named vector's sparse part; a dense query matches its
+// dense part.
+func (c *Collection) SearchVectorQuery(name string, query Vector, filter *Filter, topK int) ([]ScoredPoint, error) {
+	return c.SearchVectorQueries(map[string]Vector{name: query}, nil, filter, topK)
+}
+
+// SearchVectorQueries scores every candidate as the weighted sum of its per-name
+// similarity. A negative weight is rejected and a missing weight counts as 1.
+//
+// A vector holds one part: a dense embedding or a sparse (dimension, weight) map.
+// A query that carries both is rejected, and so is a stored named vector that does
+// — one name is either dense or sparse, never both.
 //
 // Ordering follows the collection metric: descending for Cosine and Dot,
 // ascending for Euclid (whose score is a distance). A point that has none of the
-// queried vectors is not a hit. The scan is exact and costs one pass over the
-// points the filter matches.
-func (c *Collection) SearchVectors(queries map[string][]float32, weights map[string]float32, filter *Filter, topK int) ([]ScoredPoint, error) {
+// queried vectors, or whose vector shares no part with the query, is not a hit.
+// The scan is exact and costs one pass over the points the filter matches; only a
+// single dense query of the default vector uses the in-memory index.
+func (c *Collection) SearchVectorQueries(queries map[string]Vector, weights map[string]float32, filter *Filter, topK int) ([]ScoredPoint, error) {
 	if c == nil {
 		return nil, ErrInvalidConfig
 	}
@@ -53,6 +73,14 @@ func (c *Collection) SearchVectors(queries map[string][]float32, weights map[str
 			return nil, fmt.Errorf("%w: negative weight for vector %q", ErrInvalidConfig, name)
 		}
 	}
+	for name, query := range queries {
+		switch {
+		case len(query.Dense) == 0 && len(query.Sparse) == 0:
+			return nil, fmt.Errorf("%w: query vector %q is empty", ErrInvalidConfig, name)
+		case len(query.Dense) > 0 && len(query.Sparse) > 0:
+			return nil, fmt.Errorf("%w: query vector %q is both dense and sparse", ErrInvalidConfig, name)
+		}
+	}
 
 	// A single default-vector query with a unit weight is the indexed path.
 	if len(queries) == 1 {
@@ -61,8 +89,8 @@ func (c *Collection) SearchVectors(queries map[string][]float32, weights map[str
 			if !ok {
 				w = 1
 			}
-			if isDefaultVector(name) && w == 1 {
-				return c.search(q, filter, topK)
+			if isDefaultVector(name) && w == 1 && len(q.Dense) > 0 {
+				return c.search(q.Dense, filter, topK)
 			}
 		}
 	}
@@ -94,17 +122,18 @@ func (c *Collection) SearchVectors(queries map[string][]float32, weights map[str
 		)
 		for name, query := range queries {
 			vector, ok := namedVectorOf(p, name)
-			if !ok || len(vector.Dense) == 0 {
+			if !ok {
 				continue
 			}
-			if len(query) != len(vector.Dense) {
+			part, ok := scoreVector(metric, query, vector)
+			if !ok {
 				continue
 			}
 			w, ok := weights[name]
 			if !ok {
 				w = 1
 			}
-			score += w * CalculateDistance(metric, query, vector.Dense)
+			score += w * part
 			matched++
 		}
 		if matched == 0 || expiredPayload(p.Payload, now) {

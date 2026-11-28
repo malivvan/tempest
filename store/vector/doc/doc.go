@@ -44,6 +44,12 @@ type Document struct {
 	Content   string            `json:"content"`
 	Embedding []float32         `json:"embedding"`
 	Metadata  map[string]string `json:"metadata"`
+
+	// Vectors holds additional named embeddings, so one document can be searched
+	// by more than one vector (a title embedding and a body embedding, say).
+	// Embedding stays the default vector; Vectors["default"] is accepted as a
+	// synonym for it. A named vector is either dense or sparse.
+	Vectors map[string]vector.Vector `json:"vectors,omitempty"`
 }
 
 // SearchResult is a document with its similarity score, best first.
@@ -135,7 +141,13 @@ func (i *Index) Upsert(d *Document) error {
 	if d == nil || d.ID == "" {
 		return errors.New("doc: document has no id")
 	}
-	col, err := i.collection(len(d.Embedding))
+	// The collection dimension comes from the default embedding, which the caller
+	// may have set as Embedding or as Vectors["default"].
+	dim := len(d.Embedding)
+	if dim == 0 {
+		dim = len(d.Vectors["default"].Dense)
+	}
+	col, err := i.collection(dim)
 	if err != nil {
 		return err
 	}
@@ -148,8 +160,9 @@ func (i *Index) Upsert(d *Document) error {
 		return fmt.Errorf("doc: encode metadata for %q: %w", d.ID, err)
 	}
 	return col.Upsert([]vector.PointStruct{{
-		ID:     d.ID,
-		Vector: d.Embedding,
+		ID:      d.ID,
+		Vector:  d.Embedding,
+		Vectors: d.Vectors,
 		Payload: vector.Payload{
 			payloadContent: d.Content,
 			payloadMeta:    string(raw),
@@ -190,7 +203,32 @@ func (i *Index) Get(id string) (*Document, bool, error) {
 		return nil, false, nil
 	}
 	d.Embedding = point.Vector
+	d.Vectors = point.Vectors
 	return &d, true, nil
+}
+
+// SearchNamed returns the topK documents most similar to a named vector's query,
+// best first. The query is dense or sparse and matches that part of the document's
+// named vector; the default embedding has its own Search.
+func (i *Index) SearchNamed(name string, query vector.Vector, topK int) ([]SearchResult, error) {
+	col, err := i.existing()
+	if err != nil || col == nil {
+		return nil, err
+	}
+	hits, err := col.SearchVectorQuery(name, query, nil, topK)
+	if err != nil {
+		return nil, fmt.Errorf("doc: search %q: %w", i.name, err)
+	}
+	out := make([]SearchResult, 0, len(hits))
+	for _, hit := range hits {
+		d, ok := fromPayload(hit.ID, hit.Payload)
+		if !ok {
+			continue
+		}
+		d.Embedding = hit.Vector
+		out = append(out, SearchResult{Document: d, Score: float64(hit.Score)})
+	}
+	return out, nil
 }
 
 // Search returns the topK documents most similar to emb, best first. An empty
@@ -232,6 +270,7 @@ func (i *Index) All() ([]*Document, error) {
 	for _, p := range points {
 		if d, ok := fromPayload(p.ID, p.Payload); ok {
 			d.Embedding = p.Vector
+			d.Vectors = p.Vectors
 			out = append(out, &d)
 		}
 	}

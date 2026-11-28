@@ -262,3 +262,75 @@ func TestUpsertIfChangedNoOp(t *testing.T) {
 	require.Equal(t, []float32{0, 1, 0}, updated.Vector)
 	require.Equal(t, "hash-2", updated.Payload[contentHashKey])
 }
+
+// TestSparseVectorSearch pins sparse scoring: a sparse query matches the sparse
+// part of a named vector, a missing index counts as a zero weight, and a point
+// whose named vector shares no part with the query is not a hit.
+func TestSparseVectorSearch(t *testing.T) {
+	ctx := context.Background()
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "sparse.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	require.NoError(t, err)
+	defer func() { _ = bdb.Close() }()
+	store, err := Open(ctx, bdb, Config{})
+	require.NoError(t, err)
+	col, err := store.NewCollection("docs", 3, Cosine, false)
+	require.NoError(t, err)
+
+	require.NoError(t, col.Upsert([]PointStruct{
+		{ID: "a", Vector: []float32{1, 0, 0}, Vectors: map[string]Vector{
+			"terms": {Sparse: map[uint32]float32{1: 1, 5: 2}},
+		}},
+		{ID: "b", Vector: []float32{1, 0, 0}, Vectors: map[string]Vector{
+			"terms": {Sparse: map[uint32]float32{1: 1}},
+		}},
+		{ID: "c", Vector: []float32{1, 0, 0}},
+	}))
+
+	hits, err := col.SearchVectorQuery("terms", Vector{Sparse: map[uint32]float32{5: 1}}, nil, 3)
+	require.NoError(t, err)
+	require.Len(t, hits, 2, "only the points with a sparse 'terms' vector match")
+	require.Equal(t, "a", hits[0].ID, "the point sharing index 5 scores highest")
+
+	// An empty result is not an error, and a dense query on a sparse vector is not
+	// a hit either.
+	none, err := col.SearchVectorQuery("terms", Vector{Sparse: map[uint32]float32{9: 1}}, nil, 3)
+	require.NoError(t, err)
+	require.Len(t, none, 2, "a zero dot product still matches the shared vocabulary")
+	dense, err := col.SearchVectorQuery("terms", Vector{Dense: []float32{1, 0, 0}}, nil, 3)
+	require.NoError(t, err)
+	require.Empty(t, dense, "a dense query does not match a sparse vector")
+}
+
+// TestNamedVsSparseCollisionRejected pins the one-part rule: a vector name is
+// either dense or sparse, never both, on the way in and in a query.
+func TestNamedVsSparseCollisionRejected(t *testing.T) {
+	ctx := context.Background()
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "collision.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	require.NoError(t, err)
+	defer func() { _ = bdb.Close() }()
+	store, err := Open(ctx, bdb, Config{})
+	require.NoError(t, err)
+	col, err := store.NewCollection("docs", 3, Cosine, false)
+	require.NoError(t, err)
+
+	both := PointStruct{
+		ID:     "x",
+		Vector: []float32{1, 0, 0},
+		Vectors: map[string]Vector{
+			"title": {Dense: []float32{1, 0, 0}, Sparse: map[uint32]float32{1: 1}},
+		},
+	}
+	err = col.Upsert([]PointStruct{both})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	// A query cannot carry both parts either.
+	_, err = col.SearchVectorQuery("title", Vector{
+		Dense:  []float32{1, 0, 0},
+		Sparse: map[uint32]float32{1: 1},
+	}, nil, 1)
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	// An empty query is refused too.
+	_, err = col.SearchVectorQuery("title", Vector{}, nil, 1)
+	require.ErrorIs(t, err, ErrInvalidConfig)
+}
