@@ -1865,14 +1865,14 @@ the object store.
 
 - `internal/memfs` is dissolved: memory-backed user storage would contradict the
   durability guarantee. Nothing imported it.
-- `store/fstree/osfs` and `store/fstree/httpfs` are part of the module now and
-  build only against `internal/absfs`; no external `github.com/absfs/*` module is
-  a dependency. The upstream conformance tests were dropped with the vendoring.
-- `store/fstree/httpfs` is a **serving** adapter (`httpfs.New(filer)` wraps an
-  `absfs.Filer` into a `net/http.FileSystem`), so it cannot be the storage side.
+- The local-OS, HTTP and S3 backends are files of `store/fstree` (`OSFS`,
+  `HTTPFS`, `S3FS`) and build only against `internal/absfs`; no external
+  `github.com/absfs/*` module is a dependency.
+- `HTTPFS` (`fstree.NewHTTPFS`) is a **serving** adapter: it wraps an
+  `absfs.Filer` into a `net/http.FileSystem`, so it cannot be the storage side.
   The `http` target is a small HTTP client (`GET`/`PUT`/`DELETE`/`HEAD` against a
   base URL), tested with `httptest`; `httpfs` is what serves an fstree over HTTP.
-- `s3` reuses `store/fstree/s3fs`; `os` uses `store/fstree/osfs`.
+- `s3` reuses `fstree.NewS3FS`; `os` uses the in-package `OSFS`.
 
 **Design to implement.**
 
@@ -1945,13 +1945,10 @@ client.
 
 ### Done — the three backends are folded into store/fstree
 
-`store/fstree/osfs`, `store/fstree/httpfs` and `store/fstree/s3fs` should become
-plain files of `store/fstree`. Shipped: the three packages are files of `store/fstree` now. Exports are
-`OSFS`/`NewOSFS` (+ `OSRootFS`, `OSFile`, the `OS*` path helpers), `HTTPFS`/
-`NewHTTPFS` and `S3FS`/`NewS3FS` (`S3Config`, `NewS3FSWithClient`,
-`NewS3FSWithClientAndContext`). Colliding internals were prefixed per backend
-(`osDirEntry`, `S3File`, `s3SubFS`, `s3ReadAll`) and the object store's `s3`
-target calls `fstree.NewS3FS`. The vendored test copies went away with the
-directories; `store/fstree/backends_test.go` covers the local-OS round trip and
-serving a filesystem over HTTP, and the s3fs mock client stays available for
-future tests.
+The `osfs`, `httpfs` and `s3fs` packages are files of `store/fstree` now, with
+exports carrying the backend name: `OSFS`/`NewOSFS` (plus `OSRootFS`, `OSFile`
+and the `OS*` path helpers), `HTTPFS`/`NewHTTPFS`, and `S3FS`/`NewS3FS` with
+`S3Config`. Colliding internals were prefixed per backend (`osDirEntry`,
+`S3File`, `s3SubFS`, `s3ReadAll`), the object store's `s3` target calls
+`fstree.NewS3FS`, and `store/fstree/backends_test.go` replaces the vendored test
+copies with an OS round trip and a real HTTP round trip through `NewHTTPFS`.
