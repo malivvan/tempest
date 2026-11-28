@@ -3,7 +3,7 @@ package vector
 import (
 	"fmt"
 
-	"github.com/malivvan/tempest/internal/compress"
+	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -145,7 +145,7 @@ type encState struct {
 
 	// comp compresses point blobs and metadata before sealing; nil when
 	// compression is off. Immutable and shared across rotation states.
-	comp *compress.Codec
+	comp *zstd.Codec
 }
 
 // encrypted reports whether a real cipher is configured. A state can exist for
@@ -186,13 +186,13 @@ func (e *encState) sealPoints(plain []byte) ([]byte, error) {
 // openPoints reverses sealPoints and always decodes a compressed envelope.
 func (e *encState) openPoints(raw []byte) ([]byte, error) {
 	if e == nil || !e.encPoints || !e.encrypted() {
-		return compress.Decode(nil, raw)
+		return zstd.Decode(nil, raw)
 	}
 	plain, err := e.open(raw)
 	if err != nil {
 		return nil, err
 	}
-	return compress.Decode(nil, plain)
+	return zstd.Decode(nil, plain)
 }
 
 // sealName deterministically encrypts a point ID or collection name for the
@@ -441,7 +441,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 
 	state := &encState{}
 	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
+		codec, err := zstd.NewCodec(zstd.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
 		if err != nil {
 			return nil, err
 		}

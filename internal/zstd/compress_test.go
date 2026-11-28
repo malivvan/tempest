@@ -1,4 +1,4 @@
-package compress
+package zstd
 
 import (
 	"bytes"

@@ -31,7 +31,7 @@ separate `docs/` tree.
 | `.../backup/blobstore` | Adapter from `backup.ObjectStore` to one bucket of the object store. |
 | `.../ranking` | Reciprocal rank fusion and weighted fusion for combining full-text and vector result lists; the root `HybridSearch` uses it. |
 | `.../chunks` | Deterministic text chunking with byte offsets and digests, provenance payload keys, and a neighbour-window filter. It is a helper, not a store, so it lives at the repository root next to `ranking`. |
-| `.../internal/compress` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
+| `.../internal/zstd` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
 | `.../internal/bucket` | The root bucket name registry for the sub-stores (`RECORD`, `SERIES`, `VECTOR`, `FSTREE`, `SEARCH`, `GRAPHS`, `OBJECT`, `EVENTS`, `SYSTEM`, `LEDGER`). Append a name for a new store; never rename an existing one. Not public API. |
 | `.../internal/evals` | Retrieval metrics (recall@k, nDCG, MRR) and a seed-stable synthetic corpus for the HNSW recall floor. Not public API. |
 | `.../internal/...` | Shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, SLIP-0010/0021 and CPU detection. Not public API. |
@@ -44,7 +44,7 @@ not a required layer: each store can be opened directly with a caller-owned
 is opened over the shared handle. Any other package goes flat at the repository
 root when it is part of the public API (`ranking`, `chunks`) or flat under
 `internal/` when it is not (`internal/bucket`, `internal/scope`,
-`internal/compress`). Do not nest a helper inside `store/` again.
+`internal/zstd`, `internal/crypto`, `internal/msgp`). Do not nest a helper inside `store/` again.
 
 ## Architecture
 
@@ -464,11 +464,11 @@ manifest sidecar.
 ### Compression and deduplication
 
 Every sub-store can compress the values it writes. The codec lives in
-`internal/compress` and is shared by all stores.
+`internal/zstd` and is shared by all stores.
 
 - **Envelope.** A compressed value is `ZCMP` magic, version 1, mode `0x01` (zstd),
   two reserved bytes, the big-endian original length and a zstd frame, in a
-  16-byte header. Values that do not shrink are stored raw. `compress.Decode`
+  16-byte header. Values that do not shrink are stored raw. `zstd.Decode`
   passes a value through unless the magic is present, so the read path never
   depends on the reader's configuration. An unsupported version/mode or decoded
   length mismatch fails with `compress.ErrUnsupportedVersion`/`ErrCorrupt`.
@@ -477,7 +477,7 @@ Every sub-store can compress the values it writes. The codec lives in
   values, deterministic SIV names, auto-increment counters, metadata markers and
   the canaries are never compressed.
 - **Where the codec lives.** Each store's `encState` carries an immutable
-  `*compress.Codec` (nil when compression is off). A state may exist for
+  `*zstd.Codec` (nil when compression is off). A state may exist for
   compression alone, so every `seal`/`open` helper checks `e.encrypted()`
   (`kc != nil`) rather than `e != nil`; marker/canary logic uses the same
   predicate. Rotation copies the codec into the next state.

@@ -11,7 +11,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/malivvan/tempest/internal/bucket"
-	"github.com/malivvan/tempest/internal/compress"
+	"github.com/malivvan/tempest/internal/zstd"
 )
 
 func compressPoints(n int) []Point {
@@ -97,7 +97,7 @@ func TestSeriesCompressPlaintextStore(t *testing.T) {
 
 	// A point is 8 bytes and never grows: no envelope is written for it.
 	for _, v := range seriesValues(t, db, root, "cpu") {
-		require.False(t, bytes.HasPrefix(v, []byte(compress.Magic)))
+		require.False(t, bytes.HasPrefix(v, []byte(zstd.Magic)))
 	}
 }
 

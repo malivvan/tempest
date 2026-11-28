@@ -3,7 +3,7 @@ package fstree
 import (
 	"fmt"
 
-	"github.com/malivvan/tempest/internal/compress"
+	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -99,7 +99,7 @@ type encState struct {
 	encContent  bool
 	encMetadata bool
 	chunkSize   int
-	comp        *compress.Codec
+	comp        *zstd.Codec
 	// dedup stores chunks content-addressed and reference-counted.
 	dedup bool
 }
@@ -155,13 +155,13 @@ func (e *encState) sealContent(plain []byte) ([]byte, error) {
 
 func (e *encState) openContent(raw []byte) ([]byte, error) {
 	if e == nil || !e.encContent || !e.encrypted() {
-		return compress.Decode(nil, raw)
+		return zstd.Decode(nil, raw)
 	}
 	plain, err := e.open(raw)
 	if err != nil {
 		return nil, err
 	}
-	return compress.Decode(nil, plain)
+	return zstd.Decode(nil, plain)
 }
 
 // Marker constants. The marker lives (unencrypted) in each filesystem's state
@@ -278,7 +278,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 	}
 	state := &encState{}
 	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
+		codec, err := zstd.NewCodec(zstd.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
 		if err != nil {
 			return nil, err
 		}

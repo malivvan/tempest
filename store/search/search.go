@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/malivvan/tempest/internal/compress"
+	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/metrics"
@@ -197,7 +197,7 @@ type encState struct {
 	siv       *crypto.SIVNameCipher
 	encValues bool
 	encTokens bool
-	comp      *compress.Codec
+	comp      *zstd.Codec
 }
 
 // encrypted reports whether a real cipher is configured. A state can exist for
@@ -243,7 +243,7 @@ func resolveEnc(cfg Config) (*encState, error) {
 	}
 	state := &encState{}
 	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
+		codec, err := zstd.NewCodec(zstd.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
 		if err != nil {
 			return nil, err
 		}
@@ -488,13 +488,13 @@ func (s *Store) seal(plain []byte) ([]byte, error) {
 func (s *Store) openValue(raw []byte) ([]byte, error) {
 	enc := s.encState()
 	if enc == nil || !enc.encValues || !enc.encrypted() {
-		return compress.Decode(nil, raw)
+		return zstd.Decode(nil, raw)
 	}
 	plain, err := enc.kc.Open(raw)
 	if err != nil {
 		return nil, err
 	}
-	return compress.Decode(nil, plain)
+	return zstd.Decode(nil, plain)
 }
 
 // SetTraceSink replaces the sink that receives committed-write entries and

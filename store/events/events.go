@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/malivvan/tempest/internal/compress"
+	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	bolt "go.etcd.io/bbolt"
@@ -115,7 +115,7 @@ type TraceSink interface {
 
 type encState struct {
 	kc   *crypto.Keychain
-	comp *compress.Codec
+	comp *zstd.Codec
 }
 
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
@@ -170,7 +170,7 @@ func resolveEnc(cfg Config) (*encState, error) {
 	}
 	state := &encState{}
 	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
+		codec, err := zstd.NewCodec(zstd.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
 		if err != nil {
 			return nil, err
 		}

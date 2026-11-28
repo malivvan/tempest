@@ -1,4 +1,4 @@
-// Package compress implements tempest's Zstandard value codec.
+// Package zstd implements tempest's Zstandard value codec.
 //
 // Compressed values are self-describing: a value either carries a versioned
 // ZCMP envelope or is stored as plain bytes. The read path always checks for the
@@ -9,7 +9,7 @@
 // compress → seal), which keeps key rotation, verification and the encryption
 // markers independent of it. The envelope is only emitted when it actually
 // shrinks the value, so small or incompressible values never grow.
-package compress
+package zstd
 
 import (
 	"encoding/binary"

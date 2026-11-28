@@ -10,7 +10,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/malivvan/tempest/internal/bucket"
-	"github.com/malivvan/tempest/internal/compress"
+	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/store/graphs"
 )
 
@@ -117,7 +117,7 @@ func TestGraphsCompressPlaintextStore(t *testing.T) {
 	require.NoError(t, db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucket.GRAPHS)).Bucket([]byte("social")).Bucket([]byte("nodes"))
 		return b.ForEach(func(_, v []byte) error {
-			if v != nil && bytes.HasPrefix(v, []byte(compress.Magic)) {
+			if v != nil && bytes.HasPrefix(v, []byte(zstd.Magic)) {
 				found = true
 			}
 			return nil
