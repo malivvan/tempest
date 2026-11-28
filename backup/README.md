@@ -67,3 +67,24 @@ nothing is reported. `StorageUsage` reports the bytes held, broken down by kind.
 
 `objectstore.go` is the whole contract, so the suite ships an in-memory
 implementation (`memstore_test.go`) and never needs a database.
+
+## Scheduling
+
+`NewScheduler(snap, interval, policy)` drives snapshots plus retention. `Start`
+runs it until the context is cancelled; `RunOnce` takes one snapshot and prunes,
+and is exported so a caller can trigger it manually.
+
+A scheduler can be queue-backed instead of purely in-process:
+
+```go
+sc := backup.NewScheduler(snap, 24*time.Hour, backup.DefaultPolicy)
+sc.Queue = st.Queues() // the root store's durable job registry
+sc.Start(ctx)
+```
+
+With `Queue` set, `Start` registers `RunOnce` as the job `backup.snapshot` on the
+queue and drives `RunDue`. The schedule is then durable (a restart resumes it
+instead of forgetting it), and exactly one of several processes sharing the
+database runs each interval, because the queue's lease decides the winner. A nil
+`Queue` keeps the plain ticker, which fires on its own interval and knows nothing
+about other processes.

@@ -28,7 +28,7 @@ separate `docs/` tree.
 | `.../store/events` | Append-only, sequenced event-stream store: named streams of framed entries with gap-free sequence numbers, replay from an acknowledged position, trimming, polling subscriptions, a sealed canary and rotation. |
 | `.../store/queues` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
-| `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. |
+| `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. The scheduler can be queue-backed (`Scheduler.Queue`), which makes the schedule durable and lets several processes run each interval exactly once. |
 | `.../backup/blobstore` | Adapter from `backup.ObjectStore` to one bucket of the object store. |
 | `.../ranking` | Reciprocal rank fusion and weighted fusion for combining full-text and vector result lists; the root `HybridSearch` uses it. |
 | `.../chunks` | Deterministic text chunking with byte offsets and digests, provenance payload keys, and a neighbour-window filter. It is a helper, not a store, so it lives at the repository root next to `ranking`. |
@@ -383,6 +383,10 @@ Inside the configured root, one record per job:
   re-keys it too.
 - `Export`/`Import` excludes the registry on purpose: the state is transient
   scheduling data, not application content.
+- `backup.Scheduler` uses the registry when `Scheduler.Queue` is set: `Start`
+  registers `RunOnce` as a job named `backup.snapshot` and drives `RunDue`, so
+  the schedule survives a restart and two backup processes sharing the database
+  run each interval once. Without a queue it keeps the plain in-process ticker.
 
 ### object layout
 
