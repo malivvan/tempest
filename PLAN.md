@@ -435,6 +435,19 @@ exports the derivation and the registry.
 
 ## 7. Phase 3 — system: account registry, authentication, grants
 
+**Status:** done. `store/system/header.go` writes the plaintext `TEMP` header
+(default schema name + administrator public key) and refuses a second
+bootstrap; `store/system/account.go` holds `Account` with a plaintext head
+(salt, KDF costs, public identity, origin rules) and a KEK-wrapped master,
+`DeriveAccountKeys`, `NewAccount`, `CreateAccount`, `LoadAccount`,
+`DeleteAccount`, `ListAccounts`, `Authenticate` (a missing username runs the
+same KDF and a failing open, so it is indistinguishable from a wrong password),
+the origin filter and the `Session` with `CanRead`/`CanWrite`, plus
+`Bootstrap`; `store/system/grants.go` stores one administrator-signed,
+master-sealed grant record per account and verifies the signature on load.
+Tests cover wrong password, unknown user, origin allow/deny, multiple accounts
+sharing one master, grant tampering and last-account deletion.
+
 New file: `store/system/account.go`.
 
 ### 7.1 Account record + bootstrap
