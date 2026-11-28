@@ -92,6 +92,15 @@ func (g *Graph) PersonalizedPageRank(ctx context.Context, seeds []string, opts P
 		}
 	}
 
+	// Floating-point addition is not associative, so every accumulation below
+	// walks one sorted id order: the same graph then yields the same scores to
+	// the last bit, whichever order the maps happen to hash in.
+	ids := make([]string, 0, n)
+	for _, node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	sort.Strings(ids)
+
 	scores := make(map[string]float64, n)
 	for id, value := range restart {
 		scores[id] = value
@@ -105,7 +114,8 @@ func (g *Graph) PersonalizedPageRank(ctx context.Context, seeds []string, opts P
 			next[id] = (1 - damping) * value
 		}
 		dangling := 0.0
-		for id, value := range scores {
+		for _, id := range ids {
+			value := scores[id]
 			neighbors := adj[id]
 			if len(neighbors) == 0 {
 				dangling += value
@@ -117,16 +127,18 @@ func (g *Graph) PersonalizedPageRank(ctx context.Context, seeds []string, opts P
 			}
 		}
 		if dangling > 0 {
-			for id, value := range restart {
-				next[id] += damping * dangling * value
+			for _, id := range ids {
+				if value, ok := restart[id]; ok {
+					next[id] += damping * dangling * value
+				}
 			}
 		}
 		scores = next
 	}
 
 	total := 0.0
-	for _, value := range scores {
-		total += value
+	for _, id := range ids {
+		total += scores[id]
 	}
 	if total > 0 {
 		for id := range scores {
