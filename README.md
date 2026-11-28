@@ -1014,11 +1014,11 @@ Each hit reports its lexical and dense contributions and a `Why` list, so the
 caller can explain or rerank without running the arms again. Ranking policy
 (decay, importance, prompt budgeting) stays in the caller.
 
-`rag` supplies the ingest half: `Split` cuts text at sentence, paragraph
+`chunks` supplies the ingest half: `Split` cuts text at sentence, paragraph
 or rune boundaries with byte offsets and SHA-256 digests; `WithProvenance`
 stamps the chunk's document id, index and offsets into a vector payload, and
 `WindowFilter` fetches a chunk's neighbours. It is a helper rather than a store,
-so it lives at the module root (`github.com/malivvan/tempest/rag`) next to
+so it lives at the module root (`github.com/malivvan/tempest/chunks`) next to
 `ranking`.
 
 `Store.SetRetrievalSink` receives a `RetrievalEvent` after each successful

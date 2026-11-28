@@ -34,7 +34,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-08 | pending | |
 | GAP-09 | pending | |
 | GAP-10 | done | `Store.HybridSearch`, RRF + weighted fusion, filters, cursor, `Why` |
-| GAP-11 | done | `rag` splitter (at the module root), offsets/digests, provenance keys, window filter |
+| GAP-11 | done | `chunks` splitter (at the module root), offsets/digests, provenance keys, window filter |
 | GAP-12 | done | collection model metadata, mixed-model guard, `StalePoints` and resumable `Reembed` |
 | GAP-13 | pending | |
 | GAP-14 | done | analyzer chain (tokenizer → filters), persisted analyzer name, `StoreText`/`Reindex`, format 3 fail-closed |
@@ -724,13 +724,13 @@ root (new `hybrid.go`), `ranking` (weighted fusion + cursor), `store/search`,
 
 ### Goal
 
-A pure `rag` package at the module root: deterministic, tokenizer-aware
+A pure `chunks` package at the module root: deterministic, tokenizer-aware
 text splitting with offsets, plus a provenance convention. **No format change.**
 
 ### API
 
 ```go
-package rag
+package chunks
 type Options struct { MaxRunes, Overlap int; Split SplitFunc; Tokenizer search.Tokenizer }
 type Chunk struct { Index int; Text string; Start, End int; Digest [32]byte }
 func Split(text string, opts Options) []Chunk
@@ -741,7 +741,7 @@ func WithProvenance(p Provenance) vector.Payload
 
 ### Files
 
-new `rag` package, `store/vector` payload helpers, `search` tokenizer reuse.
+new `chunks` package, `store/vector` payload helpers, `search` tokenizer reuse.
 
 ### Steps
 

@@ -1,4 +1,4 @@
-// Package rag provides deterministic text chunking and the provenance keys
+// Package chunks provides deterministic text chunking and the provenance keys
 // used to link a chunk back to its parent document and its neighbours.
 //
 // The package is deliberately policy-free: it does not call a model, choose an
@@ -6,7 +6,7 @@
 // boundaries, reports byte offsets into the original, and stamps the vector
 // payload keys a windowing query needs. Any caller that indexes long text can
 // use it; nothing here is specific to a companion.
-package rag
+package chunks
 
 import (
 	"crypto/sha256"

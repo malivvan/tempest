@@ -1,4 +1,4 @@
-package rag
+package chunks
 
 import (
 	"crypto/sha256"
