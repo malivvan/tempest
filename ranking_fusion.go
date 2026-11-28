@@ -1,4 +1,4 @@
-package ranking
+package tempest
 
 import "sort"
 

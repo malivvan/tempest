@@ -1,4 +1,4 @@
-// Package chunks provides deterministic text chunking and the provenance keys
+// Chunking provides deterministic text chunking and the provenance keys
 // used to link a chunk back to its parent document and its neighbours.
 //
 // The package is deliberately policy-free: it does not call a model, choose an
@@ -6,7 +6,7 @@
 // boundaries, reports byte offsets into the original, and stamps the vector
 // payload keys a windowing query needs. Any caller that indexes long text can
 // use it; nothing here is specific to a companion.
-package chunks
+package tempest
 
 import (
 	"crypto/sha256"
@@ -57,9 +57,9 @@ func SplitNone(_ string, _, maxEnd int) int {
 	return maxEnd
 }
 
-// Options controls Split. Zero values select MaxRunes 1000, no overlap, and
+// ChunkOptions controls Split. Zero values select MaxRunes 1000, no overlap, and
 // SplitSentence.
-type Options struct {
+type ChunkOptions struct {
 	// MaxRunes bounds a chunk's length in Unicode code points.
 	MaxRunes int
 	// Overlap is the number of runes repeated from the previous chunk. It must
@@ -89,10 +89,10 @@ type Chunk struct {
 	Digest [32]byte
 }
 
-// Split divides text into chunks. Concatenating the chunks by their offsets
+// Split divides text into  Concatenating the chunks by their offsets
 // reconstructs the original exactly; successive chunks may overlap by Overlap
 // runes.
-func Split(text string, opts Options) []Chunk {
+func Split(text string, opts ChunkOptions) []Chunk {
 	if text == "" {
 		return nil
 	}

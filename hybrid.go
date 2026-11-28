@@ -7,7 +7,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/malivvan/tempest/ranking"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/vector"
 )
@@ -46,7 +45,7 @@ type HybridRequest struct {
 	// VectorCol names the vector collection for the dense arm.
 	VectorCol string
 	// Fusion selects RRF (the zero value) or weighted fusion.
-	Fusion ranking.Fusion
+	Fusion Fusion
 	// Weights applies to weighted fusion: text arm first, dense arm second.
 	// Missing weights are 1.
 	Weights []float64
@@ -125,7 +124,7 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 	}
 
 	textScores := make(map[string]float64)
-	var textList []ranking.Result
+	var textList []Result
 	if req.Text != "" {
 		idx, err := s.Search().Open(req.TextIndex, search.Config{})
 		if err != nil {
@@ -136,13 +135,13 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 			return nil, nil, fmt.Errorf("tempest: hybrid text arm: %w", err)
 		}
 		for _, hit := range hits {
-			textList = append(textList, ranking.Result{ID: hit.ID, Score: hit.Score})
+			textList = append(textList, Result{ID: hit.ID, Score: hit.Score})
 			textScores[hit.ID] = hit.Score
 		}
 	}
 
 	denseScores := make(map[string]float64)
-	var denseList []ranking.Result
+	var denseList []Result
 	var col *vector.Collection
 	if len(req.Vector) > 0 || req.Filter != nil {
 		var err error
@@ -157,7 +156,7 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 			return nil, nil, fmt.Errorf("tempest: hybrid dense arm: %w", err)
 		}
 		for _, point := range points {
-			denseList = append(denseList, ranking.Result{ID: point.ID, Score: float64(point.Score)})
+			denseList = append(denseList, Result{ID: point.ID, Score: float64(point.Score)})
 			denseScores[point.ID] = float64(point.Score)
 		}
 	}
@@ -177,7 +176,7 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 		textList = live
 	}
 
-	lists := make([][]ranking.Result, 0, 2)
+	lists := make([][]Result, 0, 2)
 	if req.Text != "" {
 		lists = append(lists, textList)
 	}
@@ -188,7 +187,7 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 	if len(weights) == 0 {
 		weights = []float64{1, 1}
 	}
-	fused := ranking.Fuse(req.Fusion, 0, weights, lists...)
+	fused := Fuse(req.Fusion, 0, weights, lists...)
 
 	if req.Rerank != nil && req.Text != "" && len(req.Vector) > 0 {
 		tw, vw := req.Rerank.TextWeight, req.Rerank.VectorWeight

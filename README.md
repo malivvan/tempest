@@ -1014,12 +1014,12 @@ Each hit reports its lexical and dense contributions and a `Why` list, so the
 caller can explain or rerank without running the arms again. Ranking policy
 (decay, importance, prompt budgeting) stays in the caller.
 
-`chunks` supplies the ingest half: `Split` cuts text at sentence, paragraph
-or rune boundaries with byte offsets and SHA-256 digests; `WithProvenance`
-stamps the chunk's document id, index and offsets into a vector payload, and
-`WindowFilter` fetches a chunk's neighbours. It is a helper rather than a store,
-so it lives at the module root (`github.com/malivvan/tempest/chunks`) next to
-`ranking`.
+The root package supplies the ingest half too: `Split` cuts text at sentence,
+paragraph or rune boundaries with byte offsets and SHA-256 digests;
+`WithProvenance` stamps the chunk's document id, index and offsets into a vector
+payload, and `WindowFilter` fetches a chunk's neighbours. They are helpers rather
+than a store, so they live beside the rank fusion (`Fuse`, `RRF`, `Weighted`) in
+`tempest` itself, and `ChunkOptions` configures a split.
 
 `Store.SetRetrievalSink` receives a `RetrievalEvent` after each successful
 hybrid call: the query, the returned IDs, the latency and the stages that
@@ -1820,7 +1820,6 @@ Generated API documentation is published on pkg.go.dev:
 - [github.com/malivvan/tempest/store/graphs](https://pkg.go.dev/github.com/malivvan/tempest/store/graphs)
 - [github.com/malivvan/tempest/store/system](https://pkg.go.dev/github.com/malivvan/tempest/store/system)
 - [github.com/malivvan/tempest/cluster](https://pkg.go.dev/github.com/malivvan/tempest/cluster)
-- [github.com/malivvan/tempest/ranking](https://pkg.go.dev/github.com/malivvan/tempest/ranking)
 - [github.com/malivvan/tempest/metrics](https://pkg.go.dev/github.com/malivvan/tempest/metrics)
 - [github.com/malivvan/tempest/backup](https://pkg.go.dev/github.com/malivvan/tempest/backup)
 - [github.com/malivvan/tempest/backup/blobstore](https://pkg.go.dev/github.com/malivvan/tempest/backup/blobstore)

@@ -10,7 +10,7 @@ separate `docs/` tree.
 
 | Package | Responsibility |
 |---------|----------------|
-| `github.com/malivvan/tempest` | Opens one bbolt file, derives per-store keys from a password, and exposes `Record()`, `Fstree()`, `Series()`, `Vector()`, `Search()`, `Graphs()`, `Objects()`, `Flags()` and `Meta()`. Each accessor takes optional bucket-path segments. `HybridSearch` fuses the full-text and vector arms; `RegisterLink`/`Forget`/`Orphans` erase an entity across linked stores; `Stats`/`CheckQuota` report usage and check an opt-in byte quota. |
+| `github.com/malivvan/tempest` | Opens one bbolt file, derives per-store keys from a password, and exposes `Record()`, `Fstree()`, `Series()`, `Vector()`, `Search()`, `Graphs()`, `Objects()`, `Flags()` and `Meta()`. Each accessor takes optional bucket-path segments. `HybridSearch` fuses the full-text and vector arms; `RegisterLink`/`Forget`/`Orphans` erase an entity across linked stores; `Stats`/`CheckQuota` report usage and check an opt-in byte quota. It also carries the retrieval helpers that are not a store: the rank fusion (`Fusion`, `Fuse`, `RRF`, `Weighted`) and the text splitter (`Split`, `WithProvenance`, `WindowFilter`, `ChunkOptions`). |
 | `.../store/record` | Struct-to-bucket mapping, indexes, matchers, managed transactions, key/value access, codecs. |
 | `.../store/fstree` | Named file systems implementing the `absfs` interfaces, with symlinks, snapshots, inode cache and chunked content. It also carries the content backends: `OSFS` (local disk), `HTTPFS` (serve over HTTP) and `S3FS` (S3-compatible object storage), all in-package. |
 | `.../store/series` | Named time series with ordered scans, aggregation, labels and retention. |
@@ -29,8 +29,6 @@ separate `docs/` tree.
 | `.../store/queues` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. The scheduler can be queue-backed (`Scheduler.Queue`), which makes the schedule durable and lets several processes run each interval exactly once. |
-| `.../ranking` | Reciprocal rank fusion and weighted fusion for combining full-text and vector result lists; the root `HybridSearch` uses it. |
-| `.../chunks` | Deterministic text chunking with byte offsets and digests, provenance payload keys, and a neighbour-window filter. It is a helper, not a store, so it lives at the repository root next to `ranking`. |
 | `.../internal/zstd` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
 | `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, the Zstandard codec (`zstd`), the MessagePack engine (`msgp`), shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, SLIP-0010/0021 and CPU detection (`cpuid`). Not public API. |
 
@@ -40,7 +38,7 @@ not a required layer: each store can be opened directly with a caller-owned
 
 `store/` holds only packages that implement a store: one that owns buckets and
 is opened over the shared handle. Any other package goes flat at the repository
-root when it is part of the public API (`ranking`, `chunks`) or flat under
+root when it is part of the public API, or flat under
 `internal/` when it is not (`internal`, `internal/zstd`, `internal/crypto`,
 `internal/msgp`, `internal/cpuid`). Do not nest a helper inside `store/` again.
 

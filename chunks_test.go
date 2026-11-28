@@ -1,4 +1,4 @@
-package chunks
+package tempest
 
 import (
 	"crypto/sha256"
@@ -13,7 +13,7 @@ import (
 
 func TestSplitReconstructsAndKeepsOffsets(t *testing.T) {
 	text := "One sentence here. Another sentence follows! A third one? And a fourth that is a little longer."
-	chunks := Split(text, Options{MaxRunes: 24, Overlap: 6, Split: SplitSentence})
+	chunks := Split(text, ChunkOptions{MaxRunes: 24, Overlap: 6, Split: SplitSentence})
 	require.NotEmpty(t, chunks)
 
 	for i, chunk := range chunks {
@@ -37,14 +37,14 @@ func TestSplitReconstructsAndKeepsOffsets(t *testing.T) {
 
 func TestSplitStable(t *testing.T) {
 	text := "Alpha. Beta. Gamma. Delta. Epsilon. Zeta."
-	a := Split(text, Options{MaxRunes: 12, Overlap: 3, Split: SplitSentence})
-	b := Split(text, Options{MaxRunes: 12, Overlap: 3, Split: SplitSentence})
+	a := Split(text, ChunkOptions{MaxRunes: 12, Overlap: 3, Split: SplitSentence})
+	b := Split(text, ChunkOptions{MaxRunes: 12, Overlap: 3, Split: SplitSentence})
 	require.Equal(t, a, b)
 }
 
 func TestSplitEmptyAndShort(t *testing.T) {
-	require.Empty(t, Split("", Options{}))
-	chunks := Split("short", Options{MaxRunes: 100})
+	require.Empty(t, Split("", ChunkOptions{}))
+	chunks := Split("short", ChunkOptions{MaxRunes: 100})
 	require.Len(t, chunks, 1)
 	require.Equal(t, "short", chunks[0].Text)
 	require.Equal(t, 0, chunks[0].Start)
@@ -53,14 +53,14 @@ func TestSplitEmptyAndShort(t *testing.T) {
 
 func TestSplitParagraphAndNone(t *testing.T) {
 	text := "first paragraph\n\nsecond paragraph\n\nthird"
-	paras := Split(text, Options{MaxRunes: 30, Split: SplitParagraph})
+	paras := Split(text, ChunkOptions{MaxRunes: 30, Split: SplitParagraph})
 	require.NotEmpty(t, paras)
 	require.Contains(t, paras[0].Text, "paragraph")
 	for _, chunk := range paras {
 		require.NotEmpty(t, chunk.Text)
 	}
 
-	none := Split(text, Options{MaxRunes: 10, Split: SplitNone})
+	none := Split(text, ChunkOptions{MaxRunes: 10, Split: SplitNone})
 	require.NotEmpty(t, none)
 	for _, chunk := range none {
 		require.LessOrEqual(t, utf8.RuneCountInString(chunk.Text), 10)
@@ -69,7 +69,7 @@ func TestSplitParagraphAndNone(t *testing.T) {
 
 func TestSplitCJKSafe(t *testing.T) {
 	text := strings.Repeat("你好世界，这是一个测试。", 10)
-	chunks := Split(text, Options{MaxRunes: 7, Overlap: 2, Split: SplitSentence})
+	chunks := Split(text, ChunkOptions{MaxRunes: 7, Overlap: 2, Split: SplitSentence})
 	require.NotEmpty(t, chunks)
 	var rebuilt strings.Builder
 	for i, chunk := range chunks {
@@ -86,7 +86,7 @@ func TestSplitCJKSafe(t *testing.T) {
 
 func TestSplitMaxTokens(t *testing.T) {
 	text := "alpha beta gamma delta epsilon zeta eta theta"
-	chunks := Split(text, Options{MaxRunes: 100, MaxTokens: 3, Tokenizer: search.Words()})
+	chunks := Split(text, ChunkOptions{MaxRunes: 100, MaxTokens: 3, Tokenizer: search.Words()})
 	require.NotEmpty(t, chunks)
 	for _, chunk := range chunks {
 		require.LessOrEqual(t, len(search.Words().Tokenize(chunk.Text)), 3)

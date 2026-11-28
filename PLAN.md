@@ -34,7 +34,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-08 | pending | |
 | GAP-09 | done | `Store.Rotate` re-keys every sub-store, re-signs the trace and rewrites the header last behind a pending-rotation record that `Open` completes after a crash; `NewKey` stays a sub-store operation |
 | GAP-10 | done | `Store.HybridSearch`, RRF + weighted fusion, filters, cursor, `Why` |
-| GAP-11 | done | `chunks` splitter (at the module root), offsets/digests, provenance keys, window filter |
+| GAP-11 | done | `tempest.Split` chunker (root package), offsets/digests, provenance keys, window filter |
 | GAP-12 | done | collection model metadata, mixed-model guard, `StalePoints` and resumable `Reembed` |
 | GAP-13 | pending | |
 | GAP-14 | done | analyzer chain (tokenizer → filters), persisted analyzer name, `StoreText`/`Reindex`, format 3 fail-closed |
@@ -696,12 +696,12 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 
 ### Files
 
-root (new `hybrid.go`), `ranking` (weighted fusion + cursor), `store/search`,
+root (new `hybrid.go`, with the weighted fusion and cursor), `store/search`,
 `store/vector`. **No format change.**
 
 ### Steps
 
-1. Add weighted fusion + cursor to `ranking`.
+1. Add weighted fusion + cursor to the root package.
 2. Add a `ranking.Result`-producing shim so both arms share one namespace.
 3. Translate the `vector.Filter` once and apply to both arms.
 4. Fuse/rerank in memory over the union bounded by `TopK * oversample`.
@@ -724,7 +724,7 @@ root (new `hybrid.go`), `ranking` (weighted fusion + cursor), `store/search`,
 
 ### Goal
 
-A pure `chunks` package at the module root: deterministic, tokenizer-aware
+Pure chunking helpers in the root package: deterministic, tokenizer-aware
 text splitting with offsets, plus a provenance convention. **No format change.**
 
 ### API
@@ -741,7 +741,7 @@ func WithProvenance(p Provenance) vector.Payload
 
 ### Files
 
-new `chunks` package, `store/vector` payload helpers, `search` tokenizer reuse.
+root package chunking helpers, `store/vector` payload helpers, `search` tokenizer reuse.
 
 ### Steps
 
@@ -834,7 +834,7 @@ func (idx *Index) SearchQuery(ctx context.Context, q Query, opts SearchOptions) 
 ### Files
 
 `store/search` (doc record positions, term index, scoring, `DocEntry`, export/
-import), `ranking`/`store/vector` (cursor reuse).
+import), root fusion/`store/vector` (cursor reuse).
 
 ### Steps
 
