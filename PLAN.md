@@ -300,6 +300,13 @@ pre-release flag means breaking old on-disk data is fine.
 
 ## 5. Phase 1 — XChaCha20-Poly1305 + AES-SIV hardening
 
+**Status:** done. The value engine is `AEADEngine` over
+`chacha20poly1305.NewX` (24-byte nonce, 16-byte tag); the marker cipher byte is
+1 and no legacy cipher id exists. `SIVNameCipher.OpenName` rejects an encoding
+shorter than the 16-byte tag before it reaches the cipher, and the tag
+comparison stays constant-time. The schema component of the SIV `info` string
+is wired with the `Schema` type in Phase 4.
+
 ### 5.1 Swap the AEAD engine
 
 File: `internal/crypto/crypto.go` (and `keychain.go`, `marker.go`).

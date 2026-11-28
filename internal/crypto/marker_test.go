@@ -86,7 +86,7 @@ func TestMarkerDecodeErrors(t *testing.T) {
 
 	t.Run("unsupported cipher", func(t *testing.T) {
 		bumped := append([]byte(nil), valid...)
-		bumped[5] = markerCipherAES256GCM + 1
+		bumped[5] = markerCipherXChaCha20Poly1305 + 1
 		_, err := DecodeMarker(spec, bumped)
 		require.ErrorIs(t, err, ErrWrongMode)
 	})

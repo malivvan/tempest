@@ -15,11 +15,11 @@ func testKey(seed byte) []byte {
 	return key
 }
 
-func TestAESGCMEngine(t *testing.T) {
-	engine, err := NewAESGCMEngine(testKey(1))
+func TestAEADEngine(t *testing.T) {
+	engine, err := NewAEADEngine(testKey(1))
 	require.NoError(t, err)
 
-	require.Equal(t, 12, engine.NonceSize())
+	require.Equal(t, 24, engine.NonceSize())
 	require.Equal(t, 16, engine.Overhead())
 
 	nonce := make([]byte, engine.NonceSize())
@@ -34,13 +34,13 @@ func TestAESGCMEngine(t *testing.T) {
 
 func TestEngineInvalidKeySize(t *testing.T) {
 	for _, size := range []int{0, 1, 16, 24, KeySize - 1, KeySize + 1} {
-		_, err := NewAESGCMEngine(make([]byte, size))
+		_, err := NewAEADEngine(make([]byte, size))
 		require.ErrorIs(t, err, ErrInvalidKey, "key size %d", size)
 	}
 }
 
 func TestEngineInvalidNonceSize(t *testing.T) {
-	engine := mustAESEngine(t)
+	engine := mustAEADEngine(t)
 
 	short := make([]byte, engine.NonceSize()-1)
 	_, err := engine.Encrypt(short, []byte("data"))
@@ -50,7 +50,7 @@ func TestEngineInvalidNonceSize(t *testing.T) {
 }
 
 func TestEngineAuthFailure(t *testing.T) {
-	engine := mustAESEngine(t)
+	engine := mustAEADEngine(t)
 
 	nonce := make([]byte, engine.NonceSize())
 	_, err := engine.Decrypt(nonce, []byte("not a valid ciphertext"))
@@ -58,7 +58,7 @@ func TestEngineAuthFailure(t *testing.T) {
 }
 
 func TestEngineTamperDetection(t *testing.T) {
-	engine := mustAESEngine(t)
+	engine := mustAEADEngine(t)
 	nonce := make([]byte, engine.NonceSize())
 
 	ciphertext, err := engine.Encrypt(nonce, []byte("payload"))
@@ -69,20 +69,20 @@ func TestEngineTamperDetection(t *testing.T) {
 	require.True(t, errors.Is(err, ErrAuthFailed))
 }
 
-func mustAESEngine(t *testing.T) *AESGCMEngine {
+func mustAEADEngine(t *testing.T) *AEADEngine {
 	t.Helper()
-	engine, err := NewAESGCMEngine(testKey(4))
+	engine, err := NewAEADEngine(testKey(4))
 	require.NoError(t, err)
 	return engine
 }
 
 func TestEngineValidationAndCanaryHelpers(t *testing.T) {
-	_, err := NewAESGCMEngine(make([]byte, KeySize-1))
+	_, err := NewAEADEngine(make([]byte, KeySize-1))
 	require.ErrorIs(t, err, ErrInvalidKey)
-	_, err = NewAESGCMEngine(make([]byte, KeySize+1))
+	_, err = NewAEADEngine(make([]byte, KeySize+1))
 	require.ErrorIs(t, err, ErrInvalidKey)
 
-	engine, err := NewAESGCMEngine(testKey(71))
+	engine, err := NewAEADEngine(testKey(71))
 	require.NoError(t, err)
 	_, err = engine.SealInto(nil, []byte("short"), []byte("plain"))
 	require.Error(t, err)

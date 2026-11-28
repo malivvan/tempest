@@ -189,7 +189,7 @@ func TestNonceSourceConcurrent(t *testing.T) {
 	const (
 		workers = 8
 		perWork = 2000
-		size    = 12
+		size    = 24
 	)
 
 	results := make(chan [size]byte, workers*perWork)
@@ -201,7 +201,7 @@ func TestNonceSourceConcurrent(t *testing.T) {
 			defer wg.Done()
 			buf := make([]byte, size)
 			for i := 0; i < perWork; i++ {
-				require.NoError(t, gcmNonces.read(buf))
+				require.NoError(t, nonces.read(buf))
 				var nonce [size]byte
 				copy(nonce[:], buf)
 				results <- nonce

@@ -56,9 +56,9 @@ bucket-path segments that select a rooted view of the already-open store. Every 
 
 - **One file, one password.** Argon2id stretches the password; SLIP-0021
   domain separation derives one independent key per sub-store.
-- **Encryption is built in, not bolted on.** AES-256-GCM seals records, files,
-  points and documents; deterministic AES-SIV keeps exact lookups working when
-  keys themselves must be hidden.
+- **Encryption is built in, not bolted on.** XChaCha20-Poly1305 seals records,
+  files, points and documents; deterministic AES-SIV keeps exact lookups working
+  when keys themselves must be hidden.
 - **Tamper-evident trace log.** Optionally record every write as an Ed25519
   signed, hash-linked event, so the history cannot be forged, altered or
   reordered without the store key.

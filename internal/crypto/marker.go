@@ -11,10 +11,10 @@ const markerVersion = byte(1)
 // markerHeaderSize is magic(4) | version(1) | cipher(1) | flags(1).
 const markerHeaderSize = 4 + 1 + 1 + 1
 
-// markerCipherAES256GCM is the cipher identifier stored in every marker. The
-// byte stays part of the layout so a future cipher could be added without
-// changing the framing; it must be 1 today.
-const markerCipherAES256GCM = byte(1)
+// markerCipherXChaCha20Poly1305 is the cipher identifier stored in every
+// marker. There is no legacy identifier: a marker written by an older build
+// names a different cipher and is refused.
+const markerCipherXChaCha20Poly1305 = byte(1)
 
 // MarkerSpec describes the framing of one store's encryption marker.
 //
@@ -61,7 +61,7 @@ func EncodeMarker(spec MarkerSpec, m Marker) ([]byte, error) {
 
 	raw := make([]byte, 0, markerHeaderSize+spec.ExtraFieldSize+len(m.Canary))
 	raw = append(raw, spec.Magic...)
-	raw = append(raw, markerVersion, markerCipherAES256GCM, m.Flags)
+	raw = append(raw, markerVersion, markerCipherXChaCha20Poly1305, m.Flags)
 	if spec.ExtraFieldSize == 8 {
 		var extra [8]byte
 		binary.LittleEndian.PutUint64(extra[:], m.Extra)
@@ -88,7 +88,7 @@ func DecodeMarker(spec MarkerSpec, raw []byte) (Marker, error) {
 	if raw[4] != markerVersion {
 		return Marker{}, fmt.Errorf("%w: unsupported encryption marker version", ErrWrongMode)
 	}
-	if raw[5] != markerCipherAES256GCM {
+	if raw[5] != markerCipherXChaCha20Poly1305 {
 		return Marker{}, fmt.Errorf("%w: unsupported cipher in encryption marker", ErrWrongMode)
 	}
 

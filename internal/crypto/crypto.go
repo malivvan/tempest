@@ -2,8 +2,8 @@
 // by the ts time-series store, the fstree package and the db and vec
 // stores.
 //
-// Every encrypted store uses AES-256-GCM; keys are always raw 32-byte (256-bit)
-// values.
+// Every encrypted store uses XChaCha20-Poly1305; keys are always raw 32-byte
+// (256-bit) values.
 //
 // This package also owns the pieces every store shares: key resolution, the
 // Keychain (seal/open with rotation fallbacks), the deterministic SIV name
@@ -18,40 +18,36 @@
 package crypto
 
 import (
-	"crypto/aes"
 	"crypto/cipher"
 	"fmt"
+
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // KeySize is the required key length in bytes (256 bits).
 const KeySize = 32
 
-// AESGCMEngine performs authenticated encryption with AES-256-GCM.
-type AESGCMEngine struct {
+// AEADEngine performs authenticated encryption with XChaCha20-Poly1305.
+type AEADEngine struct {
 	aead cipher.AEAD
 }
 
-// NewAESGCMEngine creates an AES-256-GCM engine for a 32-byte key.
-func NewAESGCMEngine(key []byte) (*AESGCMEngine, error) {
+// NewAEADEngine creates an XChaCha20-Poly1305 engine for a 32-byte key.
+func NewAEADEngine(key []byte) (*AEADEngine, error) {
 	if len(key) != KeySize {
-		return nil, fmt.Errorf("%w: AES-256-GCM requires a %d-byte key, got %d bytes", ErrInvalidKey, KeySize, len(key))
+		return nil, fmt.Errorf("%w: XChaCha20-Poly1305 requires a %d-byte key, got %d bytes", ErrInvalidKey, KeySize, len(key))
 	}
 
-	block, err := aes.NewCipher(key)
+	aead, err := chacha20poly1305.NewX(key)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create AES cipher: %w", err)
+		return nil, fmt.Errorf("failed to create XChaCha20-Poly1305: %w", err)
 	}
 
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create GCM: %w", err)
-	}
-
-	return &AESGCMEngine{aead: aead}, nil
+	return &AEADEngine{aead: aead}, nil
 }
 
-// Encrypt encrypts plaintext using AES-256-GCM.
-func (e *AESGCMEngine) Encrypt(nonce, plaintext []byte) ([]byte, error) {
+// Encrypt encrypts plaintext using XChaCha20-Poly1305.
+func (e *AEADEngine) Encrypt(nonce, plaintext []byte) ([]byte, error) {
 	if len(nonce) != e.NonceSize() {
 		return nil, fmt.Errorf("nonce must be %d bytes, got %d", e.NonceSize(), len(nonce))
 	}
@@ -60,15 +56,15 @@ func (e *AESGCMEngine) Encrypt(nonce, plaintext []byte) ([]byte, error) {
 
 // SealInto appends the ciphertext for plaintext to dst, using nonce. It lets
 // callers lay out nonce||ciphertext in one buffer.
-func (e *AESGCMEngine) SealInto(dst, nonce, plaintext []byte) ([]byte, error) {
+func (e *AEADEngine) SealInto(dst, nonce, plaintext []byte) ([]byte, error) {
 	if len(nonce) != e.NonceSize() {
 		return nil, fmt.Errorf("nonce must be %d bytes, got %d", e.NonceSize(), len(nonce))
 	}
 	return e.aead.Seal(dst, nonce, plaintext, nil), nil
 }
 
-// Decrypt decrypts ciphertext using AES-256-GCM.
-func (e *AESGCMEngine) Decrypt(nonce, ciphertext []byte) ([]byte, error) {
+// Decrypt decrypts ciphertext using XChaCha20-Poly1305.
+func (e *AEADEngine) Decrypt(nonce, ciphertext []byte) ([]byte, error) {
 	if len(nonce) != e.NonceSize() {
 		return nil, fmt.Errorf("nonce must be %d bytes, got %d", e.NonceSize(), len(nonce))
 	}
@@ -80,12 +76,12 @@ func (e *AESGCMEngine) Decrypt(nonce, ciphertext []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-// NonceSize returns the nonce size for AES-GCM (12 bytes).
-func (e *AESGCMEngine) NonceSize() int {
+// NonceSize returns the nonce size for XChaCha20-Poly1305 (24 bytes).
+func (e *AEADEngine) NonceSize() int {
 	return e.aead.NonceSize()
 }
 
 // Overhead returns the authentication tag size (16 bytes).
-func (e *AESGCMEngine) Overhead() int {
+func (e *AEADEngine) Overhead() int {
 	return e.aead.Overhead()
 }

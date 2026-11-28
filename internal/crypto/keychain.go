@@ -6,15 +6,15 @@ import (
 	"sync"
 )
 
-// Keychain holds the AES-256-GCM engines for one or more master keys. The first
+// Keychain holds the XChaCha20-Poly1305 engines for one or more master keys. The first
 // key is the primary key used for new writes; every key is tried in order when
 // decrypting, so a rotation can keep the previous key as a fallback.
 //
 // A nil Keychain is a plaintext keychain: Seal and Open are exact passthroughs,
 // which is what every store relies on when encryption is disabled.
 type Keychain struct {
-	engine  *AESGCMEngine
-	engines []*AESGCMEngine
+	engine  *AEADEngine
+	engines []*AEADEngine
 	keys    [][]byte
 }
 
@@ -26,14 +26,14 @@ func NewKeychain(keys [][]byte) (*Keychain, error) {
 	}
 
 	kc := &Keychain{
-		engines: make([]*AESGCMEngine, 0, len(keys)),
+		engines: make([]*AEADEngine, 0, len(keys)),
 		keys:    make([][]byte, 0, len(keys)),
 	}
 	for _, key := range keys {
 		if len(key) != KeySize {
 			return nil, fmt.Errorf("%w: key must be %d bytes, got %d", ErrInvalidKey, KeySize, len(key))
 		}
-		engine, err := NewAESGCMEngine(key)
+		engine, err := NewAEADEngine(key)
 		if err != nil {
 			return nil, err
 		}
@@ -69,7 +69,7 @@ func (k *Keychain) Seal(plain []byte) ([]byte, error) {
 	// Lay out nonce||ciphertext in one pre-sized buffer instead of
 	// allocating the nonce, the ciphertext and the combined result.
 	out := make([]byte, nonceSize, nonceSize+len(plain)+k.engine.Overhead())
-	if err := gcmNonces.read(out); err != nil {
+	if err := nonces.read(out); err != nil {
 		return nil, fmt.Errorf("generating nonce: %w", err)
 	}
 
@@ -160,5 +160,5 @@ func (s *nonceSource) read(p []byte) error {
 	return nil
 }
 
-// gcmNonces is the process-wide buffered nonce source.
-var gcmNonces = &nonceSource{}
+// nonces is the process-wide buffered nonce source.
+var nonces = &nonceSource{}

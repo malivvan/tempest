@@ -11,6 +11,9 @@ import (
 	"fmt"
 )
 
+// sivTagSize is the length of the SIV tag that prefixes every ciphertext.
+const sivTagSize = 16
+
 // SIVEngine implements AES-SIV (Synthetic Initialization Vector) mode
 // for deterministic authenticated crypto. This is particularly useful
 // for filename encryption where we need deterministic output.
@@ -326,6 +329,12 @@ func (c *SIVNameCipher) OpenName(encoded []byte) ([]byte, error) {
 	n, err := base64.RawStdEncoding.Decode(ciphertext, encoded)
 	if err != nil {
 		return nil, fmt.Errorf("%w: malformed encrypted name: %v", ErrAuthFailed, err)
+	}
+	// An empty or truncated encoding cannot carry the 16-byte SIV tag, so it
+	// is rejected here rather than reaching the cipher. The tag itself is
+	// compared in constant time inside Decrypt.
+	if n < sivTagSize {
+		return nil, fmt.Errorf("%w: encrypted name is shorter than its tag", ErrAuthFailed)
 	}
 	return c.engine.Decrypt(ciphertext[:n])
 }

@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/hex"
 	"testing"
 
@@ -256,4 +257,27 @@ func TestSIVNameCipherRejectsShortNames(t *testing.T) {
 		_, err := cipher.OpenName(encoded)
 		require.ErrorIs(t, err, ErrAuthFailed, "encoded name %q", encoded)
 	}
+}
+
+func TestSIVNameCipherRejectsTruncatedInput(t *testing.T) {
+	cipher, err := NewSIVNameCipher(testKey(22), "tempest/test/keys/id/v1")
+	require.NoError(t, err)
+
+	// An empty encoding has no room for the SIV tag.
+	_, err = cipher.OpenName(nil)
+	require.ErrorIs(t, err, ErrAuthFailed)
+
+	// A tag-sized payload with no ciphertext decrypts to empty plaintext, but
+	// a truncated tag fails authentication.
+	sealed, err := cipher.SealName([]byte("name"))
+	require.NoError(t, err)
+	_, err = cipher.OpenName(sealed[:4])
+	require.ErrorIs(t, err, ErrAuthFailed)
+
+	// A single flipped byte in the tag must fail without leaking which byte.
+	raw, err := base64.RawStdEncoding.DecodeString(string(sealed))
+	require.NoError(t, err)
+	raw[0] ^= 0x01
+	_, err = cipher.OpenName([]byte(base64.RawStdEncoding.EncodeToString(raw)))
+	require.ErrorIs(t, err, ErrAuthFailed)
 }
