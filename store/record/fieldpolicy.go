@@ -12,6 +12,7 @@ import (
 
 	"github.com/malivvan/tempest/internal/crypto"
 	bolt "go.etcd.io/bbolt"
+	bolterrors "go.etcd.io/bbolt/errors"
 )
 
 // FieldPolicy controls how one struct field is stored. It is a field-level
@@ -341,7 +342,7 @@ func (n *node) ensureFieldPolicy(bdb *bolt.DB) error {
 		}
 		return b.Put([]byte(fieldPolicyKey), []byte(digest))
 	})
-	if errors.Is(err, bolt.ErrDatabaseReadOnly) {
+	if errors.Is(err, bolterrors.ErrDatabaseReadOnly) {
 		// A read-only handle cannot record the digest; the next writable open
 		// writes it.
 		return nil

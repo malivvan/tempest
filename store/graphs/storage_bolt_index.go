@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	bolt "go.etcd.io/bbolt"
+	bolterrors "go.etcd.io/bbolt/errors"
 )
 
 // Property-index buckets, created lazily by CreatePropertyIndex so a graph
@@ -109,7 +110,7 @@ func (g *graphStorage) DropPropertyIndex(ctx context.Context, kind, key string) 
 		}
 		if b.propEntries != nil {
 			if kindB := b.propEntries.Bucket([]byte(kind)); kindB != nil {
-				if err := kindB.DeleteBucket([]byte(key)); err != nil && !errors.Is(err, bolt.ErrBucketNotFound) {
+				if err := kindB.DeleteBucket([]byte(key)); err != nil && !errors.Is(err, bolterrors.ErrBucketNotFound) {
 					return err
 				}
 			}
@@ -376,7 +377,7 @@ func (w *writer) dropPropertyIndexEntries(kind, id string) error {
 			return err
 		}
 	}
-	if err := byIDs.DeleteBucket([]byte(id)); err != nil && !errors.Is(err, bolt.ErrBucketNotFound) {
+	if err := byIDs.DeleteBucket([]byte(id)); err != nil && !errors.Is(err, bolterrors.ErrBucketNotFound) {
 		return err
 	}
 	return nil
