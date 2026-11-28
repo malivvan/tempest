@@ -44,7 +44,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-18 | done | record `AllPage`, search `SearchPage`, vector `ListPointsPage` with shape-checked cursors |
 | GAP-19 | done | `store/events` with framed entries, gap-free sequences, `Read`/`Range`/`Subscribe`/`Trim`, sealed + `VerifyAll`/`RotateAll`; `bucket.EVENTS`, `system.LabelEvents`/`Keys.Events`/`EncryptEventsValues`, root `Events()` accessor, rotation coverage, `events.entry` export/import and replicated `events.append`/`events.trim` commands |
 | GAP-20 | pending | |
-| GAP-21 | pending | |
+| GAP-21 | done | property indexes: `CreatePropertyIndex` declares, backfills and bumps `FormatVersionIndexed` (2) in one transaction; entries are maintained on every node/edge write; equality and ordered-range lookups seek the index and fall back to a scan when nothing is declared; encrypted graphs refuse with `ErrIndexEncrypted`, the legacy record layout with `ErrIndexUnsupported` |
 | GAP-22 | done | persisted graph schema, write validation, `Validate` report |
 | GAP-23 | done | PPR, label-propagation communities, degree centrality and weighted shortest path |
 | GAP-24 | done | persisted rollups (`OnInsert` + `RunRollups`) and `SeriesMatching` label queries |

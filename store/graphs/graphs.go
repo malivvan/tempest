@@ -56,6 +56,12 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
+// FormatVersionIndexed is the graph-store format revision that records a
+// declared property index. It is written only when an index is created, so a
+// graph without indexes keeps revision 1 byte-identically; an older build
+// refuses it instead of ignoring the index.
+const FormatVersionIndexed uint64 = 2
+
 // FormatVersion is the on-disk graph-store format revision this build writes
 // and accepts.
 const FormatVersion uint64 = 1
@@ -439,6 +445,20 @@ func (s *Store) ensureMeta(ctx context.Context) error {
 	})
 }
 
+// markIndexed raises the graph-store format revision to the indexed one. It runs
+// inside the transaction that declares the first index.
+func (s *Store) markIndexed(tx *bolt.Tx) error {
+	root := s.rootBucket(tx)
+	if root == nil {
+		return fmt.Errorf("%w: missing root bucket", ErrIncompatibleVersion)
+	}
+	var buf [8]byte
+	for i := range buf {
+		buf[i] = byte(FormatVersionIndexed >> (8 * i))
+	}
+	return root.Put([]byte(versionKey), buf[:])
+}
+
 func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 	raw := root.Get([]byte(versionKey))
 	if raw == nil {
@@ -460,8 +480,8 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 		for i := len(raw) - 1; i >= 0; i-- {
 			v = v<<8 | uint64(raw[i])
 		}
-		if v != FormatVersion {
-			return fmt.Errorf("%w: graph format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersion)
+		if v != FormatVersion && v != FormatVersionIndexed {
+			return fmt.Errorf("%w: graph format %d, this build supports %d and %d", ErrIncompatibleVersion, v, FormatVersion, FormatVersionIndexed)
 		}
 	}
 

@@ -66,6 +66,12 @@ type buckets struct {
 	edges        *bolt.Bucket
 	edgeVersions *bolt.Bucket
 	schema       *bolt.Bucket
+
+	// Property-index containers. They stay nil until CreatePropertyIndex runs,
+	// so a graph without indexes keeps its original layout.
+	propIndexes *bolt.Bucket
+	propEntries *bolt.Bucket
+	propByID    *bolt.Bucket
 }
 
 func (g *graphStorage) buckets(tx *bolt.Tx, create bool) (*buckets, error) {
@@ -115,6 +121,9 @@ func (g *graphStorage) buckets(tx *bolt.Tx, create bool) (*buckets, error) {
 			}
 			*dst = b
 		}
+		out.propIndexes = gb.Bucket([]byte(propIndexBucket))
+		out.propEntries = gb.Bucket([]byte(propEntriesBucket))
+		out.propByID = gb.Bucket([]byte(propByIDBucket))
 		return out, nil
 	}
 	return &buckets{
@@ -123,6 +132,9 @@ func (g *graphStorage) buckets(tx *bolt.Tx, create bool) (*buckets, error) {
 		edges:        get(edgesBucket),
 		edgeVersions: get(edgeVersionsBucket),
 		schema:       get(schemaBucket),
+		propIndexes:  get(propIndexBucket),
+		propEntries:  get(propEntriesBucket),
+		propByID:     get(propByIDBucket),
 	}, nil
 }
 
@@ -308,11 +320,19 @@ type writer struct {
 }
 
 func (w *writer) PutNode(ctx context.Context, rec *NodeRecord) error {
-	return w.put(w.b.nodes, rec.ID, rec, "upsert_node")
+	if err := w.put(w.b.nodes, rec.ID, rec, "upsert_node"); err != nil {
+		return err
+	}
+	// The index is maintained in the same transaction as the record, so a
+	// declared index never disagrees with the data.
+	return w.syncPropertyIndexes(IndexNode, rec.ID, rec.Properties)
 }
 
 func (w *writer) DeleteNode(ctx context.Context, id string) error {
-	return w.del(w.b.nodes, id, "delete_node")
+	if err := w.del(w.b.nodes, id, "delete_node"); err != nil {
+		return err
+	}
+	return w.dropPropertyIndexEntries(IndexNode, id)
 }
 
 func (w *writer) PutNodeVersion(ctx context.Context, version *NodeVersion) error {
@@ -324,11 +344,17 @@ func (w *writer) DeleteNodeVersion(ctx context.Context, versionID string) error 
 }
 
 func (w *writer) PutEdge(ctx context.Context, rec *EdgeRecord) error {
-	return w.put(w.b.edges, rec.ID, rec, "upsert_edge")
+	if err := w.put(w.b.edges, rec.ID, rec, "upsert_edge"); err != nil {
+		return err
+	}
+	return w.syncPropertyIndexes(IndexEdge, rec.ID, rec.Properties)
 }
 
 func (w *writer) DeleteEdge(ctx context.Context, id string) error {
-	return w.del(w.b.edges, id, "delete_edge")
+	if err := w.del(w.b.edges, id, "delete_edge"); err != nil {
+		return err
+	}
+	return w.dropPropertyIndexEntries(IndexEdge, id)
 }
 
 func (w *writer) PutEdgeVersion(ctx context.Context, version *EdgeVersion) error {

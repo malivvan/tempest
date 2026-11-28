@@ -292,14 +292,33 @@ Inside the configured root, one bucket per graph:
   edges/<id>                    live edge record
   edge_versions/<version id>    closed edge version
   __schema__/schema             optional schema contract (sealed)
+  __prop_index__/<kind>/<key>                 declared property index
+  __prop_index_entries__/<kind>/<key>/<value>/<id>   index entries
+  __prop_index_by_id__/<kind>/<id>/<key>      per-record index bookkeeping
 ```
 
 - Records are JSON and are sealed when value encryption is enabled; keys stay
   readable.
 - The store keeps its own format version, mode marker and canary under the root
   bucket. Unknown versions fail closed.
+- Property indexes are opt-in (`CreatePropertyIndex`). The declaration, the
+  backfill from the live records and the format revision land in one
+  transaction, and every later `PutNode`/`PutEdge`/`DeleteNode`/`DeleteEdge`
+  maintains the entries inside its own transaction, so an index never disagrees
+  with the data. A lookup without a declaration falls back to a scan and returns
+  the same nodes.
+- Index keys are the encoded scalar: booleans, strings, numbers as one ordered
+  `float64` domain and instants as UnixNano, all tagged so the byte order is the
+  natural order. That is what makes `RangeNodesByProperty` an index seek rather
+  than a filter. Values without an order (maps, slices) are not indexable.
+- Declaring the first index raises the graph-store revision to
+  `FormatVersionIndexed` (2); a graph without indexes keeps revision 1, and an
+  older build refuses revision 2 instead of ignoring the index. An encrypted
+  graph refuses index creation with `ErrIndexEncrypted`: index keys would hold
+  property values in the clear, which the sealed records deliberately hide.
 - `MigrateFromRecord` copies a graph from the legacy record-backed layout,
-  including closed versions, into the independent store.
+  including closed versions, into the independent store. The legacy layout has no
+  index buckets, so its graphs report `ErrIndexUnsupported`.
 
 ### events layout
 

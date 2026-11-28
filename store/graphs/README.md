@@ -206,6 +206,41 @@ compressed (the canary is sealed directly with the keychain). Reads auto-detect
 the envelope, so the setting may change between opens, and rotation carries the
 codec.
 
+## Property indexes
+
+`FindNodesByProperty` and `RangeNodesByProperty` answer over the live records.
+Declare an index to make them seek instead of scan:
+
+```go
+err := g.CreatePropertyIndex(ctx, graphs.PropertyIndex{
+	Key:     "age",
+	Kind:    graphs.IndexNode, // or graphs.IndexEdge
+	Numeric: true,
+})
+
+adults, err := g.RangeNodesByProperty(ctx, "age", 18, 65, graphs.FindOptions{Limit: 100})
+```
+
+- `CreatePropertyIndex` writes the declaration, backfills it from the records
+  that already exist and raises the graph-store revision to
+  `FormatVersionIndexed` (2) in one transaction. A graph without indexes keeps
+  revision 1, and an older build refuses revision 2 instead of ignoring the
+  index.
+- Entries are maintained by `UpsertNode`/`DeleteNode`/`UpsertEdge`
+  /`DeleteEdge` inside their own transaction, so an index never disagrees with
+  the data, including when a property is changed or removed.
+- Values are encoded with a type tag whose byte order is the natural order:
+  booleans, strings, numbers as one ordered `float64` domain and instants as
+  UnixNano. `Numeric` documents that a property is compared numerically; the
+  encoding does that either way. Maps, slices and structs are not indexable.
+- Without a declaration the same calls fall back to a scan and return the same
+  nodes, so an index is a performance choice, not a semantic one.
+- An encrypted graph refuses index creation with `ErrIndexEncrypted`: index keys
+  would hold property values in the clear. The legacy record-backed layout
+  (opened with `New`) has no index buckets and returns `ErrIndexUnsupported`.
+- `PropertyIndexes` lists the declarations and `DropPropertyIndex(ctx, key,
+  kind)` removes one with all its entries.
+
 ## Analytics
 
 The graph core includes dependency-free, read-only analytics over the same live
