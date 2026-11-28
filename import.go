@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path"
@@ -122,6 +123,12 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 		read    int64
 		records int64
 		header  bool
+
+		// section framing of a version 2 container: the open section's name,
+		// its record hash and its record count, checked against section.end.
+		section        string
+		sectionHash    hash.Hash
+		sectionRecords int64
 	)
 
 	for {
@@ -158,6 +165,9 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 			if !header {
 				return ImportSummary{}, fmt.Errorf("%w: footer before header", ErrExportFormat)
 			}
+			if section != "" {
+				return ImportSummary{}, fmt.Errorf("%w: footer inside section %q", ErrExportFormat, section)
+			}
 			if footer.Records != records {
 				return ImportSummary{}, fmt.Errorf("%w: footer counts %d records, stream has %d", ErrExportFormat, footer.Records, records)
 			}
@@ -186,7 +196,7 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 			if rec.Format != exportFormat {
 				return ImportSummary{}, ErrExportFormat
 			}
-			if rec.Version != exportVersion {
+			if rec.Version != exportVersion && rec.Version != exportVersionLegacy {
 				return ImportSummary{}, fmt.Errorf("%w: version %d", ErrExportVersion, rec.Version)
 			}
 			header = true
@@ -198,7 +208,34 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 		if !header {
 			return ImportSummary{}, fmt.Errorf("%w: record before header", ErrExportFormat)
 		}
+
+		switch rec.Kind {
+		case exportKindSectionBegin:
+			if section != "" {
+				return ImportSummary{}, fmt.Errorf("%w: nested section %q", ErrExportFormat, rec.Section)
+			}
+			section = rec.Section
+			sectionHash = sha256.New()
+			sectionRecords = 0
+			continue
+		case exportKindSectionEnd:
+			if section == "" || rec.Section != section {
+				return ImportSummary{}, fmt.Errorf("%w: section end without begin", ErrExportFormat)
+			}
+			if rec.Records != sectionRecords || rec.Checksum != hex.EncodeToString(sectionHash.Sum(nil)) {
+				return ImportSummary{}, ErrExportChecksum
+			}
+			section = ""
+			sectionHash = nil
+			sectionRecords = 0
+			continue
+		}
+
 		records++
+		if sectionHash != nil {
+			sectionHash.Write(line)
+			sectionRecords++
+		}
 		if err := im.apply(rec); err != nil {
 			return ImportSummary{}, err
 		}

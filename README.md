@@ -1494,13 +1494,22 @@ as `context.Background()`.
 `Store.Stats` reports the database file size, free pages and per-root-bucket
 keys, child buckets and in-use bytes. `Quota{MaxBytes: map[string]int64}` and
 `Store.CheckQuota` compare a named store's measured bytes with a limit and
-return `ErrQuotaExceeded`. Quotas are opt-in and checked where you call them;
-they are not injected into every sub-store write path.
+return `ErrQuotaExceeded`.
+
+A quota is reported only unless `Quota.Enforce` is set. With it set, every
+`Store.WriteTransaction` is measured against the limit before it commits, so the
+transaction that would cross it rolls back whole with `ErrQuotaExceeded` instead
+of growing the store. Writes made straight through a sub-store handle (for
+example `store.Record().Save`) are not intercepted; check them with
+`CheckQuota` at your own boundary, or route them through `WriteTransaction`.
 
 ```go
 stats, err := store.Stats(ctx)
 log.Printf("record: %d keys, %d bytes", stats.Stores["record"].Keys, stats.Stores["record"].Bytes)
-store.SetQuota(tempest.Quota{MaxBytes: map[string]int64{"record": 64 << 20}})
+store.SetQuota(tempest.Quota{
+	MaxBytes: map[string]int64{"record": 64 << 20},
+	Enforce:  true, // roll back the write that would cross the limit
+})
 err = store.CheckQuota(ctx)
 ```
 
@@ -1605,10 +1614,26 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
 })
 ```
 
-- The container is newline-delimited JSON: a header, one record per line, and a
-  footer with the record count and a SHA-256 checksum. `Import` rejects an
-  unknown format or version (`ErrExportFormat`/`ErrExportVersion`), a truncated
-  stream (`ErrExportTruncated`) and a checksum mismatch (`ErrExportChecksum`).
+- The container is newline-delimited JSON, version 2: a header, then one framed
+  section per store (`section.begin` … `section.end`, each end carrying the
+  section's record count and its own SHA-256), one record per line, and a footer
+  with the total record count, the payload checksum and the section manifest.
+  `Import` rejects an unknown format, version or record kind
+  (`ErrExportFormat`/`ErrExportVersion`), a truncated stream
+  (`ErrExportTruncated`), a section or payload checksum mismatch
+  (`ErrExportChecksum`) and framing abuse such as a footer inside a section.
+  Version 1 containers still import; they simply have no section framing.
+- `ExportFile(ctx, store, path, opts)` writes the container to a file
+  atomically (a synced temporary sibling renamed into place). With
+  `ExportOptions.Resume` it continues the container already at `path`: the
+  sections the manifest marks complete are copied verbatim and skipped, a
+  partially written section is discarded and exported again, and a tampered
+  section fails with `ErrExportChecksum` instead of being trusted. A finished
+  container is returned unchanged, so a resumed export is idempotent.
+- `ExportOptions.Selector(kind, id)` filters individual records by kind and a
+  stable per-kind id (record type, file path, series or collection name,
+  document id, object key, event entity). `Export` stays byte-deterministic, so
+  two exports with the same options produce the same bytes.
 - Exported: db records of the listed types, every named file system's tree,
   every time series (points, labels, retention), every vector collection
   (metadata and points; buffered points are flushed first), every full-text

@@ -870,6 +870,23 @@ There is no plaintext ↔ encrypted in-place migration. Export and re-import.
 - The root package derives keys from the password and does not expose rotation.
   Rotate only through sub-stores opened with caller-managed keys.
 
+### Quotas and export containers
+
+`Quota.Enforce` makes `Store.WriteTransaction` measure the transaction's own
+per-bucket usage (`checkQuotaTx`, shared with `Store.Stats`) after the callback
+and the staged vector flush, so the write that would cross a limit rolls back
+with `ErrQuotaExceeded`. Direct sub-store writes are not intercepted.
+
+The export container is version 2 (`exportVersion`, not a store format): a
+header, one framed section per store (`section.begin`/`section.end` with a
+per-section record count and SHA-256), and a footer with the payload checksum
+and the section manifest. `ExportFile` writes it atomically and, with
+`ExportOptions.Resume`, copies the completed prefix verbatim
+(`readResumeState` verifies each completed section), drops a partial section
+and exports the rest under the same export id. `Export` (writer-based) omits the
+export id so it stays byte-deterministic. Import accepts version 1 and 2 and
+verifies every section before applying its records.
+
 ### Application schema migrations
 
 `Store.Migrate` applies a `Schema` of ordered `Step`s inside one

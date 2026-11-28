@@ -250,7 +250,12 @@ func (s *Store) WriteTransaction(ctx context.Context, fn func(tx *Tx) error) err
 			return err
 		}
 		// Flush staged vector points into the transaction before it commits.
-		return bound.vector.FlushStaged()
+		if err := bound.vector.FlushStaged(); err != nil {
+			return err
+		}
+		// An enforcing quota is checked against the transaction's own state, so
+		// the write that would cross the limit rolls back.
+		return s.checkQuotaTx(ctx, btx)
 	})
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {

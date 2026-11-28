@@ -2,16 +2,20 @@ package tempest
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"math"
 	"os"
 	"path"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"time"
@@ -30,7 +34,12 @@ import (
 // checksum of the header and record lines.
 const (
 	exportFormat  = "tempest-export"
-	exportVersion = 1
+	exportVersion = 2
+
+	// exportVersionLegacy is still accepted on import: a version 1 container has
+	// no section framing, so its records are applied without the per-section
+	// checksums.
+	exportVersionLegacy = 1
 
 	// exportBatch bounds how many time-series or vector points share one
 	// record, so lines and progress callbacks stay at a useful granularity.
@@ -41,6 +50,8 @@ const (
 const (
 	exportKindHeader        = "header"
 	exportKindFooter        = "footer"
+	exportKindSectionBegin  = "section.begin"
+	exportKindSectionEnd    = "section.end"
 	exportKindDBRecord      = "db.record"
 	exportKindFSDir         = "fs.dir"
 	exportKindFSFile        = "fs.fstree"
@@ -105,6 +116,17 @@ type ExportOptions struct {
 	// chain is preserved logically but not byte-for-byte.
 	IncludeTrace bool
 
+	// Selector, when non-nil, filters individual records by their kind and
+	// stable id (a record key, file path, series name, point id, document id,
+	// object key or event hash). A false result skips the record.
+	Selector func(kind, id string) bool
+
+	// Resume continues a previous container written by ExportFile to the same
+	// path: the sections it completed are copied verbatim and skipped, and only
+	// the missing ones are written. Export itself ignores it, because a writer
+	// cannot be rewound.
+	Resume bool
+
 	// Progress, when non-nil, is called after each record is written.
 	Progress func(Progress)
 }
@@ -132,6 +154,16 @@ type ExportSummary struct {
 	Checksum string
 }
 
+// exportSection is one completed section of a version 2 container: its name,
+// the number of records it carried and the SHA-256 of those record lines. A
+// resumed export skips a section whose manifest entry is present, and an import
+// verifies each section before its records are applied.
+type exportSection struct {
+	Name     string `json:"name"`
+	Records  int64  `json:"records"`
+	Checksum string `json:"sha256"`
+}
+
 // exportRecord is the wire form of one line. Header and footer use the first
 // fields; a record kind uses the fields relevant to it.
 type exportRecord struct {
@@ -141,6 +173,9 @@ type exportRecord struct {
 	Flags     uint16             `json:"flags,omitempty"`
 	Records   int64              `json:"records,omitempty"`
 	Checksum  string             `json:"sha256,omitempty"`
+	Section   string             `json:"section,omitempty"`
+	ExportID  string             `json:"export_id,omitempty"`
+	Sections  []exportSection    `json:"sections,omitempty"`
 	Container string             `json:"container,omitempty"`
 	Type      string             `json:"record_type,omitempty"`
 	Path      string             `json:"path,omitempty"`
@@ -248,13 +283,25 @@ func Export(ctx context.Context, src *Store, w io.Writer, opts ExportOptions) (E
 		src:     src,
 		out:     buffered,
 		payload: io.MultiWriter(buffered, hasher),
+		hasher:  hasher,
 		opts:    opts,
 	}
-
-	if err := e.writeHeader(flags); err != nil {
+	if err := e.run(flags); err != nil {
 		return ExportSummary{}, err
 	}
-	sections := []struct {
+	if err := buffered.Flush(); err != nil {
+		return ExportSummary{}, fmt.Errorf("tempest: export: write: %w", err)
+	}
+	return e.exportSummary(counted.n), nil
+}
+
+// exportSections is the section order of a container. A resumed export skips
+// the sections whose manifest entry is already complete.
+func (e *exporter) exportSections() []struct {
+	name string
+	fn   func() error
+} {
+	return []struct {
 		name string
 		fn   func() error
 	}{
@@ -265,34 +312,59 @@ func Export(ctx context.Context, src *Store, w io.Writer, opts ExportOptions) (E
 		{"search", e.exportSearch},
 		{"graphs", e.exportGraphs},
 		{"object", e.exportObjects},
+		{"ledger", e.exportLedger},
 	}
-	for _, section := range sections {
-		if !opts.wants(section.name) {
+}
+
+// run writes the container: header, one framed section per selected store, and
+// the footer that carries the manifest and the payload checksum.
+func (e *exporter) run(flags uint16) error {
+	if !e.skipHeader {
+		if err := e.writeHeader(flags); err != nil {
+			return err
+		}
+	}
+	for _, section := range e.exportSections() {
+		if section.name == "ledger" {
+			if !e.opts.IncludeTrace {
+				continue
+			}
+		} else if !e.opts.wants(section.name) {
 			continue
 		}
+		if e.skip[section.name] {
+			continue
+		}
+		if err := e.beginSection(section.name); err != nil {
+			return err
+		}
 		if err := section.fn(); err != nil {
-			return ExportSummary{}, err
+			return err
 		}
-	}
-	if opts.IncludeTrace {
-		if err := e.exportLedger(); err != nil {
-			return ExportSummary{}, err
+		if err := e.endSection(); err != nil {
+			return err
 		}
 	}
 
-	sum := hex.EncodeToString(hasher.Sum(nil))
-	footer, err := json.Marshal(exportRecord{Kind: exportKindFooter, Records: e.records, Checksum: sum})
+	e.sum = hex.EncodeToString(e.hasher.Sum(nil))
+	footer, err := json.Marshal(exportRecord{
+		Kind:     exportKindFooter,
+		Records:  e.records + e.baseRecords,
+		Checksum: e.sum,
+		Sections: e.sections,
+	})
 	if err != nil {
-		return ExportSummary{}, fmt.Errorf("tempest: export: encode footer: %w", err)
+		return fmt.Errorf("tempest: export: encode footer: %w", err)
 	}
-	if _, err := buffered.Write(append(footer, '\n')); err != nil {
-		return ExportSummary{}, fmt.Errorf("tempest: export: write footer: %w", err)
+	if _, err := e.out.Write(append(footer, '\n')); err != nil {
+		return fmt.Errorf("tempest: export: write footer: %w", err)
 	}
-	if err := buffered.Flush(); err != nil {
-		return ExportSummary{}, fmt.Errorf("tempest: export: write: %w", err)
-	}
+	return nil
+}
 
-	return ExportSummary{Records: e.records, Bytes: counted.n, Checksum: sum}, nil
+// exportSummary reports the finished container.
+func (e *exporter) exportSummary(bytes int64) ExportSummary {
+	return ExportSummary{Records: e.records + e.baseRecords, Bytes: bytes, Checksum: e.sum}
 }
 
 // exporter carries the state of one Export.
@@ -301,17 +373,37 @@ type exporter struct {
 	src     *Store
 	out     *bufio.Writer
 	payload io.Writer
+	hasher  hash.Hash
 	opts    ExportOptions
 	records int64
 	bytes   int64
+
+	// exportID identifies the container across resumes.
+	exportID string
+	// skipHeader is set when the payload starts with a resumed container's
+	// header, which is copied forward rather than rewritten.
+	skipHeader bool
+	// baseRecords is the number of records the copied prefix already holds, so
+	// the footer and the summary report the whole container.
+	baseRecords int64
+	// skip names the sections a resumed export may not rewrite.
+	skip map[string]bool
+	// section is the open section, with its own record hash and count.
+	section        string
+	sectionHash    hash.Hash
+	sectionRecords int64
+	sections       []exportSection
+	// sum is the payload checksum written to the footer.
+	sum string
 }
 
 func (e *exporter) writeHeader(flags uint16) error {
 	line, err := json.Marshal(exportRecord{
-		Kind:    exportKindHeader,
-		Format:  exportFormat,
-		Version: exportVersion,
-		Flags:   flags,
+		Kind:     exportKindHeader,
+		Format:   exportFormat,
+		Version:  exportVersion,
+		Flags:    flags,
+		ExportID: e.exportID,
 	})
 	if err != nil {
 		return fmt.Errorf("tempest: export: encode header: %w", err)
@@ -324,7 +416,10 @@ func (e *exporter) writeHeader(flags uint16) error {
 	return nil
 }
 
-func (e *exporter) writeRecord(rec exportRecord) error {
+// writeFraming writes a container line that is not a store record: it takes
+// part in the payload checksum and the byte count but not in the record count
+// or the open section's checksum.
+func (e *exporter) writeFraming(rec exportRecord) error {
 	if err := e.ctx.Err(); err != nil {
 		return err
 	}
@@ -335,6 +430,108 @@ func (e *exporter) writeRecord(rec exportRecord) error {
 	line = append(line, '\n')
 	if _, err := e.payload.Write(line); err != nil {
 		return fmt.Errorf("tempest: export: write: %w", err)
+	}
+	e.bytes += int64(len(line))
+	return nil
+}
+
+// beginSection opens a section and starts its record hash.
+func (e *exporter) beginSection(name string) error {
+	if err := e.writeFraming(exportRecord{Kind: exportKindSectionBegin, Section: name}); err != nil {
+		return err
+	}
+	e.section = name
+	e.sectionHash = sha256.New()
+	e.sectionRecords = 0
+	return nil
+}
+
+// endSection closes the open section, records its manifest entry and writes the
+// closing frame.
+func (e *exporter) endSection() error {
+	if e.section == "" {
+		return nil
+	}
+	entry := exportSection{
+		Name:     e.section,
+		Records:  e.sectionRecords,
+		Checksum: hex.EncodeToString(e.sectionHash.Sum(nil)),
+	}
+	rec := exportRecord{
+		Kind:     exportKindSectionEnd,
+		Section:  entry.Name,
+		Records:  entry.Records,
+		Checksum: entry.Checksum,
+	}
+	e.sections = append(e.sections, entry)
+	e.section = ""
+	e.sectionHash = nil
+	e.sectionRecords = 0
+	return e.writeFraming(rec)
+}
+
+// recordID is the stable identifier a Selector sees for a record.
+func recordID(rec exportRecord) string {
+	switch rec.Kind {
+	case exportKindDBRecord:
+		return rec.Type
+	case exportKindFSDir, exportKindFSFile, exportKindFSSymlink:
+		return rec.Path
+	case exportKindTSPoints, exportKindTSLabels, exportKindTSRetention:
+		if rec.Container != "" {
+			return rec.Container
+		}
+		return rec.Name
+	case exportKindVecCollection, exportKindVecPoints:
+		if rec.Container != "" {
+			return rec.Container
+		}
+		return rec.Name
+	case exportKindSearchIndex, exportKindSearchDocs, exportKindSearchTerms:
+		return rec.Name
+	case exportKindGraphDocument:
+		return rec.Name
+	case exportKindObject:
+		if rec.Bucket == "" {
+			return rec.Key
+		}
+		return rec.Bucket + "/" + rec.Key
+	case exportKindLedgerEvent:
+		if rec.Event != nil {
+			return rec.Event.Entity
+		}
+	}
+	return ""
+}
+
+// newExportID returns a random identifier that ties a resumed container to the
+// run that started it.
+func newExportID() (string, error) {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", fmt.Errorf("tempest: export: export id: %w", err)
+	}
+	return hex.EncodeToString(buf[:]), nil
+}
+
+func (e *exporter) writeRecord(rec exportRecord) error {
+	if err := e.ctx.Err(); err != nil {
+		return err
+	}
+	if e.opts.Selector != nil && !e.opts.Selector(rec.Kind, recordID(rec)) {
+		return nil
+	}
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return fmt.Errorf("tempest: export: encode %s record: %w", rec.Kind, err)
+	}
+	line = append(line, '\n')
+	if _, err := e.payload.Write(line); err != nil {
+		return fmt.Errorf("tempest: export: write: %w", err)
+	}
+	if e.sectionHash != nil {
+		e.sectionHash.Write(line)
+		e.sectionRecords++
 	}
 	e.records++
 	e.bytes += int64(len(line))
@@ -741,4 +938,260 @@ func (e *exporter) exportObjects() error {
 		}
 	}
 	return nil
+}
+
+// resumeState is what a previous container already holds.
+type resumeState struct {
+	// prefix is the byte range that stays valid: header plus every complete
+	// section, up to and including its section.end line.
+	prefix []byte
+	// exportID ties the resumed container to the run that started it.
+	exportID string
+	// done names the sections whose manifest entry is complete.
+	done map[string]bool
+	// records is the number of records the kept prefix already holds.
+	records int64
+	// complete reports a finished container: nothing is left to write.
+	complete bool
+	// summary is the finished container's summary when complete is set.
+	summary ExportSummary
+}
+
+// readResumeState parses an existing container far enough to resume it. A
+// malformed or tampered file fails instead of being partially trusted, and a
+// partial section is dropped: only the bytes up to the last section.end are
+// kept.
+func readResumeState(r io.Reader) (resumeState, error) {
+	state := resumeState{done: map[string]bool{}}
+	reader := bufio.NewReader(r)
+	hasher := sha256.New()
+	// complete accumulates the header and every finished section; pending holds
+	// the lines since the last section.end, so a partially written section is
+	// dropped when the file ends or turns out to be corrupt.
+	var (
+		complete []byte
+		pending  []byte
+		total    int64
+		seenHead bool
+		section  string
+		sectionH hash.Hash
+		sectionN int64
+		records  int64
+	)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if len(line) == 0 && err == io.EOF {
+			break
+		}
+		if err != nil && err != io.EOF {
+			return resumeState{}, fmt.Errorf("tempest: export resume: read: %w", err)
+		}
+		total += int64(len(line))
+
+		var rec exportRecord
+		if jsonErr := json.Unmarshal(bytes.TrimSpace(line), &rec); jsonErr != nil {
+			// A torn trailing line is the normal shape of an interrupted write.
+			if err == io.EOF {
+				break
+			}
+			return resumeState{}, fmt.Errorf("%w: %v", ErrExportFormat, jsonErr)
+		}
+
+		switch rec.Kind {
+		case exportKindHeader:
+			if seenHead {
+				return resumeState{}, fmt.Errorf("%w: duplicate header", ErrExportFormat)
+			}
+			if rec.Format != exportFormat {
+				return resumeState{}, ErrExportFormat
+			}
+			if rec.Version != exportVersion {
+				return resumeState{}, fmt.Errorf("%w: version %d", ErrExportVersion, rec.Version)
+			}
+			seenHead = true
+			state.exportID = rec.ExportID
+			hasher.Write(line)
+			pending = append(pending, line...)
+			continue
+		case exportKindSectionBegin:
+			if !seenHead || section != "" {
+				return resumeState{}, fmt.Errorf("%w: misordered section", ErrExportFormat)
+			}
+			section = rec.Section
+			sectionH = sha256.New()
+			sectionN = 0
+			pending = append(pending, line...)
+			continue
+		case exportKindSectionEnd:
+			if section == "" || rec.Section != section {
+				return resumeState{}, fmt.Errorf("%w: section end without begin", ErrExportFormat)
+			}
+			if rec.Checksum != hex.EncodeToString(sectionH.Sum(nil)) || rec.Records != sectionN {
+				return resumeState{}, ErrExportChecksum
+			}
+			hasher.Write(line)
+			pending = append(pending, line...)
+			complete = append(complete, pending...)
+			pending = nil
+			state.done[section] = true
+			state.records += sectionN
+			section = ""
+			sectionH = nil
+			continue
+		case exportKindFooter:
+			if !seenHead {
+				return resumeState{}, fmt.Errorf("%w: footer before header", ErrExportFormat)
+			}
+			if rec.Records != records || rec.Checksum != hex.EncodeToString(hasher.Sum(nil)) {
+				return resumeState{}, ErrExportChecksum
+			}
+			state.complete = true
+			state.summary = ExportSummary{Records: records, Bytes: total, Checksum: rec.Checksum}
+			return state, nil
+		}
+
+		if !seenHead {
+			return resumeState{}, fmt.Errorf("%w: record before header", ErrExportFormat)
+		}
+		hasher.Write(line)
+		pending = append(pending, line...)
+		records++
+		if sectionH != nil {
+			sectionH.Write(line)
+			sectionN++
+		}
+		if err == io.EOF {
+			break
+		}
+	}
+	if !seenHead {
+		return resumeState{}, fmt.Errorf("%w: missing header", ErrExportFormat)
+	}
+	state.prefix = complete
+	return state, nil
+}
+
+// ExportFile writes a container to path atomically: the bytes go to a temporary
+// sibling that is synced and renamed into place, so an interrupted export never
+// leaves a half-written container at path.
+//
+// With ExportOptions.Resume it continues the container already at path: the
+// sections its manifest marks complete are copied verbatim and skipped, a
+// partially written section is discarded, and only the missing sections are
+// exported, under the same export id. A complete container is returned as it
+// stands.
+func ExportFile(ctx context.Context, src *Store, path string, opts ExportOptions) (ExportSummary, error) {
+	if path == "" {
+		return ExportSummary{}, fmt.Errorf("%w: path is required", ErrInvalidOptions)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return ExportSummary{}, err
+	}
+
+	state := resumeState{}
+	if opts.Resume {
+		f, err := os.Open(path)
+		switch {
+		case err == nil:
+			state, err = readResumeState(f)
+			closeErr := f.Close()
+			if err != nil {
+				return ExportSummary{}, err
+			}
+			if closeErr != nil {
+				return ExportSummary{}, fmt.Errorf("tempest: export resume: %w", closeErr)
+			}
+			if state.complete {
+				return state.summary, nil
+			}
+		case errors.Is(err, os.ErrNotExist):
+			// Nothing to resume: write a fresh container.
+		default:
+			return ExportSummary{}, fmt.Errorf("tempest: export resume: %w", err)
+		}
+	}
+
+	if src == nil {
+		return ExportSummary{}, ErrClosed
+	}
+	flags := src.Flags()
+	src.mu.RLock()
+	defer src.mu.RUnlock()
+	if src.bs == nil {
+		return ExportSummary{}, ErrClosed
+	}
+	if src.vector != nil {
+		if err := src.vector.Flush(); err != nil && !errors.Is(err, vector.ErrClosed) {
+			return ExportSummary{}, fmt.Errorf("tempest: export: flush vec store: %w", err)
+		}
+	}
+
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".tempest-export-*")
+	if err != nil {
+		return ExportSummary{}, fmt.Errorf("tempest: export: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer func() {
+		if tmp != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	buffered := bufio.NewWriter(tmp)
+	hasher := sha256.New()
+	if len(state.prefix) > 0 {
+		if _, err := buffered.Write(state.prefix); err != nil {
+			return ExportSummary{}, fmt.Errorf("tempest: export resume: %w", err)
+		}
+		hasher.Write(state.prefix)
+	}
+
+	e := &exporter{
+		ctx:         ctx,
+		src:         src,
+		out:         buffered,
+		payload:     io.MultiWriter(buffered, hasher),
+		hasher:      hasher,
+		opts:        opts,
+		exportID:    state.exportID,
+		skip:        state.done,
+		skipHeader:  len(state.prefix) > 0,
+		baseRecords: state.records,
+	}
+	if e.exportID == "" {
+		id, err := newExportID()
+		if err != nil {
+			return ExportSummary{}, err
+		}
+		e.exportID = id
+	}
+	if err := e.run(flags); err != nil {
+		return ExportSummary{}, err
+	}
+	if err := buffered.Flush(); err != nil {
+		return ExportSummary{}, fmt.Errorf("tempest: export: write: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return ExportSummary{}, fmt.Errorf("tempest: export: sync: %w", err)
+	}
+	// Report the finished file size, which includes the footer the summary does
+	// not otherwise count.
+	info, err := tmp.Stat()
+	if err != nil {
+		return ExportSummary{}, fmt.Errorf("tempest: export: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return ExportSummary{}, fmt.Errorf("tempest: export: close: %w", err)
+	}
+	tmp = nil
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return ExportSummary{}, fmt.Errorf("tempest: export: %w", err)
+	}
+	return e.exportSummary(info.Size()), nil
 }

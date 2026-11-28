@@ -3,6 +3,7 @@ package tempest
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/malivvan/tempest/store/graphs"
+	"github.com/malivvan/tempest/store/ledger"
 	"github.com/malivvan/tempest/store/record/q"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
@@ -245,7 +247,7 @@ func TestImportRejectsIncompatibleVersion(t *testing.T) {
 	lines := bytes.SplitN(data, []byte("\n"), 2)
 	require.Len(t, lines, 2)
 
-	header := bytes.Replace(lines[0], []byte(`"version":1`), []byte(`"version":2`), 1)
+	header := bytes.Replace(lines[0], []byte(`"version":2`), []byte(`"version":99`), 1)
 	require.NotEqual(t, lines[0], header)
 	mutated := append(append([]byte{}, header...), '\n')
 	mutated = append(mutated, lines[1]...)
@@ -545,4 +547,313 @@ func TestImportSearchCustomTokenizerFails(t *testing.T) {
 	count, err := imported.Count(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
+}
+
+// sectionEndOffset returns the byte offset just after the nth section.end line,
+// or 0 when the container has fewer sections.
+func sectionEndOffset(data []byte, n int) int {
+	offset, seen := 0, 0
+	for offset < len(data) {
+		i := bytes.IndexByte(data[offset:], '\n')
+		if i < 0 {
+			return 0
+		}
+		line := data[offset : offset+i+1]
+		offset += i + 1
+		if bytes.Contains(line, []byte(`"kind":"section.end"`)) {
+			seen++
+			if seen == n {
+				return offset
+			}
+		}
+	}
+	return 0
+}
+
+func TestExportFileResumeSkipsCompletedSections(t *testing.T) {
+	ctx := context.Background()
+	src := mustOpen(t, filepath.Join(t.TempDir(), "source.db"), "pw")
+	defer func() { require.NoError(t, src.Close()) }()
+	seedExportStore(t, src)
+
+	dir := t.TempDir()
+	full := filepath.Join(dir, "full.ndjson")
+	fullSummary, err := ExportFile(ctx, src, full, ExportOptions{RecordTypes: []any{&exportTestRecord{}}})
+	require.NoError(t, err)
+	require.Positive(t, fullSummary.Records)
+
+	data, err := os.ReadFile(full)
+	require.NoError(t, err)
+	cut := sectionEndOffset(data, 1)
+	require.Positive(t, cut, "the container must frame its sections")
+	require.Less(t, cut, len(data))
+
+	// An interrupted export: the header and the first section are complete.
+	partial := filepath.Join(dir, "partial.ndjson")
+	require.NoError(t, os.WriteFile(partial, data[:cut], 0o600))
+
+	resumed, err := ExportFile(ctx, src, partial, ExportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+		Resume:      true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, fullSummary.Records, resumed.Records, "resume must not duplicate or drop records")
+
+	// The resumed container is complete and imports into a fresh store.
+	dst := mustOpen(t, filepath.Join(dir, "target.db"), "pw")
+	defer func() { require.NoError(t, dst.Close()) }()
+	file, err := os.Open(partial)
+	require.NoError(t, err)
+	defer func() { _ = file.Close() }()
+	imported, err := Import(ctx, dst, file, ImportOptions{RecordTypes: []any{&exportTestRecord{}}})
+	require.NoError(t, err)
+	require.Equal(t, fullSummary.Records, imported.Records)
+	verifyExportStore(t, dst)
+}
+
+func TestExportFileResumeDiscardsPartialSection(t *testing.T) {
+	ctx := context.Background()
+	src := mustOpen(t, filepath.Join(t.TempDir(), "source.db"), "pw")
+	defer func() { require.NoError(t, src.Close()) }()
+	seedExportStore(t, src)
+
+	dir := t.TempDir()
+	full := filepath.Join(dir, "full.ndjson")
+	fullSummary, err := ExportFile(ctx, src, full, ExportOptions{RecordTypes: []any{&exportTestRecord{}}})
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(full)
+	require.NoError(t, err)
+	firstEnd := sectionEndOffset(data, 1)
+	require.Positive(t, firstEnd)
+
+	// Cut inside the second section, in the middle of a line, which is what an
+	// interrupted write leaves behind.
+	partial := filepath.Join(dir, "partial.ndjson")
+	require.NoError(t, os.WriteFile(partial, data[:firstEnd+7], 0o600))
+
+	resumed, err := ExportFile(ctx, src, partial, ExportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+		Resume:      true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, fullSummary.Records, resumed.Records, "the partial section must be written again, not duplicated")
+
+	dst := mustOpen(t, filepath.Join(dir, "target.db"), "pw")
+	defer func() { require.NoError(t, dst.Close()) }()
+	file, err := os.Open(partial)
+	require.NoError(t, err)
+	defer func() { _ = file.Close() }()
+	_, err = Import(ctx, dst, file, ImportOptions{RecordTypes: []any{&exportTestRecord{}}})
+	require.NoError(t, err)
+}
+
+func TestExportFileResumeRejectsTamperedSection(t *testing.T) {
+	ctx := context.Background()
+	src := mustOpen(t, filepath.Join(t.TempDir(), "source.db"), "pw")
+	defer func() { require.NoError(t, src.Close()) }()
+	seedExportStore(t, src)
+
+	dir := t.TempDir()
+	full := filepath.Join(dir, "full.ndjson")
+	_, err := ExportFile(ctx, src, full, ExportOptions{RecordTypes: []any{&exportTestRecord{}}})
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(full)
+	require.NoError(t, err)
+	cut := sectionEndOffset(data, 1)
+	require.Positive(t, cut)
+
+	// A completed section whose bytes no longer match its checksum is never
+	// copied forward: resume fails instead of trusting it.
+	tampered := append([]byte(nil), data[:cut]...)
+	at := bytes.Index(tampered, []byte(`"data":"`))
+	require.Positive(t, at)
+	at += len(`"data":"`)
+	if tampered[at] == 'A' {
+		tampered[at] = 'B'
+	} else {
+		tampered[at] = 'A'
+	}
+	partial := filepath.Join(dir, "partial.ndjson")
+	require.NoError(t, os.WriteFile(partial, tampered, 0o600))
+
+	_, err = ExportFile(ctx, src, partial, ExportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+		Resume:      true,
+	})
+	require.ErrorIs(t, err, ErrExportChecksum)
+}
+
+func TestExportSelectorFiltersRecords(t *testing.T) {
+	ctx := context.Background()
+	src := mustOpen(t, filepath.Join(t.TempDir(), "source.db"), "pw")
+	defer func() { require.NoError(t, src.Close()) }()
+	seedExportStore(t, src)
+
+	var buf bytes.Buffer
+	summary, err := Export(ctx, src, &buf, ExportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+		Selector: func(kind, id string) bool {
+			// Drop the time-series points while keeping labels and retention.
+			return kind != exportKindTSPoints
+		},
+	})
+	require.NoError(t, err)
+	require.Positive(t, summary.Records)
+
+	dst := mustOpen(t, filepath.Join(t.TempDir(), "target.db"), "pw")
+	defer func() { require.NoError(t, dst.Close()) }()
+	_, err = Import(ctx, dst, bytes.NewReader(buf.Bytes()), ImportOptions{RecordTypes: []any{&exportTestRecord{}}})
+	require.NoError(t, err)
+
+	points, err := dst.Series().Series("cpu").Range(ctx, 0, 10)
+	require.NoError(t, err)
+	require.Empty(t, points, "selected-out records must not be exported")
+	labels, err := dst.Series().Series("cpu").Labels(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "a", labels["host"], "unselected records still export")
+
+	// The id a selector sees is stable per kind.
+	var ids []string
+	_, err = Export(ctx, src, &bytes.Buffer{}, ExportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+		Selector: func(kind, id string) bool {
+			ids = append(ids, kind+"="+id)
+			return false
+		},
+	})
+	require.NoError(t, err)
+	require.Contains(t, ids, exportKindTSPoints+"=cpu")
+	require.Contains(t, ids, exportKindFSFile+"=/reports/2026/q1.txt")
+}
+
+// mustOpenTraced opens a plaintext store with the full trace enabled, so the
+// ledger has events to export.
+func mustOpenTraced(t *testing.T, path, password string) *Store {
+	t.Helper()
+	store, err := Open(context.Background(), path, 0o600, &Options{
+		Password:   password,
+		Plaintext:  true,
+		KDFTime:    FastKDFTime,
+		KDFMemory:  FastKDFMemory,
+		KDFThreads: FastKDFThreads,
+		Trace:      TraceAll,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	return store
+}
+
+func TestExportIncludeTraceRoundTripsVerifiable(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	src := mustOpenTraced(t, filepath.Join(dir, "source.db"), "pw")
+	seedExportStore(t, src)
+
+	srcTrace, err := src.VerifyTrace()
+	require.NoError(t, err)
+	require.Positive(t, srcTrace.Count)
+
+	path := filepath.Join(dir, "trace.ndjson")
+	summary, err := ExportFile(ctx, src, path, ExportOptions{
+		RecordTypes:  []any{&exportTestRecord{}},
+		IncludeTrace: true,
+	})
+	require.NoError(t, err)
+	require.Positive(t, summary.Records)
+
+	dst := mustOpenTraced(t, filepath.Join(dir, "target.db"), "pw")
+	file, err := os.Open(path)
+	require.NoError(t, err)
+	defer func() { _ = file.Close() }()
+	_, err = Import(ctx, dst, file, ImportOptions{RecordTypes: []any{&exportTestRecord{}}})
+	require.NoError(t, err)
+
+	// The exported events are portable: the destination re-signs them and also
+	// traces its own import writes, so the chain tip and count differ, but the
+	// chain verifies and every source event is present.
+	dstTrace, err := dst.VerifyTrace()
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, dstTrace.Count, srcTrace.Count)
+	require.NotEmpty(t, dstTrace.Tip)
+
+	srcEvents, err := ledger.QueryEvents(ctx, src.bs, ledger.EventFilter{}, 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, srcEvents)
+	dstEvents, err := ledger.QueryEvents(ctx, dst.bs, ledger.EventFilter{}, 0)
+	require.NoError(t, err)
+	present := make(map[string]bool, len(dstEvents))
+	for _, event := range dstEvents {
+		present[event.Store+"|"+event.Op+"|"+event.Entity+"|"+hex.EncodeToString(event.Digest)] = true
+	}
+	for _, event := range srcEvents {
+		key := event.Store + "|" + event.Op + "|" + event.Entity + "|" + hex.EncodeToString(event.Digest)
+		require.True(t, present[key], "exported event %s is missing from the destination", key)
+	}
+}
+
+func TestImportDryRunRejectsTamperedSection(t *testing.T) {
+	data := exportTestData(t)
+	at := bytes.Index(data, []byte(`"kind":"section.end"`))
+	require.Positive(t, at)
+	sum := bytes.Index(data[at:], []byte(`"sha256":"`))
+	require.Positive(t, sum)
+	pos := at + sum + len(`"sha256":"`)
+	tampered := append([]byte(nil), data...)
+	if tampered[pos] == 'a' {
+		tampered[pos] = 'b'
+	} else {
+		tampered[pos] = 'a'
+	}
+
+	_, err := Import(context.Background(), nil, bytes.NewReader(tampered), ImportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+		DryRun:      true,
+	})
+	require.ErrorIs(t, err, ErrExportChecksum)
+}
+
+func TestSelectiveExportReproduces(t *testing.T) {
+	ctx := context.Background()
+	src := mustOpen(t, filepath.Join(t.TempDir(), "source.db"), "pw")
+	defer func() { require.NoError(t, src.Close()) }()
+	seedExportStore(t, src)
+
+	selector := func(kind, id string) bool { return kind != exportKindTSPoints }
+	var first, second bytes.Buffer
+	firstSummary, err := Export(ctx, src, &first, ExportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+		Selector:    selector,
+	})
+	require.NoError(t, err)
+	_, err = Export(ctx, src, &second, ExportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+		Selector:    selector,
+	})
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(first.Bytes(), second.Bytes()), "a selective export must be reproducible")
+
+	dst := mustOpen(t, filepath.Join(t.TempDir(), "target.db"), "pw")
+	defer func() { require.NoError(t, dst.Close()) }()
+	imported, err := Import(ctx, dst, bytes.NewReader(first.Bytes()), ImportOptions{
+		RecordTypes: []any{&exportTestRecord{}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, firstSummary.Records, imported.Records)
+
+	// The selection reproduces exactly: everything but the points is there.
+	var rec exportTestRecord
+	require.NoError(t, dst.Record().Select(q.Eq("Name", "alice")).First(ctx, &rec))
+	vfs, err := dst.Fstree().Open("docs")
+	require.NoError(t, err)
+	data, err := vfs.ReadFile("/reports/2026/q1.txt")
+	require.NoError(t, err)
+	require.Equal(t, "first quarter", string(data))
+	points, err := dst.Series().Series("cpu").Range(ctx, 0, 10)
+	require.NoError(t, err)
+	require.Empty(t, points, "the selector excluded the points")
+	labels, err := dst.Series().Series("cpu").Labels(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "a", labels["host"])
 }
