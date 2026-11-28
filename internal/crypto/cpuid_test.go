@@ -1,4 +1,4 @@
-package cpuid
+package crypto
 
 import "testing"
 

@@ -6,12 +6,13 @@
 
 package blake2b
 
-import "github.com/malivvan/tempest/internal/cpuid"
-
-func init() {
-	useAVX2 = cpuid.X86.HasAVX2
-	useAVX = cpuid.X86.HasAVX
-	useSSE4 = cpuid.X86.HasSSE41
+// SetCPUFeatures records the x86 features the parent package detected. The
+// parent calls it from its own init: a child package cannot import its parent,
+// so detection lives in crypto and is pushed down here.
+func SetCPUFeatures(avx, avx2, sse41 bool) {
+	useAVX = avx
+	useAVX2 = avx2
+	useSSE4 = sse41
 }
 
 //go:noescape

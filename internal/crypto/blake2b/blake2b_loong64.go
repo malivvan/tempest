@@ -6,13 +6,18 @@
 
 package blake2b
 
-import "github.com/malivvan/tempest/internal/cpuid"
-
 //go:noescape
 func hashBlocksVX(h *[8]uint64, c *[2]uint64, flag uint64, blocks []byte)
 
+// useLSX reports whether the LSX vector implementation is enabled. The parent
+// package sets it from its detected features.
+var useLSX bool
+
+// SetLSX records whether LSX is available.
+func SetLSX(on bool) { useLSX = on }
+
 func hashBlocks(h *[8]uint64, c *[2]uint64, flag uint64, blocks []byte) {
-	if cpuid.Loong64.HasLSX {
+	if useLSX {
 		hashBlocksVX(h, c, flag, blocks)
 	} else {
 		hashBlocksGeneric(h, c, flag, blocks)

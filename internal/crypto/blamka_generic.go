@@ -7,7 +7,7 @@ package crypto
 var useSSE4 bool
 
 // useLSX reports whether the loong64 LSX vector implementation should be
-// used. It is set from cpuid.Loong64.HasLSX in blamka_loong64.go's init().
+// used. It is set from Loong64.HasLSX in blamka_loong64.go's init().
 var useLSX bool
 
 // processBlockGeneric is the portable implementation of processBlock. It is

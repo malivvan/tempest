@@ -6,10 +6,8 @@
 
 package crypto
 
-import "github.com/malivvan/tempest/internal/cpuid"
-
 func init() {
-	useSSE4 = cpuid.X86.HasSSE41
+	useSSE4 = X86.HasSSE41
 }
 
 //go:noescape

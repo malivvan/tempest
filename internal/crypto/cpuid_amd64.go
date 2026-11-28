@@ -4,7 +4,7 @@
 
 //go:build amd64 && gc
 
-package cpuid
+package crypto
 
 // cpuid and xgetbv are implemented in cpu_amd64.s.
 func cpuid(eaxArg, ecxArg uint32) (eax, ebx, ecx, edx uint32)
