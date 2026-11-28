@@ -315,8 +315,8 @@ func checkFormatVersion(b *fsBucket) error {
 	if len(raw) != 8 {
 		return fmt.Errorf("%w: malformed version marker", ErrIncompatibleVersion)
 	}
-	if v := binary.BigEndian.Uint64(raw); v != FormatVersion && v != FormatVersionOutsourced {
-		return fmt.Errorf("%w: filesystem format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersion)
+	if v := binary.BigEndian.Uint64(raw); v != FormatVersion && v != FormatVersionOutsourced && v != FormatVersionSnapshots {
+		return fmt.Errorf("%w: filesystem format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionSnapshots)
 	}
 	return nil
 }

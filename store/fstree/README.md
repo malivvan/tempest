@@ -227,6 +227,46 @@ err = sm.Delete("daily")
 err = sm.ReleaseAll()
 ```
 
+### Durable snapshots
+
+`Store.CreateSnapshot` takes a point-in-time snapshot that survives a restart:
+
+```go
+info, err := store.CreateSnapshot(ctx, "docs", fstree.SnapshotOptions{
+	Name: "before-import",           // optional label
+	TTL:  24 * time.Hour,            // optional: PruneSnapshots may reclaim it later
+	From: previousID,                // optional: record lineage
+})
+
+list, err := store.Snapshots(ctx, "docs")
+err = store.RestoreSnapshot(ctx, "docs", info.ID, fstree.RestoreOptions{SnapshotCurrent: true})
+versions, err := fs.FileHistory(ctx, "/reports/2026/q1.txt", 10)
+pruned, err := store.PruneSnapshots(ctx, "docs", time.Now())
+err = store.DeleteSnapshot(ctx, "docs", info.ID)
+```
+
+- A snapshot copies the inode records, the directory index, the symlink targets
+  and the ordered content hashes of every file, and pins those chunks, so it keeps
+  reading after the live files change. Content is shared by hash with the live
+  filesystem and with the other snapshots, so a snapshot costs hash lists rather
+  than a copy of the content.
+- Snapshots are persisted in a `snapshots/` bucket inside the filesystem and are
+  still listed after a reopen. They need the content-addressed layout
+  (`Config.Dedup`); any other layout returns `ErrSnapshotUnsupported`.
+- The first snapshot raises the filesystem to `FormatVersionSnapshots` (3), so a
+  build without snapshot support refuses it instead of restoring an empty
+  filesystem.
+- `RestoreSnapshot` replaces the live tree with the snapshot's, releases the live
+  chunk references and takes the snapshot's again, so reference counts stay
+  exact. Run it on a quiesced filesystem; `SnapshotCurrent` snapshots the live
+  state first so the restore can be undone.
+- `FileHistory` reports one version per snapshot that contained a path, newest
+  first: inode, size, mode, mtime and a content hash over its chunk list. A
+  version is recorded only when a snapshot is taken.
+- `PruneSnapshots` drops the snapshots whose `TTL` has passed and releases the
+  chunks only they referenced — a chunk the live files or another snapshot still
+  uses survives. `DeleteSnapshot` drops one snapshot explicitly.
+
 ## Inode cache
 
 Each file system keeps a thread-safe LRU cache of inodes (1000 entries by

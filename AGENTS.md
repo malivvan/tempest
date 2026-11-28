@@ -276,8 +276,20 @@ chunks/       optional independently sealed content chunks
   the filesystem stays readable.
 - Each `FS` maintains an inode cache (default 1000 entries, LRU eviction) for
   reads. The cache is not part of the persisted format.
-- Snapshots materialize inodes and content into memory and release the bbolt
-  read transaction immediately, so a snapshot never pins the database mmap.
+- An in-memory `Snapshot` materializes inodes and content and releases the bbolt
+  read transaction immediately, so it never pins the database mmap. Durable
+  snapshots are a different thing: `Store.CreateSnapshot` persists one bucket per
+  snapshot under `snapshots/` (inodes, the `dirents` directory index, symlink
+  targets, the ordered content hashes per inode, and a sealed manifest), pins the
+  chunks it references with `bumpChunkRef`, and raises the filesystem to
+  `FormatVersionSnapshots` (3) on the first one. They need `Config.Dedup`
+  (content-addressed chunks) and return `ErrSnapshotUnsupported` otherwise.
+  `RestoreSnapshot` releases the live chunk references, restores the snapshot's
+  state and takes its references again; `FileHistory` walks each snapshot's own
+  directory index to report per-path versions; `PruneSnapshots` drops snapshots
+  past their TTL and reclaims only the chunks nothing else uses. A directory inode
+  carries no children, so a snapshot without the `dirents` copy would restore an
+  unreadable tree — that is why the index is captured.
 
 ### series layout
 
