@@ -119,3 +119,71 @@ func TestScopeZeroValueSearch(b *testing.T) {
 		b.Fatalf("Search = %v, %v", hits, err)
 	}
 }
+
+func TestScopeSurvivesRotationAndExport(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	s, _ := testStore(t, Config{Secret: key, EncryptValues: true})
+	ctx := context.Background()
+
+	idx, err := s.Open("docs", Config{Scope: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if err := idx.Upsert(scopeCtx("alice"), "a1", "alpha secret"); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+
+	// The scope fields live in the sealed document record, so rotation and
+	// verification must cover them without an extra walker.
+	next := make([]byte, 32)
+	for i := range next {
+		next[i] = byte(i + 100)
+	}
+	if err := s.RotateAll(ctx, next); err != nil {
+		t.Fatalf("RotateAll: %v", err)
+	}
+	if err := s.VerifyAll(ctx); err != nil {
+		t.Fatalf("VerifyAll: %v", err)
+	}
+	rotated, err := s.Open("docs", Config{Scope: true})
+	if err != nil {
+		t.Fatalf("reopen after rotation: %v", err)
+	}
+	if hits, err := rotated.Search(scopeCtx("alice"), "secret", 10); err != nil || len(hits) != 1 {
+		t.Fatalf("Search after rotation = %v, %v", hits, err)
+	}
+	if hits, err := rotated.Search(scopeCtx("bob"), "secret", 10); err != nil || len(hits) != 0 {
+		t.Fatalf("Search after rotation leaked to bob: %v, %v", hits, err)
+	}
+
+	// The exported snapshot carries the ownership and the scope mode.
+	meta, err := rotated.Meta(ctx)
+	if err != nil {
+		t.Fatalf("Meta: %v", err)
+	}
+	docs, err := rotated.Docs(ctx)
+	if err != nil {
+		t.Fatalf("Docs: %v", err)
+	}
+	if !meta.Scope || len(docs) != 1 || docs[0].Tenant != "acme" || docs[0].Subject != "alice" {
+		t.Fatalf("export snapshot lost ownership: %+v %+v", meta, docs)
+	}
+	terms, err := rotated.Terms(ctx)
+	if err != nil {
+		t.Fatalf("Terms: %v", err)
+	}
+	restored, _ := testStore(t, Config{Secret: key, EncryptValues: true})
+	if err := restored.RestoreIndex(ctx, "docs", Config{}, meta, docs, terms); err != nil {
+		t.Fatalf("RestoreIndex: %v", err)
+	}
+	back, err := restored.Open("docs", Config{Scope: true})
+	if err != nil {
+		t.Fatalf("reopen restored: %v", err)
+	}
+	if hits, err := back.Search(scopeCtx("alice"), "secret", 10); err != nil || len(hits) != 1 {
+		t.Fatalf("Search after restore = %v, %v", hits, err)
+	}
+}

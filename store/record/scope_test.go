@@ -283,3 +283,38 @@ func TestScopeConcurrentIsolation(t *testing.T) {
 		require.NoError(t, <-done)
 	}
 }
+
+func TestScopeSurvivesRotation(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "scope-rotate.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = bdb.Close() })
+	store, err := Open(context.Background(), bdb, Config{
+		Secret:        key,
+		EncryptValues: true,
+		ScopeFields:   ScopeFields{Tenant: "Tenant", Subject: "Subject", Visible: "Visible"},
+	})
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	require.NoError(t, store.Save(bobCtx(ctx), &scopeNote{ID: "n1", Title: "x"}))
+
+	// The ownership lives in the sealed record value, so rotation and
+	// verification cover it without an extra walker.
+	next := make([]byte, 32)
+	for i := range next {
+		next[i] = byte(i + 100)
+	}
+	require.NoError(t, store.RotateAll(ctx, next))
+	require.NoError(t, store.VerifyAll(ctx))
+
+	var loaded scopeNote
+	require.NoError(t, store.One(bobCtx(ctx), "ID", "n1", &loaded))
+	require.Equal(t, "bob", loaded.Subject)
+	var aliceView []scopeNote
+	require.NoError(t, store.All(aliceCtx(ctx), &aliceView))
+	require.Empty(t, aliceView)
+}

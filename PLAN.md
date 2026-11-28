@@ -24,7 +24,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 
 | Gap | Status | Note |
 |---|---|---|
-| GAP-01 | in progress | `record` (ScopeFields + `CapScope` + read/write predicates), `search` (format 4, doc scope, per-hit filter) and `object` (format 3, record scope, per-read filter) landed; `vector` needs a context-aware API decision, then the root passthrough and cross-store tests |
+| GAP-01 | done | `Scope`/`ScopeFields` + `CapScope` in `record`, format 4 in `search`, format 3 in `object`, payload keys + context-aware entry points in `vector`, root `Options.Scope`, rotation/export coverage and the cross-store acceptance tests |
 | GAP-02 | pending | |
 | GAP-03 | done | cross-store `Forget` (record history, vectors, search, graph versions, objects, fstree) and `Orphans` repair |
 | GAP-04 | done | record, vector and search expiry (`SetExpiry`/`Expiry`/`SweepExpired`), fail-closed format/capability markers |

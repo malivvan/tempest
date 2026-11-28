@@ -167,6 +167,21 @@ type Dedup struct {
 	Objects bool
 }
 
+// ScopeOptions selects which sub-stores enforce the context ownership scope.
+// Its zero value disables scoping everywhere, which keeps the on-disk layout of
+// every store byte-identical to a build without scoping.
+type ScopeOptions struct {
+	// Record names the tenant, subject and visibility fields on every mapped
+	// type. A zero value leaves the record store unscoped.
+	Record record.ScopeFields
+	// Search, Object and Vector enable scoping for those stores, which stamp
+	// and filter the reserved keys they own. Vector scoping applies to every
+	// collection created through the store.
+	Search bool
+	Object bool
+	Vector bool
+}
+
 // Options configures Open.
 //
 // Password is required and is never stored: it is stretched with Argon2id and
@@ -224,6 +239,12 @@ type Options struct {
 	// metrics.Observer to forward to Prometheus, OpenTelemetry or anything
 	// else. See the metrics package for the metric names and labels.
 	Metrics metrics.Observer
+
+	// Scope opts each sub-store into store-enforced ownership. The record store
+	// names the struct fields that carry the scope; the other stores stamp and
+	// filter the reserved keys they own. A scoped store fails closed without a
+	// context scope (see record.WithScope).
+	Scope ScopeOptions
 
 	// Compression selects Zstd compression for the sub-stores' values. Zero
 	// disables it.
@@ -616,6 +637,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		Expiry:          options.Expiry,
 		Tombstone:       options.Tombstone,
 		History:         options.History,
+		ScopeFields:     options.Scope.Record,
 		Schemas:         options.RecordSchemas,
 		Trace:           traceSink(TraceRecord),
 		Metrics:         options.Metrics,
@@ -651,6 +673,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.search, err = search.Open(ctx, bdb, search.Config{
 		Root:          namedRoot(bucket.SEARCH),
+		Scope:         options.Scope.Search,
 		Secret:        keys.Search,
 		EncryptValues: system.HasFlag(md.Flags, EncryptRecordValues),
 		Compress:      options.Compression.Enable,
@@ -677,6 +700,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.object, err = object.Open(ctx, bdb, object.Config{
 		Root:          namedRoot(bucket.OBJECT),
+		Scope:         options.Scope.Object,
 		Secret:        keys.Object,
 		EncryptValues: system.HasFlag(md.Flags, EncryptObjectValues) || system.HasFlag(md.Flags, EncryptRecordValues),
 		Dedup:         options.Dedup.Objects,
@@ -690,6 +714,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.vector, err = vector.Open(ctx, bdb, vector.Config{
 		Root:                   namedRoot(bucket.VECTOR),
+		Scope:                  options.Scope.Vector,
 		Secret:                 keys.Vector,
 		UseQuant:               options.UseQuant,
 		Quantizer:              options.Quantizer,

@@ -117,7 +117,15 @@ the store's root bucket in that transaction and never commits or rolls back.
 ### Ownership scope
 
 `record.Config.ScopeFields` names the three string fields (tenant, subject,
-visibility) that carry ownership on every mapped type. Nothing new is stored:
+visibility) that carry ownership on every mapped type. The other stores carry the
+same ownership in the keys they own: `search` in the document record (format 4,
+`FormatVersionScope`), `object` in the object record (format 3,
+`FormatVersionScoped`) and `vector` in the reserved payload keys
+`__tenant__`/`__subject__`/`__visibility__` with `CollectionMeta.Scope`
+recording the mode. `vector` had no context in its API, so scoping uses the
+context-aware entry points (`UpsertContext`, `SearchContext`, `GetContext`,
+`GetPointsByFilterContext`) and its context-less methods fail closed with
+`ErrScopeRequired`. The root wires all four through `Options.Scope`. Nothing new is stored:
 the scope lives in the caller's own fields, so a store without `ScopeFields`
 keeps its byte-identical layout. The enforcement points are `node.save` (stamp
 from the context scope, preserve the owner on update, refuse to overwrite a
@@ -129,7 +137,9 @@ so a key-only sink cannot skip it. The first scoped write sets `CapScope` in
 `__database/capabilities`, `knownCapabilities` includes it so an older build
 refuses the store, and opening a scoped store without `ScopeFields` fails with
 `ErrScopeRequired`. Invisible records read as `ErrNotFound`, never as
-forbidden, so a scoped store cannot be used to probe another scope's IDs.
+forbidden, so a scoped store cannot be used to probe another scope's IDs. Search
+and object do the same (`ErrNotFound`/`os.ErrNotExist`). The predicate is shared
+by every store, so one `scope.With` context drives a cross-store write.
 
 ### fstree layout
 

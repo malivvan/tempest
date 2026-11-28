@@ -1,6 +1,7 @@
 package vector
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -43,6 +44,10 @@ type Collection struct {
 	// model stamps. Both are set when the collection is opened.
 	allowMixed bool
 	mixed      bool
+
+	// scope reports whether the collection stamps and filters ownership scope.
+	// It is fixed at open and validated against the persisted metadata.
+	scope bool
 }
 
 // DefaultFlushThreshold is the default write-buffer threshold in points. Once
@@ -75,6 +80,10 @@ type CollectionOptions struct {
 	// AllowMixedModels lets Search run when points carry different embedding
 	// model stamps. It is saved with the collection.
 	AllowMixedModels bool
+	// Scope opts into store-enforced ownership: the Context methods stamp the
+	// context scope on each point and return only the points the reading scope
+	// may see. The context-less methods then fail closed with ErrScopeRequired.
+	Scope bool
 }
 
 // resolve validates the options and fills in defaults.
@@ -139,6 +148,9 @@ func (s *Store) NewCollectionWithParams(name string, vectorLen int, metric Dista
 // NewCollectionWithOptions initializes a collection from validated options. It
 // is the single constructor behind NewCollection and NewCollectionWithParams.
 func (s *Store) NewCollectionWithOptions(opts CollectionOptions) (*Collection, error) {
+	if s != nil && s.scope {
+		opts.Scope = true
+	}
 	opts, err := opts.resolve()
 	if err != nil {
 		return nil, err
@@ -202,6 +214,9 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 			if existing.FormatVersion > 0 {
 				formatVersion = existing.FormatVersion
 			}
+			if existing.Scope != opts.Scope {
+				return nil, fmt.Errorf("%w: collection %q was created with Scope=%t", ErrInvalidConfig, name, existing.Scope)
+			}
 			existingModel = existing.Model
 			existingAllow = existing.AllowMixedModels
 		case errors.Is(metaErr, ErrMetadataNotFound):
@@ -245,6 +260,7 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 		}
 		col.allowMixed = existingAllow || opts.AllowMixedModels
 		col.mixed = mixedCollection && !col.allowMixed
+		col.scope = opts.Scope
 
 		// Save collection metadata last, once the configuration is known to be
 		// consistent with what is stored.
@@ -259,6 +275,7 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 			SchemaFingerprint: StoredPointSchemaFingerprint,
 			Model:             existingModel,
 			AllowMixedModels:  existingAllow || opts.AllowMixedModels,
+			Scope:             opts.Scope,
 		}
 		if !s.readOnly {
 			if err := s.SaveCollectionMeta(name, meta); err != nil {
@@ -281,8 +298,36 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 //
 // Points are first written to the memory index, then buffered for bbolt persistence.
 // Returns an error if any point has an invalid vector length or if persistence fails.
-func (c *Collection) Upsert(points []PointStruct) error {
+// UpsertContext adds or updates points, stamping the calling scope on each one.
+// It is the scoped entry point: a point that belongs to another scope is
+// refused with scope.ErrDenied instead of being taken over.
+func (c *Collection) UpsertContext(ctx context.Context, points []PointStruct) error {
+	sc, err := c.scopeCheck(ctx)
+	if err != nil {
+		return err
+	}
+	// The caller's payload is validated before the store stamps its own
+	// reserved keys onto it.
 	if err := validatePayloadKeys(points); err != nil {
+		return err
+	}
+	if c.scope {
+		if points, err = c.stampPoints(sc, points); err != nil {
+			return err
+		}
+	}
+	return c.upsert(points)
+}
+
+func (c *Collection) Upsert(points []PointStruct) error {
+	if c.scope {
+		return ErrScopeRequired
+	}
+	return c.upsert(points)
+}
+
+func (c *Collection) upsert(points []PointStruct) error {
+	if err := validatePayloadKeysFor(points, c.scope); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -469,7 +514,28 @@ func (c *Collection) Pending() int {
 // Search performs a similarity search using the underlying VectorIndex.
 // It finds the topK nearest neighbors to the query vector, optionally filtered by payload.
 // Returns an error if the query vector dimension doesn't match the collection.
+// SearchContext is Search for a scoped collection: it returns only the points
+// the calling scope may read.
+func (c *Collection) SearchContext(ctx context.Context, queryVector []float32, filter *Filter, topK int) ([]ScoredPoint, error) {
+	sc, err := c.scopeCheck(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hits, err := c.search(queryVector, filter, topK)
+	if err != nil || !c.scope {
+		return hits, err
+	}
+	return keepScopedScored(hits, sc), nil
+}
+
 func (c *Collection) Search(queryVector []float32, filter *Filter, topK int) ([]ScoredPoint, error) {
+	if c.scope {
+		return nil, ErrScopeRequired
+	}
+	return c.search(queryVector, filter, topK)
+}
+
+func (c *Collection) search(queryVector []float32, filter *Filter, topK int) ([]ScoredPoint, error) {
 	if len(queryVector) != c.VectorLen {
 		return nil, fmt.Errorf("query vector length mismatch: expected %d, got %d", c.VectorLen, len(queryVector))
 	}
@@ -519,7 +585,27 @@ func (c *Collection) Count() int {
 }
 
 // GetPointsByFilter returns all points with full payload and vectors that match the given filter.
+// GetPointsByFilterContext is GetPointsByFilter for a scoped collection.
+func (c *Collection) GetPointsByFilterContext(ctx context.Context, filter *Filter) ([]PointStruct, error) {
+	sc, err := c.scopeCheck(ctx)
+	if err != nil {
+		return nil, err
+	}
+	points, err := c.getPointsByFilter(filter)
+	if err != nil || !c.scope {
+		return points, err
+	}
+	return keepScopedPoints(points, sc), nil
+}
+
 func (c *Collection) GetPointsByFilter(filter *Filter) ([]PointStruct, error) {
+	if c.scope {
+		return nil, ErrScopeRequired
+	}
+	return c.getPointsByFilter(filter)
+}
+
+func (c *Collection) getPointsByFilter(filter *Filter) ([]PointStruct, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if c.closed {
@@ -533,7 +619,30 @@ func (c *Collection) GetPointsByFilter(filter *Filter) ([]PointStruct, error) {
 // Get returns the point with the given ID, or ErrPointNotFound. It reads the
 // in-memory index, so it also sees upserts that are buffered but not yet
 // flushed to disk.
+// GetContext is Get for a scoped collection.
+func (c *Collection) GetContext(ctx context.Context, id string) (*PointStruct, error) {
+	sc, err := c.scopeCheck(ctx)
+	if err != nil {
+		return nil, err
+	}
+	point, err := c.getPoint(id)
+	if err != nil || !c.scope {
+		return point, err
+	}
+	if !payloadScope(point.Payload).Readable(sc) {
+		return nil, ErrPointNotFound
+	}
+	return point, nil
+}
+
 func (c *Collection) Get(id string) (*PointStruct, error) {
+	if c.scope {
+		return nil, ErrScopeRequired
+	}
+	return c.getPoint(id)
+}
+
+func (c *Collection) getPoint(id string) (*PointStruct, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if c.closed {
@@ -757,6 +866,13 @@ func (c *Collection) Delete(points []string, filter *Filter) (int, error) {
 
 // validatePayloadKeys rejects payload keys that the storage layer owns.
 func validatePayloadKeys(points []PointStruct) error {
+	return validatePayloadKeysFor(points, false)
+}
+
+// validatePayloadKeysFor rejects payload keys the storage layer owns. When
+// allowScopeKeys is set the ownership keys stamped by the store itself are
+// accepted, because the write path is about to persist them.
+func validatePayloadKeysFor(points []PointStruct, allowScopeKeys bool) error {
 	for _, p := range points {
 		if p.Payload == nil {
 			continue
@@ -766,6 +882,13 @@ func validatePayloadKeys(points []PointStruct) error {
 		}
 		if _, ok := p.Payload["__quantized_vector"]; ok {
 			return fmt.Errorf("vector: payload key %q is reserved", "__quantized_vector")
+		}
+		if !allowScopeKeys {
+			for _, key := range []string{ScopeTenantPayloadKey, ScopeSubjectPayloadKey, ScopeVisibilityPayloadKey} {
+				if _, ok := p.Payload[key]; ok {
+					return fmt.Errorf("vector: payload key %q is reserved", key)
+				}
+			}
 		}
 	}
 	return nil

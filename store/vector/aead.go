@@ -22,6 +22,10 @@ type Config struct {
 	// the tempest root package passes [][]byte{[]byte(store.VECTOR)} explicitly.
 	Root [][]byte
 
+	// Scope makes every collection created through the store stamp and filter
+	// ownership scope; the per-collection CollectionOptions.Scope default.
+	Scope bool
+
 	// UseQuant enables vector quantization. When true and Quantizer is nil,
 	// NewSQ8Quantizer is used.
 	UseQuant bool

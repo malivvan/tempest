@@ -287,6 +287,38 @@ A non-empty `points` slice takes precedence; otherwise `filter` is used. If
 both are empty, `Delete` returns an error. Storage is updated first, then the
 in-memory index, keeping both consistent.
 
+## Ownership scope
+
+`CollectionOptions.Scope` (or `Config.Scope` as the default for every collection
+the store creates) opts a collection into store-enforced ownership:
+
+```go
+col, err := store.NewCollectionWithOptions(vector.CollectionOptions{
+    Name: "chunks", VectorLen: 768, Metric: vector.Cosine, Scope: true,
+})
+
+alice := vectorCtx // context carrying scope.Scope{Tenant: "acme", Subject: "alice"}
+err = col.UpsertContext(alice, points)
+
+hits, err := col.SearchContext(bob, query, nil, 10) // only what bob may read
+```
+
+- The ownership lives in the reserved payload keys `__tenant__`, `__subject__`
+  and `__visibility__`. They are owned by the store: a caller payload that uses
+  them is rejected, and the write path accepts only the values it stamped.
+- `UpsertContext` stamps the ownership, keeping an existing point's owner and
+  refusing to take over a point that belongs to another scope
+  (`scope.ErrDenied`). `SearchContext`, `GetContext` and
+  `GetPointsByFilterContext` return only the points the reading scope may see.
+- Scoping is per call, so the context-less methods (`Upsert`, `Search`, `Get`,
+  `GetPointsByFilter`) fail closed with `ErrScopeRequired` on a scoped
+  collection. A scoped call without a context scope fails with
+  `scope.ErrMissing`.
+- `CollectionMeta.Scope` records the mode: reopening with the other mode fails
+  with `ErrInvalidConfig`.
+- The zero value leaves the collection byte-identical: no reserved payload keys
+  and no metadata change.
+
 ## Expiry
 
 `Collection.SetExpiry` writes a TTL into the reserved payload key

@@ -117,6 +117,10 @@ type CollectionMeta struct {
 	// AllowMixedModels lets Search run over a collection whose points carry
 	// different model stamps. It is saved so reopening keeps the choice.
 	AllowMixedModels bool `json:"allow_mixed_models,omitempty"`
+
+	// Scope records whether points carry ownership stamped from the context. A
+	// collection written with it refuses to open without it and vice versa.
+	Scope bool `json:"scope,omitempty"`
 }
 
 // CollectionFormatVersion is the on-disk collection metadata revision this

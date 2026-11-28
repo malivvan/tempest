@@ -92,3 +92,35 @@ func TestScopeZeroValueObject(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 }
+
+func TestScopeSurvivesRotation(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	s := openScopeStore(t, Config{Secret: key, EncryptValues: true, Scope: true})
+	ctx := context.Background()
+
+	if _, err := s.Put(scopeCtx("alice"), "docs", "a.txt", bytes.NewReader([]byte("alpha")), 5, ""); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	// The ownership lives in the sealed object record, so rotation and
+	// verification cover it without an extra walker.
+	next := make([]byte, 32)
+	for i := range next {
+		next[i] = byte(i + 100)
+	}
+	if err := s.RotateAll(ctx, next); err != nil {
+		t.Fatalf("RotateAll: %v", err)
+	}
+	if err := s.VerifyAll(ctx); err != nil {
+		t.Fatalf("VerifyAll: %v", err)
+	}
+	if _, _, err := s.Get(scopeCtx("alice"), "docs", "a.txt"); err != nil {
+		t.Fatalf("alice lost her object after rotation: %v", err)
+	}
+	if _, _, err := s.Get(scopeCtx("bob"), "docs", "a.txt"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rotation lost the scope filter: %v", err)
+	}
+}

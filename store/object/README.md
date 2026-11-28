@@ -77,6 +77,32 @@ the same bbolt transaction as the other stores.
 - Logical export (`tempest.Export`) writes one `object.put` record per object,
   across every bucket.
 
+## Ownership scope
+
+`Config.Scope` opts the store into store-enforced ownership:
+
+```go
+store, err := object.Open(ctx, bdb, object.Config{Scope: true})
+_, err = store.Put(aliceCtx, "docs", "plan.txt", r, size, "text/plain")
+
+_, _, err = store.Get(bobCtx, "docs", "plan.txt") // os.ErrNotExist
+```
+
+- `Put` and `PutStream` stamp the tenant, subject and visibility on the object
+  record. An existing object keeps its owner, and a write over an object the
+  caller cannot read fails with `scope.ErrDenied` instead of taking it over.
+- `Get`, `GetRange`, `Stat`, `Exists` and both list variants report a foreign
+  object exactly like a missing one (`os.ErrNotExist`), and `Delete` leaves it
+  alone, so a scoped store cannot be used to probe keys.
+- A scoped store used without a context scope fails closed with
+  `scope.ErrMissing`. A scoped store is format 3 (`FormatVersionScoped`);
+  reopening it with the other mode fails closed.
+- Object ownership is re-stamped when objects are imported: the importer writes
+  through `Put` with its own context, so a cross-tenant import cannot carry
+  another tenant's ownership.
+- The zero value leaves the store byte-identical: no scope fields are written
+  and the format stays 1 (or 2 when chunking).
+
 ## Compression and deduplication
 
 `Config.Compress` Zstd-compresses the whole object record (content plus its

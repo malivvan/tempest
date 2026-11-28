@@ -908,6 +908,46 @@ use the same one for every process that opens the collection.
 
 Full reference: [store/vector/README.md](store/vector/README.md).
 
+## Ownership scope
+
+Every store that carries tenant data can enforce ownership from the context.
+Scoping is opt-in per store and off by default, so an unscoped store keeps its
+on-disk layout and behaviour byte for byte.
+
+```go
+store, err := tempest.Open(ctx, "tempest.db", 0o600, &tempest.Options{
+	Password: "...",
+	Scope: tempest.ScopeOptions{
+		Record: record.ScopeFields{Tenant: "Tenant", Subject: "Subject", Visible: "Visible"},
+		Search: true,
+		Object: true,
+		Vector: true, // default for every collection the store creates
+	},
+})
+
+alice := record.WithScope(ctx, record.Scope{Tenant: "acme", Subject: "alice"})
+err = store.Record().Save(alice, &Todo{Title: "buy milk"}) // stamps tenant/subject
+var mine []Todo
+err = store.Record().All(bobCtx, &mine) // only what bob may read
+```
+
+- Visibility: `VisibilityPrivate` (the writing subject only, the default),
+  `VisibilityShared` (every subject of the tenant) and `VisibilityTenant` (every
+  reader of the tenant, including a service credential that declares no
+  subject). A tenant never matches another tenant.
+- The predicate is one type in `internal/scope`, re-exported by `record`, so a
+  single context drives a record write, a search upsert and an object put alike,
+  and `WriteTransaction` needs no extra plumbing: the callback's context carries
+  the scope.
+- A scoped store without a context scope fails closed, a foreign record reads as
+  not-found (never as forbidden), and a write that targets another scope's row
+  is refused. `vector` uses context-aware methods
+  (`UpsertContext`/`SearchContext`/...) because its API had no context before.
+- The mode is persisted and fail-closed: `record` sets the `CapScope`
+  capability bit, `search` writes format 4, `object` format 3, and `vector`
+  records `CollectionMeta.Scope`; a build or an open with the wrong mode refuses
+  the store instead of serving unfiltered rows.
+
 ## Full-text search with `search`
 
 `search` indexes documents by id and ranks matches with BM25. It lives in the same

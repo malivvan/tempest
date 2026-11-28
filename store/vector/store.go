@@ -60,6 +60,8 @@ type Store struct {
 	// readOnly marks a view bound to a read-only transaction; constructors
 	// then open existing collections without writing metadata.
 	readOnly bool
+	// scope is the default for collections created through this store.
+	scope bool
 
 	// root is the parent bucket path for collections and collection metadata.
 	// The default is the bucket internal/bucket names (bucket.VECTOR).
@@ -532,6 +534,7 @@ func Open(ctx context.Context, bdb *bbolt.DB, cfg Config) (*Store, error) {
 	}
 
 	store := &Store{
+		scope:       cfg.Scope,
 		db:          bdb,
 		quantizer:   cfg.Quantizer,
 		useQuant:    cfg.UseQuant,

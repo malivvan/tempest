@@ -108,6 +108,32 @@ idx, err := store.Search().Open("articles", search.Config{
   tokenizer, so export and verification do not need to know how the index was
   created.
 
+## Ownership scope
+
+`Config.Scope` opts an index into store-enforced ownership:
+
+```go
+idx, err := store.Search().Open("docs", search.Config{Scope: true})
+
+alice := scope.With(ctx, scope.Scope{Tenant: "acme", Subject: "alice"})
+err = idx.Upsert(alice, "doc-1", "quarterly plan")
+
+hits, err := idx.Search(bob, "plan", 10) // only bob's own and shared documents
+```
+
+- `Upsert` stamps the tenant, subject and visibility on the document record and
+  `Search`, `SearchPage` and `SearchExplain` return only the documents the
+  reading scope may see; `Delete` skips a document the caller cannot read.
+- Visibility comes from the scope: private (the writing subject), shared (any
+  subject of the tenant) and tenant (any reader of the tenant).
+- A scoped index used without a context scope fails closed with `ErrNoScope`.
+  So does opening it without `Config.Scope`, or opening an unscoped index with
+  it (`ErrInvalidConfig`): the documents of one mode carry no scope for the
+  other to filter on.
+- A scoped index is format 4 (`FormatVersionScope`), so an older build refuses
+  it. `IndexMeta`/`DocEntry` carry the ownership and the mode, so an export or a
+  `RestoreIndex` round trip keeps the index scoped.
+
 ## Expiry
 
 `Index.UpsertWithExpiry` and `Index.SetExpiry` attach a TTL to a document.
