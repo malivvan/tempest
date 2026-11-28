@@ -1,4 +1,4 @@
-package blobstore
+package backup
 
 import (
 	"context"
@@ -11,11 +11,10 @@ import (
 	"testing"
 
 	"github.com/malivvan/tempest"
-	"github.com/malivvan/tempest/backup"
 )
 
 // newStore returns an adapter over a throwaway tempest store.
-func newStore(t *testing.T, bucket string) *Store {
+func newStore(t *testing.T, bucket string) *BlobStore {
 	t.Helper()
 	ctx := context.Background()
 	tempestStore, err := tempest.Open(ctx, filepath.Join(t.TempDir(), "test.db"), 0o600, &tempest.Options{Password: "test-password"})
@@ -24,10 +23,10 @@ func newStore(t *testing.T, bucket string) *Store {
 	}
 	t.Cleanup(func() { _ = tempestStore.Close() })
 
-	return New(tempestStore.Objects(), bucket)
+	return NewBlobStore(tempestStore.Objects(), bucket)
 }
 
-func readAll(t *testing.T, s *Store, key string) (string, error) {
+func readAll(t *testing.T, s *BlobStore, key string) (string, error) {
 	t.Helper()
 	rc, err := s.Get(context.Background(), key)
 	if err != nil {
@@ -119,26 +118,26 @@ func TestObjectStoreConformance(t *testing.T) {
 // TestNilStoreErrors ensures a not-yet-open database yields errors, not panics.
 func TestNilStoreErrors(t *testing.T) {
 	ctx := context.Background()
-	s := New(nil, "box")
-	if _, err := s.List(ctx, ""); !errors.Is(err, backup.ErrNotConfigured) {
+	s := NewBlobStore(nil, "box")
+	if _, err := s.List(ctx, ""); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("List: err = %v", err)
 	}
-	if _, err := s.Get(ctx, "k"); !errors.Is(err, backup.ErrNotConfigured) {
+	if _, err := s.Get(ctx, "k"); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("Get: err = %v", err)
 	}
-	if err := s.Put(ctx, "k", strings.NewReader("x"), 1, ""); !errors.Is(err, backup.ErrNotConfigured) {
+	if err := s.Put(ctx, "k", strings.NewReader("x"), 1, ""); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("Put: err = %v", err)
 	}
-	if err := s.Delete(ctx, "k"); !errors.Is(err, backup.ErrNotConfigured) {
+	if err := s.Delete(ctx, "k"); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("Delete: err = %v", err)
 	}
-	if _, _, err := s.Stat(ctx, "k"); !errors.Is(err, backup.ErrNotConfigured) {
+	if _, _, err := s.Stat(ctx, "k"); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("Stat: err = %v", err)
 	}
 
-	var nilStore *Store
-	if _, err := nilStore.List(ctx, ""); !errors.Is(err, backup.ErrNotConfigured) {
-		t.Fatalf("nil *Store List: err = %v", err)
+	var nilStore *BlobStore
+	if _, err := nilStore.List(ctx, ""); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("nil *BlobStore List: err = %v", err)
 	}
 }
 
@@ -160,8 +159,8 @@ func TestSnapshotRoundTripThroughAdapter(t *testing.T) {
 		}
 	}
 
-	snap := backup.New(s, backup.Config{DataPrefix: "os", AccountID: "acct"})
-	idx, err := snap.Create(ctx, backup.KindManual, "")
+	snap := New(s, Config{DataPrefix: "os", AccountID: "acct"})
+	idx, err := snap.Create(ctx, KindManual, "")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -180,7 +179,7 @@ func TestSnapshotRoundTripThroughAdapter(t *testing.T) {
 		t.Fatalf("Put new: %v", err)
 	}
 
-	if _, err := snap.Restore(ctx, idx.ID, backup.RestoreOptions{SkipSafetySnapshot: true}); err != nil {
+	if _, err := snap.Restore(ctx, idx.ID, RestoreOptions{SkipSafetySnapshot: true}); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 	for key, want := range live {
@@ -235,8 +234,8 @@ func TestFailedPutLeavesNoBlob(t *testing.T) {
 		t.Fatalf("Stat after a failed Put = ok=%v err=%v, want ok=false err=nil", ok, err)
 	}
 
-	snap := backup.New(s, backup.Config{DataPrefix: "os"})
-	idx, err := snap.Create(ctx, backup.KindManual, "")
+	snap := New(s, Config{DataPrefix: "os"})
+	idx, err := snap.Create(ctx, KindManual, "")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
