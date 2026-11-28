@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/msgp"
+	"github.com/malivvan/tempest/codec/msgp"
 	"github.com/stretchr/testify/require"
 )
 

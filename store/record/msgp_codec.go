@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/malivvan/tempest/internal/msgp"
+	"github.com/malivvan/tempest/codec/msgp"
 )
 
 // msgpCodecName is the stable identifier stored in bucket metadata. It must not

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/msgp"
+	"github.com/malivvan/tempest/codec/msgp"
 	"time"
 )
 

@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/malivvan/tempest/codec/msgp"
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/msgp"
 	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
 	bolt "go.etcd.io/bbolt"

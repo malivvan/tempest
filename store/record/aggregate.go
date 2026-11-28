@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/malivvan/tempest/internal/msgp"
+	"github.com/malivvan/tempest/codec/msgp"
 	"math"
 	"sort"
 	"time"

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/malivvan/tempest/internal/msgp"
+	"github.com/malivvan/tempest/codec/msgp"
 	"reflect"
 
 	bolt "go.etcd.io/bbolt"
