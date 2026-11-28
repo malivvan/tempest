@@ -103,6 +103,42 @@ _, _, err = store.Get(bobCtx, "docs", "plan.txt") // os.ErrNotExist
 - The zero value leaves the store byte-identical: no scope fields are written
   and the format stays 1 (or 2 when chunking).
 
+## Content targets
+
+By default an object's bytes live in its record inside bbolt. `Config.Content`
+outsources them to one or more targets, mirroring the file-system store's
+content hook:
+
+```go
+store, err := object.Open(ctx, bdb, object.Config{
+	Root: [][]byte{[]byte(bucket.OBJECT)},
+	Content: object.ContentConfig{Targets: []object.ContentTarget{
+		{Kind: object.ContentOS, OS: &object.OSTarget{Root: "/var/lib/objects"}},
+		{Kind: object.ContentS3, S3: &object.S3Target{Bucket: "objects", Prefix: "content"}},
+		{Kind: object.ContentHTTP, HTTP: &object.HTTPTarget{BaseURL: "https://objects.example"}},
+	}},
+})
+```
+
+- The record keeps the metadata in bbolt (size, SHA-256, content type, user
+  metadata, ownership scope); only the bytes move.
+- Targets are assigned by a stable hash of `bucket/key`, so an object always
+  resolves to the same target and appending a target never moves existing
+  content.
+- The credential-free target list is recorded in the store
+  (`__content_targets__`) and replayed on open. A store whose content is
+  outsourced refuses to open without it (`ErrContentTargetsRequired`) or with a
+  different layout (`ErrInvalidConfig`) instead of serving empty objects, and the
+  outsourced layout writes format 4, which older builds refuse.
+- `os` writes files below `Root` and rejects path traversal; `http` speaks
+  `PUT`/`GET`/`DELETE` with an optional bearer token; `s3` uses
+  `store/fstree/s3fs`.
+- Credentials are never persisted: supply them through `Config.Content` (or the
+  environment) on every open.
+- `Put`, `Get`, `GetRange` and `Delete` work against the targets; `PutStream`
+  returns `ErrContentOutsourced` because it needs the bytes locally.
+  Outsourcing is rejected together with dedup, and with ownership scope for now.
+
 ## Compression and deduplication
 
 `Config.Compress` Zstd-compresses the whole object record (content plus its

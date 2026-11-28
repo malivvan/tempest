@@ -119,6 +119,11 @@ type Config struct {
 	// recorded in the store's mode byte and a mismatch fails closed.
 	Dedup bool
 
+	// Content selects where object content is stored. Empty keeps metadata and
+	// content in bbolt; otherwise the targets are recorded in the store, so a
+	// reopen restores the layout and a mismatch fails closed.
+	Content ContentConfig
+
 	// Scope opts into store-enforced ownership: Put stamps the context scope on
 	// the object record and every read returns only the objects the reading
 	// scope may see. A scoped store without a context scope fails closed, and
@@ -161,6 +166,9 @@ type Store struct {
 	dedup bool
 	// scoped reports whether this open stamps and filters ownership scope.
 	scoped bool
+	// content holds the outsourced content targets, or nil when content lives in
+	// bbolt.
+	content *contentSet
 
 	// rotMu serializes rotation against normal operations.
 	rotMu sync.RWMutex
@@ -201,9 +209,12 @@ type record struct {
 	CreatedAt   time.Time         `json:"created_at,omitempty"`
 	ChunkSize   int               `json:"chunk_size,omitempty"`
 	Chunks      []string          `json:"chunks,omitempty"`
-	Tenant      string            `json:"tenant,omitempty"`
-	Subject     string            `json:"subject,omitempty"`
-	Visible     string            `json:"visible,omitempty"`
+	// Content is the target-side key when the object's bytes live outside
+	// bbolt; Data, ChunkSize and Chunks stay empty in that case.
+	Content string `json:"content,omitempty"`
+	Tenant  string `json:"tenant,omitempty"`
+	Subject string `json:"subject,omitempty"`
+	Visible string `json:"visible,omitempty"`
 }
 
 // Open creates a Store over an already-open bbolt database. The caller owns db
@@ -250,6 +261,11 @@ func open(ctx context.Context, bdb *bolt.DB, cfg Config, readOnly bool) (*Store,
 	if err := s.ensureMeta(ctx); err != nil {
 		return nil, err
 	}
+	content, err := s.openContentTargets(ctx, cfg.Content)
+	if err != nil {
+		return nil, err
+	}
+	s.content = content
 	return s, nil
 }
 
@@ -505,8 +521,8 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 		for i := len(raw) - 1; i >= 0; i-- {
 			v = v<<8 | uint64(raw[i])
 		}
-		if v != FormatVersion && v != FormatVersionChunked && v != FormatVersionScoped {
-			return fmt.Errorf("%w: object format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionScoped)
+		if v != FormatVersion && v != FormatVersionChunked && v != FormatVersionScoped && v != FormatVersionOutsourced {
+			return fmt.Errorf("%w: object format %d, this build supports %d", ErrIncompatibleVersion, v, FormatVersionOutsourced)
 		}
 		if s.readOnly || s.tx != nil {
 			// A read-only or bound view still refuses a mismatch, it just
@@ -678,9 +694,17 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 		ContentType: contentType,
 		CreatedAt:   time.Now().UTC(),
 	}
-	if s.dedupEnabled() {
+	switch {
+	case s.content != nil && !s.dedupEnabled():
+		key := objectKeyFor(bucket, key)
+		if err := s.content.putObject(key, data); err != nil {
+			return "", err
+		}
 		rec.Size = int64(len(data))
-	} else {
+		rec.Content = key
+	case s.dedupEnabled():
+		rec.Size = int64(len(data))
+	default:
 		rec.Data = data
 	}
 	raw, err := json.Marshal(rec)
@@ -840,6 +864,11 @@ func (s *Store) Delete(ctx context.Context, bucket, key string) error {
 				return nil
 			}
 			return err
+		}
+		if rec.Content != "" && s.content != nil {
+			if err := s.content.deleteObject(rec.Content); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 		if err := b.Delete([]byte(okey)); err != nil {
 			return err

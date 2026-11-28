@@ -137,6 +137,9 @@ func (s *Store) releaseRecord(tx *bolt.Tx, rec *record) error {
 // leaves the previous object unchanged; chunks already written are released on
 // the error path, and the object record is committed last.
 func (s *Store) PutStream(ctx context.Context, bucket, key string, r io.Reader, size int64, meta ObjectMeta) (Info, error) {
+	if s != nil && s.content != nil {
+		return Info{}, ErrContentOutsourced
+	}
 	if err := ctxErr(ctx); err != nil {
 		return Info{}, err
 	}
@@ -343,6 +346,20 @@ func (s *Store) GetRange(ctx context.Context, bucket, key string, off, n int64) 
 }
 
 func (s *Store) readRange(tx *bolt.Tx, rec *record, off, n int64) ([]byte, error) {
+	if rec.Content != "" {
+		data, err := s.recordData(tx, rec)
+		if err != nil {
+			return nil, err
+		}
+		if off >= int64(len(data)) {
+			return nil, os.ErrNotExist
+		}
+		end := off + n
+		if end > int64(len(data)) {
+			end = int64(len(data))
+		}
+		return data[off:end], nil
+	}
 	if rec.ChunkSize > 0 {
 		var out []byte
 		var pos int64
@@ -391,6 +408,16 @@ func (s *Store) readRange(tx *bolt.Tx, rec *record, off, n int64) ([]byte, error
 }
 
 func (s *Store) recordData(tx *bolt.Tx, rec *record) ([]byte, error) {
+	if rec.Content != "" {
+		if s.content == nil {
+			return nil, fmt.Errorf("%w: object records content at %q", ErrContentTargetsRequired, rec.Content)
+		}
+		data, err := s.content.getObject(rec.Content)
+		if err != nil {
+			return nil, fmt.Errorf("object: read outsourced content %q: %w", rec.Content, err)
+		}
+		return data, nil
+	}
 	if rec.ChunkSize > 0 {
 		var out bytes.Buffer
 		for _, hash := range rec.Chunks {

@@ -1851,13 +1851,15 @@ companion fails the generality test and is out of scope.
 
 ---
 
-## Backlog — fstree content outsourcing (N target stores)
+## Backlog — content outsourcing (N target stores)
 
 Not part of the GAP audit; recorded so the requirement and its decisions survive.
 
 **Requirement.** Metadata and content live in bbolt by default. Content can be
-outsourced to **N target stores**, and every bit of that configuration lives
-inside the fstree store, so a reopen restores the same layout.
+outsourced to **N target stores** with the implementations provided in tempest
+(`os`, `s3`, `http`), and every bit of that configuration lives inside the store,
+so a reopen restores the same layout. This applies to the file-system store and
+the object store.
 
 **Decisions already made.**
 
@@ -1905,3 +1907,38 @@ type ContentConfig struct {
 - Tests: default stays byte-identical (no record); `os` and `http` round-trip and
   survive a reopen; a mismatch fails closed; a two-target placement puts each
   object in the expected target; `s3` against a fake client.
+
+### Object store — implemented
+
+The object store ports the same idea onto `ContentFS`-style targets:
+
+- `object.ContentConfig{Targets []ContentTarget}` with `ContentKind` = `os`
+  (`OSTarget{Root, Perm}`), `s3` (`S3Target{Bucket, Region, Endpoint, Prefix,
+  UsePathStyle, credentials}`) and `http` (`HTTPTarget{BaseURL, Token, Timeout,
+  Client}`), implemented in `store/object/targets.go` (`s3` reuses
+  `store/fstree/s3fs`).
+- Placement is a stable FNV-1a hash of `bucket/key` modulo the target count, so
+  an object always resolves to the same target and appending a target never
+  moves existing content.
+- The credential-free target list is persisted under `__content_targets__` in
+  the object root and replayed on open. A store with outsourced content fails
+  closed when opened without it (`ErrContentTargetsRequired`) or with a
+  different layout (`ErrInvalidConfig`), and the outsourced layout writes format
+  `FormatVersionOutsourced` (4) so older builds refuse it rather than read empty
+  objects.
+- `Put` writes the bytes to the owning target before committing the record
+  (metadata, size, SHA-256 stay in bbolt); `Get`/`GetRange` read from the target;
+  `Delete` removes the target object as well. `PutStream` returns
+  `ErrContentOutsourced` because it needs the bytes locally, and outsourcing is
+  rejected together with dedup or ownership scope for now.
+- Tests: `store/object/targets_test.go` covers the os round trip, reopen,
+  fail-closed layout mismatch, two-target placement, the http target against
+  `httptest`, the streaming rejection, and the unchanged bolt default.
+
+### fstree — still to build
+
+The file-system store keeps the design above: `Config.Content` (or a
+`OpenWithContentTargets` entry point) with the same kinds and placement, the
+record under `state/contentTargets`, owning-target reads and removals, and
+fail-closed reopen. `httpfs` is the serving adapter; the `http` target is the
+client.

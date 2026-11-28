@@ -330,6 +330,22 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
 - A chunked object upgrades the store to format 2. Version 1 still opens; an
   older build refuses 2 instead of reading a chunked object as empty.
 - Records are sealed when value encryption is enabled; keys stay readable.
+- `Config.Content` outsources object bytes to **N targets** (`os`, `s3`, `http`),
+  implemented in `store/object/targets.go` (`os` writes files, `http` speaks
+  `PUT`/`GET`/`DELETE`, `s3` reuses `store/fstree/s3fs`). Placement is a stable
+  FNV-1a hash of `bucket/key` modulo the target count, so appending a target
+  never moves existing content. The record keeps the metadata in bbolt; only the
+  bytes move, and the target-side key is stored in `record.Content`.
+- The credential-free target list is persisted under `__content_targets__` in the
+  object root and replayed on open. A store with outsourced content fails closed
+  without it (`ErrContentTargetsRequired`) or with a different layout
+  (`ErrInvalidConfig`), and the outsourced layout writes
+  `FormatVersionOutsourced` (4) so an older build refuses it instead of reading
+  empty objects. Credentials are never persisted.
+- `PutStream` needs the bytes locally, so it returns `ErrContentOutsourced` on an
+  outsourced store; `Put`, `Get`, `GetRange` and `Delete` all work against the
+  targets. Outsourcing is rejected together with dedup, and with ownership scope
+  for now.
 - The store keeps its own format version, mode marker and canary. Existing
   file-backed blobs remain in `fstree`; `MigrateFromFile` copies a bucket.
 
