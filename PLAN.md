@@ -1848,3 +1848,60 @@ knowledge promotion, prompt assembly/token budgeting, emotion derivation,
 identity-drift scoring, embedding-provider calls, product job scheduling, and
 HTTP/UI/MCP all stay in the caller. Any item that only makes sense for a
 companion fails the generality test and is out of scope.
+
+---
+
+## Backlog — fstree content outsourcing (N target stores)
+
+Not part of the GAP audit; recorded so the requirement and its decisions survive.
+
+**Requirement.** Metadata and content live in bbolt by default. Content can be
+outsourced to **N target stores**, and every bit of that configuration lives
+inside the fstree store, so a reopen restores the same layout.
+
+**Decisions already made.**
+
+- `internal/memfs` is dissolved: memory-backed user storage would contradict the
+  durability guarantee. Nothing imported it.
+- `store/fstree/osfs` and `store/fstree/httpfs` are part of the module now and
+  build only against `internal/absfs`; no external `github.com/absfs/*` module is
+  a dependency. The upstream conformance tests were dropped with the vendoring.
+- `store/fstree/httpfs` is a **serving** adapter (`httpfs.New(filer)` wraps an
+  `absfs.Filer` into a `net/http.FileSystem`), so it cannot be the storage side.
+  The `http` target is a small HTTP client (`GET`/`PUT`/`DELETE`/`HEAD` against a
+  base URL), tested with `httptest`; `httpfs` is what serves an fstree over HTTP.
+- `s3` reuses `store/fstree/s3fs`; `os` uses `store/fstree/osfs`.
+
+**Design to implement.**
+
+```go
+type ContentKind string // "bolt" (default), "os", "s3", "http"
+
+type ContentTarget struct {
+    Kind ContentKind
+    OS   *OSParams   // directory root
+    S3   *S3Params   // bucket/prefix/endpoint/credentials
+    HTTP *HTTPParams // base URL, optional bearer token, timeout
+}
+
+type ContentConfig struct {
+    Targets []ContentTarget // empty = all content in bbolt
+    // Placement selects the target for a content object; the default hashes the
+    // object path modulo len(Targets), so appending a target never moves an
+    // existing object.
+    Placement PlacementRule
+}
+```
+
+- Persist the config as one JSON record in the file system's `state` bucket
+  (`state/contentTargets`); write it at creation, read it on every open, and
+  **fail closed** when a store that outsourced content is opened without the
+  matching configuration (the content is not in the database).
+- Each target is a `ContentFS`, so the existing seam is unchanged. Reads consult
+  the owning target and treat a miss as empty content (`os.IsNotExist`); removal
+  deletes from the owning target. Rebalancing is a separate explicit operation.
+- `OpenWithContentFS` keeps working for caller-supplied backends; those cannot be
+  persisted because they cannot be reconstructed.
+- Tests: default stays byte-identical (no record); `os` and `http` round-trip and
+  survive a reopen; a mismatch fails closed; a two-target placement puts each
+  object in the expected target; `s3` against a fake client.
