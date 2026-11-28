@@ -127,9 +127,6 @@ type ContentConfig struct {
 	Targets []ContentTarget
 }
 
-// enabled reports whether content is outsourced.
-func (c ContentConfig) enabled() bool { return len(c.Targets) > 0 }
-
 // targetRecord is the persisted, credential-free form of a target.
 type targetRecord struct {
 	Kind         ContentKind `json:"kind"`
@@ -217,17 +214,6 @@ type contentSet struct {
 // objectKeyFor joins a bucket and key into the target-side name.
 func objectKeyFor(bucket, key string) string { return bucket + "/" + key }
 
-// pick resolves the target that owns an object. Appending a target keeps every
-// existing object where it was because the modulus is taken over the previous
-// length: the current list length is only used for new assignments when the
-// hash already falls in range. For v1 the placement is simply hash modulo the
-// current length and is recorded by keeping targets append-only.
-func (c *contentSet) pick(bucket, key string) contentTarget {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(objectKeyFor(bucket, key)))
-	return c.targets[int(h.Sum64()%uint64(len(c.targets)))]
-}
-
 // pickKey resolves the target from the stored key alone, which is what a read or
 // a delete of an existing record has.
 func (c *contentSet) pickKey(key string) contentTarget {
@@ -246,18 +232,6 @@ func (c *contentSet) getObject(key string) ([]byte, error) {
 
 func (c *contentSet) deleteObject(key string) error {
 	return c.pickKey(key).delete(key)
-}
-
-func (c *contentSet) put(bucket, key string, data []byte) error {
-	return c.pick(bucket, key).put(objectKeyFor(bucket, key), data)
-}
-
-func (c *contentSet) get(bucket, key string) ([]byte, error) {
-	return c.pick(bucket, key).get(objectKeyFor(bucket, key))
-}
-
-func (c *contentSet) delete(bucket, key string) error {
-	return c.pick(bucket, key).delete(objectKeyFor(bucket, key))
 }
 
 func (c *contentSet) close() error {

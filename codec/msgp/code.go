@@ -75,10 +75,6 @@ func isString(c byte) bool {
 	return isFixedString(c) || c == codeStr8 || c == codeStr16 || c == codeStr32
 }
 
-func isBin(c byte) bool {
-	return c == codeBin8 || c == codeBin16 || c == codeBin32
-}
-
 func isFixedExt(c byte) bool {
 	return c >= codeFixExt1 && c <= codeFixExt16
 }

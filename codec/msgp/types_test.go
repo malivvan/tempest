@@ -225,6 +225,7 @@ type InlineDupTest struct {
 }
 
 type AsArrayTest struct {
+	//lint:ignore U1000 the field exists only for its msgp:",as_array" tag
 	_msgpack struct{} `msgp:",as_array"`
 
 	OmitEmptyTest

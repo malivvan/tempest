@@ -1,7 +1,6 @@
 package search
 
 import (
-	"sort"
 	"strings"
 )
 
@@ -225,12 +224,5 @@ func (f synonymFilter) Apply(tokens []string) []string {
 			out = append(out, values...)
 		}
 	}
-	return out
-}
-
-// sortTokens is a helper for deterministic tests and callers that need a set.
-func sortTokens(tokens []string) []string {
-	out := append([]string(nil), tokens...)
-	sort.Strings(out)
 	return out
 }

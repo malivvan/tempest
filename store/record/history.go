@@ -332,12 +332,3 @@ func (n *node) PurgeHistory(ctx context.Context, data any) (int, error) {
 	}
 	return removed, nil
 }
-
-// historyAt is a small helper for maintenance paths.
-func historyAt(n *node, tx *bolt.Tx, cfg *structConfig, id []byte) (*bolt.Bucket, error) {
-	b := n.getBucket(tx, cfg.Name)
-	if b == nil {
-		return nil, fmt.Errorf("record: history bucket for %q is missing", cfg.Name)
-	}
-	return n.historyBucket(b, id, false)
-}

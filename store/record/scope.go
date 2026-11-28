@@ -2,7 +2,6 @@ package record
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
 	"reflect"
@@ -161,10 +160,6 @@ func (n *node) visibleTo(sc Scope, v reflect.Value) (bool, error) {
 	}
 	return stored.Readable(sc), nil
 }
-
-// scopeExcluded is the sentinel sorter.filter and the direct read paths return
-// when a record exists but belongs to another scope.
-var errScopeExcluded = errors.New("record: excluded by scope")
 
 // stampScope fills the configured scope fields on a record about to be written.
 // Ownership is set from the writing scope on create and preserved on update, so

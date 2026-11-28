@@ -2,42 +2,10 @@ package object
 
 import (
 	"context"
-	"fmt"
-	"github.com/malivvan/tempest/internal"
 	"os"
 
-	bolt "go.etcd.io/bbolt"
+	"github.com/malivvan/tempest/internal"
 )
-
-// stampScope fills the ownership fields of a record about to be written. The
-// object store refuses a scoped write without a context scope, and a write over
-// a record the caller cannot read.
-func (s *Store) stampScope(ctx context.Context, rec *record, b *bolt.Bucket, key string) error {
-	if s == nil || !s.scoped {
-		return nil
-	}
-	sc, err := internal.Require(ctx)
-	if err != nil {
-		return err
-	}
-	if b != nil {
-		if raw := b.Get([]byte(key)); raw != nil {
-			var prev record
-			if err := s.recordFromRaw(raw, &prev); err != nil {
-				return err
-			}
-			if !recordScope(prev).Readable(sc) {
-				return fmt.Errorf("%w: object belongs to another scope", internal.ErrDenied)
-			}
-			// An existing object keeps its owner.
-			rec.Tenant, rec.Subject, rec.Visible = prev.Tenant, prev.Subject, prev.Visible
-			return nil
-		}
-	}
-	values := sc.Values()
-	rec.Tenant, rec.Subject, rec.Visible = values.Tenant, values.Subject, values.Visible
-	return nil
-}
 
 // recordScope is the ownership recorded on an object.
 func recordScope(rec record) internal.Values {

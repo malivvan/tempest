@@ -1484,27 +1484,3 @@ func restoreAnalyzer(cfg Config, meta IndexMeta) (Analyzer, error) {
 	}
 	return analyzer, nil
 }
-
-// restoreTokenizer resolves the tokenizer for a restored index. Built-in
-// tokenizers round-trip by name; "custom" requires the caller to supply one.
-func restoreTokenizer(supplied Tokenizer, name string) (Tokenizer, error) {
-	switch name {
-	case "", "words":
-		if supplied != nil && tokenizerName(supplied) == "custom" {
-			return nil, fmt.Errorf("%w: index uses the built-in words tokenizer, not a custom one", ErrInvalidConfig)
-		}
-		return Words(), nil
-	case "words+cjk":
-		if supplied != nil && tokenizerName(supplied) == "custom" {
-			return nil, fmt.Errorf("%w: index uses the built-in words+cjk tokenizer, not a custom one", ErrInvalidConfig)
-		}
-		return WordsWithCJK(), nil
-	case "custom":
-		if supplied == nil {
-			return nil, fmt.Errorf("%w: index uses a custom tokenizer; supply Tokenizer to restore it", ErrInvalidConfig)
-		}
-		return supplied, nil
-	default:
-		return nil, fmt.Errorf("%w: unknown tokenizer %q", ErrInvalidConfig, name)
-	}
-}

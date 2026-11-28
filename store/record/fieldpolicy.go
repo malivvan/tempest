@@ -66,9 +66,6 @@ func (c Config) WithFieldPolicy(field string, p FieldPolicy) Config {
 	return c
 }
 
-// sealed reports whether the policy stores its value as ciphertext.
-func (p FieldPolicy) sealed() bool { return p.Sealed }
-
 // indexed reports whether the policy keeps the field in the indexes.
 func (p FieldPolicy) indexed() bool { return p.Indexable && !p.Sealed }
 
@@ -102,12 +99,6 @@ func (s *Store) fieldPolicyFor(field string) (FieldPolicy, bool) {
 	}
 	p, ok := s.fields[field]
 	return p, ok
-}
-
-// sealedField reports whether a field is sealed under the store's policy.
-func (s *Store) sealedField(field string) bool {
-	p, ok := s.fieldPolicyFor(field)
-	return ok && p.Sealed
 }
 
 // fieldIndexable reports whether a field may be written to an index bucket. A
