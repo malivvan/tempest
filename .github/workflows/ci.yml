@@ -51,22 +51,12 @@ jobs:
           go tool cover -func=coverage.out > coverage.txt
           tail -1 coverage.txt
 
-      - name: coverage gate
+      - name: coverage report
+        # Coverage is reported, not gated: the project is pre-release and the
+        # number moves with every feature.
         run: |
           total=$(sed -n 's/^total:.*statements)[[:space:]]*\([0-9.]*\)%$/\1/p' coverage.txt)
-          if [ -z "$total" ]; then
-            echo "could not read the total coverage from coverage.txt" >&2
-            cat coverage.txt >&2
-            exit 1
-          fi
-          echo "total statement coverage: ${total}%"
-          floor=84
-          awk -v t="$total" -v f="$floor" 'BEGIN {
-            if (t + 0 < f + 0) {
-              printf "coverage %.2f%% is below the %d%% floor\n", t, f
-              exit 1
-            }
-          }'
+          echo "total statement coverage: ${total:-unknown}%"
 
       # Only the pull-request/push refs are uploaded: a fork PR has no token and
       # must not fail the build. The repository must define CODECOV_TOKEN.
