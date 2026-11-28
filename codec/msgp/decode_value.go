@@ -79,7 +79,7 @@ func _getDecoder(typ reflect.Type) decoderFunc {
 
 	// Addressable struct field value.
 	if kind != reflect.Ptr {
-		ptr := reflect.PtrTo(typ)
+		ptr := reflect.PointerTo(typ)
 		if ptr.Implements(customDecoderType) {
 			return addrDecoder(nilAwareDecoder(typ, decodeCustomValue))
 		}
