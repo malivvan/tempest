@@ -51,7 +51,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-25 | done | `PutStream` chunking, `GetRange`, object metadata, metadata-filtered `ListWithOptions` |
 | GAP-26 | pending | |
 | GAP-27 | pending | |
-| GAP-28 | pending | |
+| GAP-28 | in progress | selective `Stores` and `IncludeTrace` landed; resumable manifest export remains |
 | GAP-29 | done | `QueryEvents`, `Export`, anchor-preserving `Prune` and `ApplyRetention` |
 | GAP-30 | pending | |
 | GAP-31 | pending | |

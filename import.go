@@ -16,6 +16,7 @@ import (
 
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
+	"github.com/malivvan/tempest/store/ledger"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
 	"github.com/malivvan/tempest/store/vector"
@@ -256,9 +257,31 @@ func (im *importer) apply(rec exportRecord) error {
 		return im.applyGraphDocument(rec)
 	case exportKindObject:
 		return im.applyObject(rec)
+	case exportKindLedgerEvent:
+		return im.applyLedgerEvent(rec)
 	default:
 		return fmt.Errorf("%w: unknown record kind %q", ErrExportFormat, rec.Kind)
 	}
+}
+
+func (im *importer) applyLedgerEvent(rec exportRecord) error {
+	if rec.Event == nil {
+		return fmt.Errorf("%w: ledger.event without event", ErrExportFormat)
+	}
+	if im.dryRun {
+		return nil
+	}
+	if im.dest.trace == nil {
+		return fmt.Errorf("%w: destination tracing is disabled", ErrInvalidOptions)
+	}
+	event := rec.Event
+	return im.dest.trace.Record(ledger.Entry{
+		Store:  event.Store,
+		Op:     event.Op,
+		Entity: event.Entity,
+		Digest: event.Digest,
+		At:     time.Unix(0, event.At).UTC(),
+	})
 }
 
 func (im *importer) applyDBRecord(rec exportRecord) error {

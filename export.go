@@ -18,6 +18,7 @@ import (
 
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
+	"github.com/malivvan/tempest/store/ledger"
 	"github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
@@ -55,6 +56,7 @@ const (
 	exportKindSearchTerms   = "fts.terms"
 	exportKindGraphDocument = "graph.document"
 	exportKindObject        = "object.put"
+	exportKindLedgerEvent   = "ledger.event"
 )
 
 // Errors returned by Export and Import.
@@ -93,8 +95,31 @@ type ExportOptions struct {
 	// buckets, are not exported.
 	RecordTypes []any
 
+	// Stores limits the export to the named stores: "record", "fstree",
+	// "series", "vector", "search", "graphs", "object". Empty exports all of
+	// them. The trace log is selected separately with IncludeTrace.
+	Stores []string
+
+	// IncludeTrace exports the ledger's retained events. The destination must
+	// have tracing enabled to import them; events are re-signed there, so the
+	// chain is preserved logically but not byte-for-byte.
+	IncludeTrace bool
+
 	// Progress, when non-nil, is called after each record is written.
 	Progress func(Progress)
+}
+
+// wants reports whether a store section is selected.
+func (o ExportOptions) wants(store string) bool {
+	if len(o.Stores) == 0 {
+		return true
+	}
+	for _, name := range o.Stores {
+		if name == store {
+			return true
+		}
+	}
+	return false
 }
 
 // ExportSummary describes a completed export.
@@ -152,6 +177,9 @@ type exportRecord struct {
 	Bucket string `json:"bucket,omitempty"`
 	Key    string `json:"key,omitempty"`
 	ETag   string `json:"etag,omitempty"`
+
+	// Ledger (ledger.event) records.
+	Event *ledger.Event `json:"event,omitempty"`
 }
 
 // countingWriter counts the bytes that reach the destination.
@@ -224,11 +252,28 @@ func Export(ctx context.Context, src *Store, w io.Writer, opts ExportOptions) (E
 	if err := e.writeHeader(flags); err != nil {
 		return ExportSummary{}, err
 	}
-	for _, export := range []func() error{
-		e.exportDB, e.exportFS, e.exportTS, e.exportVec,
-		e.exportSearch, e.exportGraphs, e.exportObjects,
-	} {
-		if err := export(); err != nil {
+	sections := []struct {
+		name string
+		fn   func() error
+	}{
+		{"record", e.exportDB},
+		{"fstree", e.exportFS},
+		{"series", e.exportTS},
+		{"vector", e.exportVec},
+		{"search", e.exportSearch},
+		{"graphs", e.exportGraphs},
+		{"object", e.exportObjects},
+	}
+	for _, section := range sections {
+		if !opts.wants(section.name) {
+			continue
+		}
+		if err := section.fn(); err != nil {
+			return ExportSummary{}, err
+		}
+	}
+	if opts.IncludeTrace {
+		if err := e.exportLedger(); err != nil {
 			return ExportSummary{}, err
 		}
 	}
@@ -310,6 +355,26 @@ func recordType(sample any) (reflect.Type, error) {
 		return nil, fmt.Errorf("%w: record type %s is not a struct", ErrInvalidOptions, t)
 	}
 	return t, nil
+}
+
+func (e *exporter) exportLedger() error {
+	if e.src.trace == nil {
+		return nil
+	}
+	events, err := ledger.QueryEvents(e.ctx, e.src.bs, ledger.EventFilter{}, 0)
+	if err != nil {
+		if errors.Is(err, ledger.ErrNoLog) {
+			return nil
+		}
+		return fmt.Errorf("tempest: export trace: %w", err)
+	}
+	for i := range events {
+		event := events[i]
+		if err := e.writeRecord(exportRecord{Kind: exportKindLedgerEvent, Event: &event}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e *exporter) exportDB() error {

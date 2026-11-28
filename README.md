@@ -1541,6 +1541,12 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
   every time series (points, labels, retention), every vector collection
   (metadata and points; buffered points are flushed first), every full-text
   index, every graph and every object bucket.
+- `ExportOptions.Stores` limits the export to named stores (`record`, `fstree`,
+  `series`, `vector`, `search`, `graphs`, `object`); empty exports all.
+- `ExportOptions.IncludeTrace` adds the retained ledger events as
+  `ledger.event` records. Importing them requires tracing enabled on the
+  destination; the events are re-signed there, so the audit content is
+  preserved but the chain is not byte-for-byte identical.
 - Full-text export is **postings-level**: documents (id, length, term
   frequencies), posting lists and corpus statistics. The original text was never
   stored, so it cannot be recovered. A custom tokenizer cannot be reconstructed
