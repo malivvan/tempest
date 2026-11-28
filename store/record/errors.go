@@ -3,9 +3,9 @@ package record
 import (
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/store/record/index"
 )
 
@@ -101,12 +101,12 @@ var (
 	// ErrNoScope is returned by a scoped store when the context carries no
 	// usable scope. It is the fail-closed default: an unscoped read would
 	// return every tenant's rows.
-	ErrNoScope = scope.ErrMissing
+	ErrNoScope = internal.ErrMissing
 
 	// ErrScopeDenied is returned when a write targets a record that belongs to
 	// another scope. A caller that cannot read a record cannot overwrite or
 	// delete it.
-	ErrScopeDenied = scope.ErrDenied
+	ErrScopeDenied = internal.ErrDenied
 
 	// ErrWrongMode is returned when a store is opened with an encryption mode
 	// that does not match what is stored on disk.

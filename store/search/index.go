@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"math"
 	"sort"
 
-	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -502,9 +502,9 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 		return fmt.Errorf("%w: document id is required", ErrNilParam)
 	}
 
-	var owned scope.Values
+	var owned internal.Values
 	if idx.scope {
-		sc, err := scope.Require(ctx)
+		sc, err := internal.Require(ctx)
 		if err != nil {
 			return err
 		}
@@ -713,9 +713,9 @@ func (idx *Index) Delete(ctx context.Context, ids ...string) error {
 		return nil
 	}
 
-	var reader scope.Scope
+	var reader internal.Scope
 	if idx.scope {
-		sc, err := scope.Require(ctx)
+		sc, err := internal.Require(ctx)
 		if err != nil {
 			return err
 		}
@@ -822,9 +822,9 @@ func (idx *Index) Search(ctx context.Context, query string, limit int) ([]Hit, e
 			avgdl = 1
 		}
 
-		var reader scope.Scope
+		var reader internal.Scope
 		if idx.scope {
-			sc, err := scope.Require(ctx)
+			sc, err := internal.Require(ctx)
 			if err != nil {
 				return err
 			}
@@ -1021,8 +1021,8 @@ type DocEntry struct {
 }
 
 // docScope is the ownership recorded on a document.
-func docScope(doc docRecord) scope.Values {
-	return scope.Values{Tenant: doc.Tenant, Subject: doc.Subject, Visible: doc.Visible}
+func docScope(doc docRecord) internal.Values {
+	return internal.Values{Tenant: doc.Tenant, Subject: doc.Subject, Visible: doc.Visible}
 }
 
 // TermEntry is one posting list, sorted by term.

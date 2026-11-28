@@ -3,9 +3,9 @@ package object
 import (
 	"context"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"os"
 
-	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -16,7 +16,7 @@ func (s *Store) stampScope(ctx context.Context, rec *record, b *bolt.Bucket, key
 	if s == nil || !s.scoped {
 		return nil
 	}
-	sc, err := scope.Require(ctx)
+	sc, err := internal.Require(ctx)
 	if err != nil {
 		return err
 	}
@@ -27,7 +27,7 @@ func (s *Store) stampScope(ctx context.Context, rec *record, b *bolt.Bucket, key
 				return err
 			}
 			if !recordScope(prev).Readable(sc) {
-				return fmt.Errorf("%w: object belongs to another scope", scope.ErrDenied)
+				return fmt.Errorf("%w: object belongs to another scope", internal.ErrDenied)
 			}
 			// An existing object keeps its owner.
 			rec.Tenant, rec.Subject, rec.Visible = prev.Tenant, prev.Subject, prev.Visible
@@ -40,8 +40,8 @@ func (s *Store) stampScope(ctx context.Context, rec *record, b *bolt.Bucket, key
 }
 
 // recordScope is the ownership recorded on an object.
-func recordScope(rec record) scope.Values {
-	return scope.Values{Tenant: rec.Tenant, Subject: rec.Subject, Visible: rec.Visible}
+func recordScope(rec record) internal.Values {
+	return internal.Values{Tenant: rec.Tenant, Subject: rec.Subject, Visible: rec.Visible}
 }
 
 // readable reports whether the caller may see the record. An invisible object
@@ -50,7 +50,7 @@ func (s *Store) readable(ctx context.Context, rec record) (bool, error) {
 	if s == nil || !s.scoped {
 		return true, nil
 	}
-	sc, err := scope.Require(ctx)
+	sc, err := internal.Require(ctx)
 	if err != nil {
 		return false, err
 	}

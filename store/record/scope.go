@@ -4,40 +4,40 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"reflect"
 
-	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
 
 // Visibility controls who may read a scoped record. It is the same type every
 // tempest store uses, so one context scope applies to all of them.
-type Visibility = scope.Visibility
+type Visibility = internal.Visibility
 
 // Visibility values: private (the default) for the writing subject only,
 // shared for every subject of the tenant, tenant for every reader of the
 // tenant.
 const (
-	VisibilityPrivate = scope.Private
-	VisibilityShared  = scope.Shared
-	VisibilityTenant  = scope.Tenant
+	VisibilityPrivate = internal.Private
+	VisibilityShared  = internal.Shared
+	VisibilityTenant  = internal.Tenant
 )
 
 // ParseVisibility reads the persisted form of a visibility.
-func ParseVisibility(s string) (Visibility, error) { return scope.Parse(s) }
+func ParseVisibility(s string) (Visibility, error) { return internal.Parse(s) }
 
 // Scope is the ownership carried by a context. Tenant is required; Subject
 // identifies the writing or reading principal and may be empty for a
 // tenant-level reader.
-type Scope = scope.Scope
+type Scope = internal.Scope
 
 // WithScope returns a context carrying s. The record store stamps writes and
 // filters reads with it; the root package binds the same scope to every
 // sub-store so one write shares one scope.
-func WithScope(ctx context.Context, s Scope) context.Context { return scope.With(ctx, s) }
+func WithScope(ctx context.Context, s Scope) context.Context { return internal.With(ctx, s) }
 
 // ScopeFrom recovers the scope carried by ctx.
-func ScopeFrom(ctx context.Context) (Scope, bool) { return scope.From(ctx) }
+func ScopeFrom(ctx context.Context) (Scope, bool) { return internal.From(ctx) }
 
 // ScopeFields names the struct fields that carry the scope on every mapped
 // type. A zero ScopeFields disables scoping and leaves the store
@@ -96,7 +96,7 @@ func (n *node) scopeGate(ctx context.Context) (Scope, error) {
 	if n == nil || n.s == nil || !n.s.scoped {
 		return Scope{}, nil
 	}
-	return scope.Require(ctx)
+	return internal.Require(ctx)
 }
 
 // scopePaths resolves the configured scope fields on typ once and caches the
@@ -128,26 +128,26 @@ func fieldString(v reflect.Value, path []int) (string, error) {
 // scopeOf reads the persisted scope of a record value. A record whose type
 // lacks the configured fields fails with ErrScopeConfig rather than being
 // treated as unscoped, which would leak it.
-func (n *node) scopeOf(v reflect.Value) (scope.Values, error) {
+func (n *node) scopeOf(v reflect.Value) (internal.Values, error) {
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() {
-			return scope.Values{}, fmt.Errorf("%w: nil record", ErrScopeConfig)
+			return internal.Values{}, fmt.Errorf("%w: nil record", ErrScopeConfig)
 		}
 		v = v.Elem()
 	}
 	paths, err := n.s.scopeFields.scopePaths(v.Type())
 	if err != nil {
-		return scope.Values{}, err
+		return internal.Values{}, err
 	}
-	var out scope.Values
+	var out internal.Values
 	if out.Tenant, err = fieldString(v, paths[0]); err != nil {
-		return scope.Values{}, err
+		return internal.Values{}, err
 	}
 	if out.Subject, err = fieldString(v, paths[1]); err != nil {
-		return scope.Values{}, err
+		return internal.Values{}, err
 	}
 	if out.Visible, err = fieldString(v, paths[2]); err != nil {
-		return scope.Values{}, err
+		return internal.Values{}, err
 	}
 	return out, nil
 }

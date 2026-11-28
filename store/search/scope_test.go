@@ -6,12 +6,11 @@ import (
 	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
 
 func scopeCtx(subject string) context.Context {
-	return scope.With(context.Background(), scope.Scope{Tenant: "acme", Subject: subject})
+	return internal.With(context.Background(), internal.Scope{Tenant: "acme", Subject: subject})
 }
 
 func TestScopeIsolationSearch(t *testing.T) {
@@ -40,7 +39,7 @@ func TestScopeIsolationSearch(t *testing.T) {
 
 	// A shared document from alice is visible to bob; a tenant one needs a
 	// tenant-level reader.
-	shared := scope.With(ctx, scope.Scope{Tenant: "acme", Subject: "alice", Visible: scope.Shared})
+	shared := internal.With(ctx, internal.Scope{Tenant: "acme", Subject: "alice", Visible: internal.Shared})
 	if err := idx.Upsert(shared, "a2", "alpha shared"); err != nil {
 		t.Fatalf("Upsert shared: %v", err)
 	}
@@ -49,7 +48,7 @@ func TestScopeIsolationSearch(t *testing.T) {
 	}
 
 	// Another tenant sees nothing.
-	other := scope.With(ctx, scope.Scope{Tenant: "globex", Subject: "bob"})
+	other := internal.With(ctx, internal.Scope{Tenant: "globex", Subject: "bob"})
 	if hits, err = idx.Search(other, "secret", 10); err != nil || len(hits) != 0 {
 		t.Fatalf("Search for another tenant = %v, %v, want no hits", hits, err)
 	}

@@ -9,11 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"io"
 	"os"
 	"time"
 
-	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
 )
@@ -254,7 +254,7 @@ func (s *Store) PutStream(ctx context.Context, bucket, key string, r io.Reader, 
 				}
 				rec.Tenant, rec.Subject, rec.Visible = previous.Tenant, previous.Subject, previous.Visible
 			} else {
-				sc, err := scope.Require(ctx)
+				sc, err := internal.Require(ctx)
 				if err != nil {
 					return err
 				}

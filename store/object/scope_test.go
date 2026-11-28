@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -30,7 +29,7 @@ func openScopeStore(t *testing.T, cfg Config) *Store {
 }
 
 func scopeCtx(subject string) context.Context {
-	return scope.With(context.Background(), scope.Scope{Tenant: "acme", Subject: subject})
+	return internal.With(context.Background(), internal.Scope{Tenant: "acme", Subject: subject})
 }
 
 func TestScopeIsolationObject(t *testing.T) {
@@ -69,15 +68,15 @@ func TestScopeIsolationObject(t *testing.T) {
 	}
 
 	// Without a scope the store fails closed.
-	if _, err := s.Put(ctx, "docs", "x.txt", bytes.NewReader([]byte("x")), 1, ""); !errors.Is(err, scope.ErrMissing) {
+	if _, err := s.Put(ctx, "docs", "x.txt", bytes.NewReader([]byte("x")), 1, ""); !errors.Is(err, internal.ErrMissing) {
 		t.Fatalf("Put without scope = %v, want ErrMissing", err)
 	}
-	if _, _, err := s.Get(ctx, "docs", "b.txt"); !errors.Is(err, scope.ErrMissing) {
+	if _, _, err := s.Get(ctx, "docs", "b.txt"); !errors.Is(err, internal.ErrMissing) {
 		t.Fatalf("Get without scope = %v, want ErrMissing", err)
 	}
 
 	// Another tenant sees nothing.
-	other := scope.With(ctx, scope.Scope{Tenant: "globex", Subject: "bob"})
+	other := internal.With(ctx, internal.Scope{Tenant: "globex", Subject: "bob"})
 	if infos, err := s.List(other, "docs", ""); err != nil || len(infos) != 0 {
 		t.Fatalf("List for another tenant = %v, %v", infos, err)
 	}

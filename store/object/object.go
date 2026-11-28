@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"io"
 	"os"
 	"path"
@@ -32,7 +33,6 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/fstree"
@@ -736,13 +736,13 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 					if errors.Is(err, os.ErrNotExist) {
 						// A foreign object must look missing, not forbidden.
 						rec.Tenant, rec.Subject, rec.Visible = previous.Tenant, previous.Subject, previous.Visible
-						return fmt.Errorf("%w: object belongs to another scope", scope.ErrDenied)
+						return fmt.Errorf("%w: object belongs to another scope", internal.ErrDenied)
 					}
 					return err
 				}
 				rec.Tenant, rec.Subject, rec.Visible = previous.Tenant, previous.Subject, previous.Visible
 			} else {
-				sc, err := scope.Require(ctx)
+				sc, err := internal.Require(ctx)
 				if err != nil {
 					return err
 				}

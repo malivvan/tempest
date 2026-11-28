@@ -3,11 +3,11 @@ package vector
 import (
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -30,7 +30,7 @@ func scopeCollection(t *testing.T, scoped bool) (*Store, *Collection, *bolt.DB) 
 }
 
 func vectorScopeCtx(subject string) context.Context {
-	return scope.With(context.Background(), scope.Scope{Tenant: "acme", Subject: subject})
+	return internal.With(context.Background(), internal.Scope{Tenant: "acme", Subject: subject})
 }
 
 func TestScopeIsolationVector(t *testing.T) {
@@ -78,12 +78,12 @@ func TestScopeIsolationVector(t *testing.T) {
 
 	// Bob cannot take over alice's point.
 	err = col.UpsertContext(bob, []PointStruct{{ID: "a1", Vector: []float32{0, 1}}})
-	if !errors.Is(err, scope.ErrDenied) {
+	if !errors.Is(err, internal.ErrDenied) {
 		t.Fatalf("UpsertContext over a foreign point = %v, want ErrDenied", err)
 	}
 
 	// A shared point from alice is visible to bob and to a tenant reader.
-	shared := scope.With(context.Background(), scope.Scope{Tenant: "acme", Subject: "alice", Visible: scope.Shared})
+	shared := internal.With(context.Background(), internal.Scope{Tenant: "acme", Subject: "alice", Visible: internal.Shared})
 	if err := col.UpsertContext(shared, []PointStruct{{ID: "a2", Vector: []float32{0, 1}}}); err != nil {
 		t.Fatalf("UpsertContext shared: %v", err)
 	}
@@ -103,13 +103,13 @@ func TestScopeIsolationVector(t *testing.T) {
 	if !sawShared {
 		t.Fatalf("SearchContext missed the shared point: %v", hits)
 	}
-	tenant := scope.With(context.Background(), scope.Scope{Tenant: "acme"})
+	tenant := internal.With(context.Background(), internal.Scope{Tenant: "acme"})
 	if hits, err = col.SearchContext(tenant, []float32{1, 0}, nil, 10); err != nil || len(hits) != 0 {
 		t.Fatalf("tenant reader saw private points: %v, %v", hits, err)
 	}
 
 	// Another tenant sees nothing.
-	other := scope.With(context.Background(), scope.Scope{Tenant: "globex", Subject: "bob"})
+	other := internal.With(context.Background(), internal.Scope{Tenant: "globex", Subject: "bob"})
 	if hits, err = col.SearchContext(other, []float32{1, 0}, nil, 10); err != nil || len(hits) != 0 {
 		t.Fatalf("SearchContext for another tenant = %v, %v", hits, err)
 	}
@@ -129,7 +129,7 @@ func TestScopeIsolationVector(t *testing.T) {
 	}
 
 	// Missing scope fails closed.
-	if err := col.UpsertContext(context.Background(), []PointStruct{{ID: "y", Vector: []float32{1, 1}}}); !errors.Is(err, scope.ErrMissing) {
+	if err := col.UpsertContext(context.Background(), []PointStruct{{ID: "y", Vector: []float32{1, 1}}}); !errors.Is(err, internal.ErrMissing) {
 		t.Fatalf("UpsertContext without scope = %v, want ErrMissing", err)
 	}
 

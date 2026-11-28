@@ -16,12 +16,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/scope"
 	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -91,7 +91,7 @@ var (
 
 	// ErrNoScope is returned by a scoped index when the context carries no
 	// usable scope.
-	ErrNoScope = scope.ErrMissing
+	ErrNoScope = internal.ErrMissing
 )
 
 // Config configures a Store or an Index.

@@ -4,8 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
-	"github.com/malivvan/tempest/internal/scope"
+	"github.com/malivvan/tempest/internal"
 )
 
 // Reserved payload keys that carry a point's ownership. They are owned by the
@@ -31,8 +30,8 @@ func payloadString(p Payload, key string) string {
 }
 
 // payloadScope reads the ownership recorded on a payload.
-func payloadScope(p Payload) scope.Values {
-	return scope.Values{
+func payloadScope(p Payload) internal.Values {
+	return internal.Values{
 		Tenant:  payloadString(p, ScopeTenantPayloadKey),
 		Subject: payloadString(p, ScopeSubjectPayloadKey),
 		Visible: payloadString(p, ScopeVisibilityPayloadKey),
@@ -41,20 +40,20 @@ func payloadScope(p Payload) scope.Values {
 
 // scopeCheck returns the calling scope, or ErrScopeRequired when a scoped
 // collection is used through a context-less entry point.
-func (c *Collection) scopeCheck(ctx context.Context) (scope.Scope, error) {
+func (c *Collection) scopeCheck(ctx context.Context) (internal.Scope, error) {
 	if !c.scope {
-		return scope.Scope{}, nil
+		return internal.Scope{}, nil
 	}
 	if ctx == nil {
-		return scope.Scope{}, ErrScopeRequired
+		return internal.Scope{}, ErrScopeRequired
 	}
-	return scope.Require(ctx)
+	return internal.Require(ctx)
 }
 
 // stampPoints fills the ownership payload of points about to be written. The
 // caller's payload map is never mutated, and a point that already belongs to
 // another scope is refused instead of being taken over.
-func (c *Collection) stampPoints(sc scope.Scope, points []PointStruct) ([]PointStruct, error) {
+func (c *Collection) stampPoints(sc internal.Scope, points []PointStruct) ([]PointStruct, error) {
 	out := make([]PointStruct, len(points))
 	for i, p := range points {
 		stamped := make(Payload, len(p.Payload)+3)
@@ -65,7 +64,7 @@ func (c *Collection) stampPoints(sc scope.Scope, points []PointStruct) ([]PointS
 		if existing, err := c.index.Get(p.ID); err == nil && existing != nil {
 			prev := payloadScope(existing.Payload)
 			if !prev.Readable(sc) {
-				return nil, fmt.Errorf("%w: point %q", scope.ErrDenied, p.ID)
+				return nil, fmt.Errorf("%w: point %q", internal.ErrDenied, p.ID)
 			}
 			// An existing point keeps its owner.
 			values = prev
@@ -80,7 +79,7 @@ func (c *Collection) stampPoints(sc scope.Scope, points []PointStruct) ([]PointS
 }
 
 // keepScopedPoints drops the points the reading scope may not see.
-func keepScopedPoints(points []PointStruct, sc scope.Scope) []PointStruct {
+func keepScopedPoints(points []PointStruct, sc internal.Scope) []PointStruct {
 	out := points[:0]
 	for i := range points {
 		if payloadScope(points[i].Payload).Readable(sc) {
@@ -91,7 +90,7 @@ func keepScopedPoints(points []PointStruct, sc scope.Scope) []PointStruct {
 }
 
 // keepScopedScored drops the hits the reading scope may not see.
-func keepScopedScored(points []ScoredPoint, sc scope.Scope) []ScoredPoint {
+func keepScopedScored(points []ScoredPoint, sc internal.Scope) []ScoredPoint {
 	out := points[:0]
 	for i := range points {
 		if payloadScope(points[i].Payload).Readable(sc) {

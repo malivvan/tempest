@@ -300,7 +300,7 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 // Returns an error if any point has an invalid vector length or if persistence fails.
 // UpsertContext adds or updates points, stamping the calling scope on each one.
 // It is the scoped entry point: a point that belongs to another scope is
-// refused with scope.ErrDenied instead of being taken over.
+// refused with internal.ErrDenied instead of being taken over.
 func (c *Collection) UpsertContext(ctx context.Context, points []PointStruct) error {
 	sc, err := c.scopeCheck(ctx)
 	if err != nil {

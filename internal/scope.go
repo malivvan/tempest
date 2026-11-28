@@ -4,7 +4,7 @@
 // It is internal: the record store re-exports these types as its public API, and
 // the other stores use them internally so a single context scope applies to
 // every store without making the stores depend on each other.
-package scope
+package internal
 
 import (
 	"context"
