@@ -363,6 +363,15 @@ File: `internal/crypto/siv.go`.
 
 ## 6. Phase 2 — system: master key and schema registry
 
+**Status:** done. `store/system/master.go` holds `GenerateMasterKey`,
+`WrapMaster`/`UnwrapMaster` (a wrong KEK reports `crypto.ErrAuthFailed`), and
+the sealed `Schemas/<name>` registry with `CreateSchema`, `LoadSchema`,
+`DropSchema` (shred keeps a tombstone), `ListSchemas` and `OpenSchema`.
+`store/system/schema.go` holds the `Schema` value and `DeriveSchema`: per-store
+SLIP-21 secrets, the per-store SLIP-10 signing keypairs and the dedicated
+`m/7'` attestation keypair, plus the schema-store-domain `SIVInfo` string. The
+root package aliases the type as `tempest.Schema` in Phase 4.
+
 New file: `store/system/master.go` (master + schema registry) and a reworked
 `system.go` header.
 
