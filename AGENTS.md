@@ -867,8 +867,36 @@ There is no plaintext ↔ encrypted in-place migration. Export and re-import.
   leakage is acceptable.
 - Metadata leakage (bucket structure, counts, sizes, timestamps) is documented
   in [README.md](README.md#threat-model). Do not add stronger claims to docs.
-- The root package derives keys from the password and does not expose rotation.
-  Rotate only through sub-stores opened with caller-managed keys.
+- The root package derives keys from the password and rotates them with
+  `Store.Rotate` (see "Root rotation" below); raw-key rotation stays a sub-store
+  operation because the root can only reopen what a password derives.
+
+### Root rotation
+
+`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, Verify})` re-keys
+the whole database. It takes `txMu` with `TryLock` (so it refuses inside a
+transaction with `ErrRotateInTransaction` instead of deadlocking) and holds
+`mu` for reading while it runs.
+
+The sequence is what makes it crash-safe:
+
+1. Derive and verify the current keys from `CurrentPassword`, then derive the
+   next keys from `NewPassword` under a fresh salt with the persisted Argon2id
+   costs.
+2. Write a pending rotation record (`system.EncodeRotation`) holding the next
+   header and both key sets, sealed once under each canary key so either
+   password can open it.
+3. `RotateAll` every encrypted sub-store, re-sign the ledger with
+   `ledger.ReSign` (signatures only: the signed bytes, the chain and the tip are
+   untouched), then `system.CommitRotation`, which writes the new header and
+   deletes the record in one transaction.
+4. `adoptKeys` swaps the recorder and the verification keys in the running
+   store. Trace sinks are a `traceForwarder` that reads the current recorder per
+   call precisely so sub-stores follow that swap.
+
+`Open` finishes an interrupted rotation: `openSubStore` tries the key in force
+and falls back to the pending record's other key, `completePendingRotation`
+re-keys the stores that are still on the previous key, re-signs and commits.
 
 ### Quotas and export containers
 

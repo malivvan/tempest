@@ -502,6 +502,27 @@ func (o *Options) validateTraceFlags() error {
 	return nil
 }
 
+// traceForwarder sends a sub-store's trace entries to the recorder the root
+// store currently holds. Rotation replaces that recorder, so the sink has to
+// read it per call instead of capturing it at open time.
+type traceForwarder struct {
+	store *Store
+}
+
+// Record implements ledger.Sink.
+func (f traceForwarder) Record(entry ledger.Entry) error {
+	if f.store == nil {
+		return nil
+	}
+	f.store.mu.RLock()
+	recorder := f.store.trace
+	f.store.mu.RUnlock()
+	if recorder == nil {
+		return nil
+	}
+	return recorder.Record(entry)
+}
+
 // tracePublicKeys holds the per-store Ed25519 public keys used to verify the
 // trace log.
 type tracePublicKeys struct {
@@ -565,7 +586,22 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	if err != nil {
 		return nil, err
 	}
-	defer keys.Wipe()
+	defer func() { keys.Wipe() }()
+
+	// A pending rotation record means a rekey was interrupted. Opening either
+	// side of it finishes the rotation: the sub-stores are opened with whichever
+	// key they were left under, re-keyed to the new one, the trace is re-signed
+	// and the new header is committed.
+	var rotation *system.Rotation
+	if raw, pending, rerr := system.ReadRotation(bdb); rerr != nil {
+		return nil, rerr
+	} else if pending {
+		rot, derr := system.DecodeRotation(raw, keys.Canary)
+		if derr != nil {
+			return nil, fmt.Errorf("%w: reopen with the password that started the rotation: %v", ErrRotationIncomplete, derr)
+		}
+		rotation = &rot
+	}
 
 	// FSTree dedup stores chunks content-addressed under the fstree store's marker,
 	// which implies content encryption. A store whose persisted flags do not
@@ -614,123 +650,163 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 			traceSearch: publicOf(keys.TraceSearch),
 		}
 	}
+	// traceSink is a forwarder, not a snapshot: a rotation swaps s.trace for a
+	// recorder that signs with the new keys, and the sub-stores must follow it.
 	traceSink := func(flag uint16) ledger.Sink {
-		if s.trace == nil || !system.HasFlag(options.Trace, flag) {
+		if !system.HasFlag(options.Trace, flag) {
 			return nil
 		}
-		return s.trace
+		return traceForwarder{store: s}
 	}
+
+	// The key each sub-store was opened with, so an interrupted rotation can
+	// re-key exactly the stores still on the previous key.
+	var (
+		recordKey, fstreeKey, seriesKey, searchKey, graphsKey, objectKey, vectorKey []byte
+	)
 
 	// Bind each sub-store to its own derived key and explicit bucket root.
 	// The persisted flags decide which features are encrypted, so the on-disk
 	// mode cannot drift between runs.
-	if s.record, err = record.Open(ctx, bdb, record.Config{
-		Root:            namedRoot(bucket.RECORD),
-		Codec:           options.Codec,
-		Secret:          keys.Record,
-		EncryptKeys:     system.HasFlag(md.Flags, EncryptRecordKeys),
-		EncryptValues:   system.HasFlag(md.Flags, EncryptRecordValues),
-		EncryptMetadata: system.HasFlag(md.Flags, EncryptRecordMetadata),
-		Compress:        options.Compression.Enable,
-		CompressLevel:   options.Compression.Level,
-		MinCompress:     options.Compression.MinSize,
-		Expiry:          options.Expiry,
-		Tombstone:       options.Tombstone,
-		History:         options.History,
-		ScopeFields:     options.Scope.Record,
-		Schemas:         options.RecordSchemas,
-		Trace:           traceSink(TraceRecord),
-		Metrics:         options.Metrics,
+	if s.record, recordKey, err = openSubStore("record", keys.Record, rotation, func(key []byte) (*record.Store, error) {
+		return record.Open(ctx, bdb, record.Config{
+			Root:            namedRoot(bucket.RECORD),
+			Codec:           options.Codec,
+			Secret:          key,
+			EncryptKeys:     system.HasFlag(md.Flags, EncryptRecordKeys),
+			EncryptValues:   system.HasFlag(md.Flags, EncryptRecordValues),
+			EncryptMetadata: system.HasFlag(md.Flags, EncryptRecordMetadata),
+			Compress:        options.Compression.Enable,
+			CompressLevel:   options.Compression.Level,
+			MinCompress:     options.Compression.MinSize,
+			Expiry:          options.Expiry,
+			Tombstone:       options.Tombstone,
+			History:         options.History,
+			ScopeFields:     options.Scope.Record,
+			Schemas:         options.RecordSchemas,
+			Trace:           traceSink(TraceRecord),
+			Metrics:         options.Metrics,
+		})
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open record store: %w", err)
 	}
-	if s.fstree, err = fstree.Open(ctx, bdb, fstree.Config{
-		Root:            namedRoot(bucket.FSTREE),
-		Secret:          keys.FSTree,
-		EncryptMetadata: system.HasFlag(md.Flags, EncryptFSTreeMetadata),
-		EncryptContent:  system.HasFlag(md.Flags, EncryptFSTreeContent),
-		Dedup:           options.Dedup.FSTree,
-		Compress:        options.Compression.Enable,
-		CompressLevel:   options.Compression.Level,
-		MinCompress:     options.Compression.MinSize,
-		Trace:           traceSink(TraceFSTree),
-		Metrics:         options.Metrics,
+	if s.fstree, fstreeKey, err = openSubStore("fstree", keys.FSTree, rotation, func(key []byte) (*fstree.Store, error) {
+		return fstree.Open(ctx, bdb, fstree.Config{
+			Root:            namedRoot(bucket.FSTREE),
+			Secret:          key,
+			EncryptMetadata: system.HasFlag(md.Flags, EncryptFSTreeMetadata),
+			EncryptContent:  system.HasFlag(md.Flags, EncryptFSTreeContent),
+			Dedup:           options.Dedup.FSTree,
+			Compress:        options.Compression.Enable,
+			CompressLevel:   options.Compression.Level,
+			MinCompress:     options.Compression.MinSize,
+			Trace:           traceSink(TraceFSTree),
+			Metrics:         options.Metrics,
+		})
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open fstree store: %w", err)
 	}
-	if s.series, err = series.Open(ctx, bdb, series.Config{
-		Root:               namedRoot(bucket.SERIES),
-		Secret:             keys.Series,
-		EncryptValues:      system.HasFlag(md.Flags, EncryptSeriesValues),
-		EncryptSeriesNames: system.HasFlag(md.Flags, EncryptSeriesNames),
-		Compress:           options.Compression.Enable,
-		CompressLevel:      options.Compression.Level,
-		MinCompress:        options.Compression.MinSize,
-		Trace:              traceSink(TraceSeries),
-		Metrics:            options.Metrics,
+	if s.series, seriesKey, err = openSubStore("series", keys.Series, rotation, func(key []byte) (*series.Store, error) {
+		return series.Open(ctx, bdb, series.Config{
+			Root:               namedRoot(bucket.SERIES),
+			Secret:             key,
+			EncryptValues:      system.HasFlag(md.Flags, EncryptSeriesValues),
+			EncryptSeriesNames: system.HasFlag(md.Flags, EncryptSeriesNames),
+			Compress:           options.Compression.Enable,
+			CompressLevel:      options.Compression.Level,
+			MinCompress:        options.Compression.MinSize,
+			Trace:              traceSink(TraceSeries),
+			Metrics:            options.Metrics,
+		})
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open series store: %w", err)
 	}
-	if s.search, err = search.Open(ctx, bdb, search.Config{
-		Root:          namedRoot(bucket.SEARCH),
-		Scope:         options.Scope.Search,
-		Secret:        keys.Search,
-		EncryptValues: system.HasFlag(md.Flags, EncryptRecordValues),
-		Compress:      options.Compression.Enable,
-		CompressLevel: options.Compression.Level,
-		MinCompress:   options.Compression.MinSize,
-		Trace:         traceSink(TraceSearch),
-		Metrics:       options.Metrics,
+	if s.search, searchKey, err = openSubStore("search", keys.Search, rotation, func(key []byte) (*search.Store, error) {
+		return search.Open(ctx, bdb, search.Config{
+			Root:          namedRoot(bucket.SEARCH),
+			Scope:         options.Scope.Search,
+			Secret:        key,
+			EncryptValues: system.HasFlag(md.Flags, EncryptRecordValues),
+			Compress:      options.Compression.Enable,
+			CompressLevel: options.Compression.Level,
+			MinCompress:   options.Compression.MinSize,
+			Trace:         traceSink(TraceSearch),
+			Metrics:       options.Metrics,
+		})
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open search store: %w", err)
 	}
-	if s.graphs, err = graphs.Open(ctx, bdb, graphs.Config{
-		Root:   namedRoot(bucket.GRAPHS),
-		Secret: keys.Graphs,
-		// Graph values follow the graph flag for new stores and the db value
-		// flag for stores created before the graph flag existed.
-		EncryptValues: system.HasFlag(md.Flags, EncryptGraphValues) || system.HasFlag(md.Flags, EncryptRecordValues),
-		Compress:      options.Compression.Enable,
-		CompressLevel: options.Compression.Level,
-		MinCompress:   options.Compression.MinSize,
-		Trace:         traceSink(TraceGraphs),
-		Metrics:       options.Metrics,
+	if s.graphs, graphsKey, err = openSubStore("graphs", keys.Graphs, rotation, func(key []byte) (*graphs.Store, error) {
+		return graphs.Open(ctx, bdb, graphs.Config{
+			Root:   namedRoot(bucket.GRAPHS),
+			Secret: key,
+			// Graph values follow the graph flag for new stores and the db value
+			// flag for stores created before the graph flag existed.
+			EncryptValues: system.HasFlag(md.Flags, EncryptGraphValues) || system.HasFlag(md.Flags, EncryptRecordValues),
+			Compress:      options.Compression.Enable,
+			CompressLevel: options.Compression.Level,
+			MinCompress:   options.Compression.MinSize,
+			Trace:         traceSink(TraceGraphs),
+			Metrics:       options.Metrics,
+		})
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open graphs store: %w", err)
 	}
-	if s.object, err = object.Open(ctx, bdb, object.Config{
-		Root:          namedRoot(bucket.OBJECT),
-		Scope:         options.Scope.Object,
-		Secret:        keys.Object,
-		EncryptValues: system.HasFlag(md.Flags, EncryptObjectValues) || system.HasFlag(md.Flags, EncryptRecordValues),
-		Dedup:         options.Dedup.Objects,
-		Compress:      options.Compression.Enable,
-		CompressLevel: options.Compression.Level,
-		MinCompress:   options.Compression.MinSize,
-		Trace:         traceSink(TraceObject),
-		Metrics:       options.Metrics,
+	if s.object, objectKey, err = openSubStore("object", keys.Object, rotation, func(key []byte) (*object.Store, error) {
+		return object.Open(ctx, bdb, object.Config{
+			Root:          namedRoot(bucket.OBJECT),
+			Scope:         options.Scope.Object,
+			Secret:        key,
+			EncryptValues: system.HasFlag(md.Flags, EncryptObjectValues) || system.HasFlag(md.Flags, EncryptRecordValues),
+			Dedup:         options.Dedup.Objects,
+			Compress:      options.Compression.Enable,
+			CompressLevel: options.Compression.Level,
+			MinCompress:   options.Compression.MinSize,
+			Trace:         traceSink(TraceObject),
+			Metrics:       options.Metrics,
+		})
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open object store: %w", err)
 	}
-	if s.vector, err = vector.Open(ctx, bdb, vector.Config{
-		Root:                   namedRoot(bucket.VECTOR),
-		Scope:                  options.Scope.Vector,
-		Secret:                 keys.Vector,
-		UseQuant:               options.UseQuant,
-		Quantizer:              options.Quantizer,
-		EncryptPoints:          system.HasFlag(md.Flags, EncryptVectorPoints),
-		EncryptPointIDs:        system.HasFlag(md.Flags, EncryptVectorPointIDs),
-		EncryptCollectionNames: system.HasFlag(md.Flags, EncryptVectorCollectionNames),
-		Compress:               options.Compression.Enable,
-		CompressLevel:          options.Compression.Level,
-		MinCompress:            options.Compression.MinSize,
-		Trace:                  traceSink(TraceVector),
-		Metrics:                options.Metrics,
-		// The vector store shares this handle with db, fs and ts; Close must only
-		// flush its buffers and never close the handle.
-		SharedDB: true,
+	if s.vector, vectorKey, err = openSubStore("vector", keys.Vector, rotation, func(key []byte) (*vector.Store, error) {
+		return vector.Open(ctx, bdb, vector.Config{
+			Root:                   namedRoot(bucket.VECTOR),
+			Scope:                  options.Scope.Vector,
+			Secret:                 key,
+			UseQuant:               options.UseQuant,
+			Quantizer:              options.Quantizer,
+			EncryptPoints:          system.HasFlag(md.Flags, EncryptVectorPoints),
+			EncryptPointIDs:        system.HasFlag(md.Flags, EncryptVectorPointIDs),
+			EncryptCollectionNames: system.HasFlag(md.Flags, EncryptVectorCollectionNames),
+			Compress:               options.Compression.Enable,
+			CompressLevel:          options.Compression.Level,
+			MinCompress:            options.Compression.MinSize,
+			Trace:                  traceSink(TraceVector),
+			Metrics:                options.Metrics,
+			// The vector store shares this handle with db, fs and ts; Close must only
+			// flush its buffers and never close the handle.
+			SharedDB: true,
+		})
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open vector store: %w", err)
+	}
+
+	if rotation != nil {
+		used := map[string][]byte{
+			"record": recordKey,
+			"fstree": fstreeKey,
+			"series": seriesKey,
+			"search": searchKey,
+			"graphs": graphsKey,
+			"object": objectKey,
+			"vector": vectorKey,
+		}
+		if err := s.completePendingRotation(ctx, rotation, options.Trace, used); err != nil {
+			return nil, err
+		}
+		// The running store adopts the rotated keys: the trace recorder signs
+		// with them and VerifyTrace checks them.
+		s.adoptKeys(rotation.Keys)
 	}
 
 	opened = true

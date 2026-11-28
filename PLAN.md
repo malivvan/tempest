@@ -32,7 +32,7 @@ is `done` only when its acceptance tests pass and the tree is green.
 | GAP-06 | done | soft delete/tombstones, `Restore`, `Deleted`, `PurgeDeleted`, capability bit |
 | GAP-07 | done | record revisions, `UpdateIf`/`DeleteIf`/`Revision`, `ErrConflict` |
 | GAP-08 | pending | |
-| GAP-09 | pending | |
+| GAP-09 | done | `Store.Rotate` re-keys every sub-store, re-signs the trace and rewrites the header last behind a pending-rotation record that `Open` completes after a crash; `NewKey` stays a sub-store operation |
 | GAP-10 | done | `Store.HybridSearch`, RRF + weighted fusion, filters, cursor, `Why` |
 | GAP-11 | done | `chunks` splitter (at the module root), offsets/digests, provenance keys, window filter |
 | GAP-12 | done | collection model metadata, mixed-model guard, `StalePoints` and resumable `Reembed` |

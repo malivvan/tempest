@@ -1169,11 +1169,36 @@ and import it into a new encrypted store.
 
 ### Rotation
 
-Key rotation rewrites existing data under a new raw 32-byte key. It does not
-change the password: the root `tempest` package derives its keys from the
-password and does not expose a rotation API. Rotate keys only when you open a
-sub-store directly with your own key, or export and re-import to change the
-password.
+Key rotation rewrites existing data under a new raw 32-byte key. The root store
+rotates the whole database, including the password, in one call:
+
+```go
+err := store.Rotate(ctx, tempest.RotateOptions{
+	CurrentPassword: "old-password", // the password the store is open with
+	NewPassword:     "new-password", // the password it reopens with
+	Verify:          true,           // VerifyAll before rewriting anything
+})
+```
+
+- `Rotate` re-keys every encrypted sub-store, re-signs the retained trace events
+  under new signing keys (the chain, its count and its tip are unchanged, so an
+  external anchor stays valid) and rewrites the store header with a fresh salt,
+  the same Argon2id costs and a new canary.
+- The header is the switch, and it is committed last in one transaction. Before
+  it, a pending rotation record is written; if the process dies anywhere in
+  between, reopening with either password finishes the rotation automatically,
+  so an interrupted rekey never leaves the store unreadable.
+- The old password stops opening the store once the rotation completes. A
+  rotation needs an encrypted store (`ErrInvalidOptions` on a plaintext one) and
+  refuses to run while a transaction is open (`ErrRotateInTransaction`); it
+  blocks new transactions for its duration, so run it on a quiesced store and
+  take a backup first.
+- A raw key (rather than a password) is still only usable by opening a sub-store
+  yourself with `RotateAll`, because the root can only reopen what a password
+  derives.
+
+Sub-store rotation, for callers that manage their own keys, uses the whole-store
+methods:
 
 Full rotation uses the whole-store methods:
 
