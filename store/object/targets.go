@@ -35,14 +35,32 @@ var (
 	ErrContentOutsourced = errors.New("object: content is outsourced to external targets")
 )
 
+// ContentSource is the extension seam: a caller can store object content
+// anywhere by implementing three whole-object operations. Keys are the
+// slash-separated target-side names (`bucket/key`); implementations must return
+// an error satisfying os.IsNotExist for a missing object, so a delete or a
+// re-read behaves like the built-in targets.
+//
+// It is the object-store counterpart of fstree.ContentFS: both stores keep the
+// same whole-object contract, so one implementation can serve either.
+type ContentSource interface {
+	// Put replaces the whole content stored at key.
+	Put(key string, data []byte) error
+	// Get returns the content stored at key.
+	Get(key string) ([]byte, error)
+	// Delete removes the content stored at key.
+	Delete(key string) error
+}
+
 // ContentKind names a target that stores object content outside bbolt.
 type ContentKind string
 
 // Supported content targets. An empty target list keeps every byte in bbolt.
 const (
-	ContentOS   ContentKind = "os"
-	ContentS3   ContentKind = "s3"
-	ContentHTTP ContentKind = "http"
+	ContentOS     ContentKind = "os"
+	ContentS3     ContentKind = "s3"
+	ContentHTTP   ContentKind = "http"
+	ContentCustom ContentKind = "custom"
 )
 
 // contentTargetsKey is the plaintext record describing where content lives. It
@@ -87,12 +105,15 @@ type S3Target struct {
 	HTTPClient   *http.Client
 }
 
-// ContentTarget is one place object content can live.
+// ContentTarget is one place object content can live. A custom target carries a
+// caller implementation; like Every target, it is assigned content by the
+// placement hash and is never given credentials.
 type ContentTarget struct {
-	Kind ContentKind
-	OS   *OSTarget
-	S3   *S3Target
-	HTTP *HTTPTarget
+	Kind   ContentKind
+	OS     *OSTarget
+	S3     *S3Target
+	HTTP   *HTTPTarget
+	Custom ContentSource
 }
 
 // ContentConfig selects where object content is stored. An empty Targets list
@@ -142,6 +163,9 @@ func (t ContentTarget) record() targetRecord {
 			rec.BaseURL = t.HTTP.BaseURL
 			rec.TimeoutNanos = int64(t.HTTP.Timeout)
 		}
+	case ContentCustom:
+		// Only the kind is persisted: the implementation cannot be serialised,
+		// so the caller supplies it again on every open (fail closed otherwise).
 	}
 	return rec
 }
@@ -163,6 +187,10 @@ func (t ContentTarget) validate() error {
 		}
 		if _, err := url.Parse(t.HTTP.BaseURL); err != nil {
 			return fmt.Errorf("%w: http content target: %v", ErrInvalidConfig, err)
+		}
+	case ContentCustom:
+		if t.Custom == nil {
+			return fmt.Errorf("%w: custom content target needs a ContentSource", ErrInvalidConfig)
 		}
 	case "":
 		return fmt.Errorf("%w: empty content target kind", ErrInvalidConfig)
@@ -317,6 +345,8 @@ func buildTarget(t ContentTarget) (contentTarget, error) {
 			client = &http.Client{Timeout: timeout}
 		}
 		return &httpTarget{base: strings.TrimRight(t.HTTP.BaseURL, "/"), token: t.HTTP.Token, client: client}, nil
+	case ContentCustom:
+		return &sourceTarget{source: t.Custom}, nil
 	case ContentS3:
 		filer, err := s3fs.New(&s3fs.Config{
 			Bucket:       t.S3.Bucket,
@@ -464,6 +494,29 @@ func (t *httpTarget) delete(key string) error {
 }
 
 func (t *httpTarget) close() error { return nil }
+
+// sourceTarget adapts a caller-supplied ContentSource.
+type sourceTarget struct {
+	source ContentSource
+}
+
+func (t *sourceTarget) put(key string, data []byte) error {
+	if err := t.source.Put(key, data); err != nil {
+		return fmt.Errorf("object: custom content target: %w", err)
+	}
+	return nil
+}
+
+func (t *sourceTarget) get(key string) ([]byte, error) { return t.source.Get(key) }
+
+func (t *sourceTarget) delete(key string) error { return t.source.Delete(key) }
+
+func (t *sourceTarget) close() error {
+	if c, ok := t.source.(io.Closer); ok {
+		return c.Close()
+	}
+	return nil
+}
 
 // filerTarget adapts an absfs.Filer (the S3 filesystem) to the content surface.
 type filerTarget struct {

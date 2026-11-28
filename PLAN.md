@@ -1942,3 +1942,16 @@ The file-system store keeps the design above: `Config.Content` (or a
 record under `state/contentTargets`, owning-target reads and removals, and
 fail-closed reopen. `httpfs` is the serving adapter; the `http` target is the
 client.
+
+### Pending — flatten the three backends into store/fstree
+
+`store/fstree/osfs`, `store/fstree/httpfs` and `store/fstree/s3fs` should become
+plain files of `store/fstree`. Not done yet: it touches ~35 files and every
+exported symbol, and the names collide — `osfs.FileSystem` and `s3fs.FileSystem`
+clash with each other and with `fstree.FS`, and `path.go`, `file.go`,
+`errors.go`, `root.go` and the `readdir_*` files clash by filename too. The plan
+is one file per backend (`osfs.go`, `httpfs.go`, `s3fs.go`, `osfile.go`, …),
+types renamed to `OSFS`, `HTTPFS` and `S3FS`, helpers prefixed per backend, and
+the s3fs test suite (including its mock client) ported. Until then the three
+packages stay where they are: they build only against `internal/absfs` and are
+reachable as content targets.

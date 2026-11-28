@@ -241,3 +241,83 @@ func TestContentDefaultStaysInDatabase(t *testing.T) {
 		t.Fatalf("ReadAll = %q, %v", data, err)
 	}
 }
+
+// memSource is a caller-supplied ContentSource: the extension seam for backends
+// tempest does not ship.
+type memSource struct {
+	mu    sync.Mutex
+	files map[string][]byte
+}
+
+func (m *memSource) Put(key string, data []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.files[key] = append([]byte(nil), data...)
+	return nil
+}
+
+func (m *memSource) Get(key string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, ok := m.files[key]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return data, nil
+}
+
+func (m *memSource) Delete(key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.files[key]; !ok {
+		return os.ErrNotExist
+	}
+	delete(m.files, key)
+	return nil
+}
+
+func TestContentCustomSource(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTargetsDB(t)
+	src := &memSource{files: map[string][]byte{}}
+	cfg := Config{Content: ContentConfig{Targets: []ContentTarget{{Kind: ContentCustom, Custom: src}}}}
+
+	store, err := openTargets(t, db, cfg)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if _, err := store.Put(ctx, "b", "k", bytes.NewReader([]byte("custom")), 6, ""); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if data, err := store.ReadAll(ctx, "b", "k"); err != nil || string(data) != "custom" {
+		t.Fatalf("ReadAll = %q, %v", data, err)
+	}
+	src.mu.Lock()
+	_, stored := src.files["b/k"]
+	src.mu.Unlock()
+	if !stored {
+		t.Fatal("content did not reach the caller-supplied source")
+	}
+
+	// The implementation cannot be serialised, so a reopen without it fails
+	// closed instead of reading empty objects.
+	if _, err := openTargets(t, db, Config{}); !errors.Is(err, ErrContentTargetsRequired) {
+		t.Fatalf("Open without the source = %v, want ErrContentTargetsRequired", err)
+	}
+	// Supplying it again restores the layout.
+	reopened, err := openTargets(t, db, cfg)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if data, err := reopened.ReadAll(ctx, "b", "k"); err != nil || string(data) != "custom" {
+		t.Fatalf("ReadAll after reopen = %q, %v", data, err)
+	}
+	if err := reopened.Delete(ctx, "b", "k"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	if _, stored := src.files["b/k"]; stored {
+		t.Fatal("delete did not reach the caller-supplied source")
+	}
+}

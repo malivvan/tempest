@@ -135,6 +135,24 @@ store, err := object.Open(ctx, bdb, object.Config{
   `store/fstree/s3fs`.
 - Credentials are never persisted: supply them through `Config.Content` (or the
   environment) on every open.
+- `ContentSource` is the extension seam for a backend tempest does not ship:
+
+  ```go
+  type ContentSource interface {
+      Put(key string, data []byte) error
+      Get(key string) ([]byte, error)
+      Delete(key string) error
+  }
+
+  store, err := object.Open(ctx, bdb, object.Config{Content: object.ContentConfig{
+      Targets: []object.ContentTarget{{Kind: object.ContentCustom, Custom: mySource}},
+  }})
+  ```
+
+  It is the object-store counterpart of `fstree.ContentFS`: whole objects,
+  slash-separated keys, `os.ErrNotExist` for a missing object. Only the target
+  kind is persisted, so the implementation is supplied again on every open and
+  the store still fails closed without it.
 - `Put`, `Get`, `GetRange` and `Delete` work against the targets; `PutStream`
   returns `ErrContentOutsourced` because it needs the bytes locally.
   Outsourcing is rejected together with dedup, and with ownership scope for now.

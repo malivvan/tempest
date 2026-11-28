@@ -349,6 +349,26 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
 - The store keeps its own format version, mode marker and canary. Existing
   file-backed blobs remain in `fstree`; `MigrateFromFile` copies a bucket.
 
+### Content targets (fstree and object)
+
+Both content-carrying stores let a caller plug in an additional backend, and that
+is a standing design requirement, not an implementation detail:
+
+- `fstree.ContentFS` (`ReadFile`/`WriteFile`/`Remove`) is the file-system store's
+  seam; `object.ContentSource` (`Put`/`Get`/`Delete`) is the object store's
+  counterpart. Both are whole-object contracts over slash-separated keys, so one
+  implementation can serve either store.
+- Tempest ships `os`, `s3` and `http` targets for both. A caller that needs
+  another backend implements the interface and passes it in; it does not need a
+  new release of this module, and `store/` gains no new package for it.
+- Placement and the layout rule are shared: an outsourced store records its
+  target layout in its own bucket, assigns content by a stable hash so appending
+  a target never moves existing content, and refuses to open without the matching
+  layout instead of serving empty content.
+- A caller-supplied target cannot be serialised. Its *kind* is recorded, so the
+  store still fails closed on a reopen, but the implementation must be supplied
+  again on every open.
+
 ### Compression and deduplication
 
 Every sub-store can compress the values it writes. The codec lives in
