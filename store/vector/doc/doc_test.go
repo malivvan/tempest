@@ -17,7 +17,7 @@ func newStore(t *testing.T) *vector.Store {
 		t.Fatalf("tempest.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return st.Vector()
+	return st.Vector(nil)
 }
 
 func newIndex(t *testing.T, name string) *Index {
@@ -227,7 +227,7 @@ func TestReopenAfterCloseStillSearches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tempest.Open: %v", err)
 	}
-	idx1, err := Open(st1.Vector(), "persist")
+	idx1, err := Open(st1.Vector(nil), "persist")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestReopenAfterCloseStillSearches(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st2.Close() })
 
-	idx2, err := Open(st2.Vector(), "persist")
+	idx2, err := Open(st2.Vector(nil), "persist")
 	if err != nil {
 		t.Fatalf("Open after reopen: %v", err)
 	}

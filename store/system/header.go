@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/malivvan/tempest/internal/crypto"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -53,8 +54,9 @@ var (
 	ErrInvalidAccount = errors.New("tempest: invalid account")
 
 	// ErrAuthFailed reports a failed login. It deliberately does not distinguish
-	// an unknown username from a wrong password.
-	ErrAuthFailed = errors.New("tempest: authentication failed")
+	// an unknown username from a wrong password, and it wraps the AEAD failure
+	// so errors.Is(err, crypto.ErrAuthFailed) also matches.
+	ErrAuthFailed = fmt.Errorf("tempest: authentication failed: %w", crypto.ErrAuthFailed)
 
 	// ErrOriginDenied reports an origin label the account does not allow.
 	ErrOriginDenied = errors.New("tempest: origin denied")

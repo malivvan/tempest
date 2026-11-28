@@ -34,7 +34,7 @@ func openStatsStore(t *testing.T, quota Quota) *Store {
 func TestStatsReportsPerStoreUsage(t *testing.T) {
 	store := openStatsStore(t, Quota{})
 	ctx := context.Background()
-	require.NoError(t, store.Record().Save(ctx, &statsDoc{ID: "a", Body: "hello"}))
+	require.NoError(t, store.Record(nil).Save(ctx, &statsDoc{ID: "a", Body: "hello"}))
 
 	stats, err := store.Stats(ctx)
 	require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestStatsReportsPerStoreUsage(t *testing.T) {
 func TestQuotaCheck(t *testing.T) {
 	store := openStatsStore(t, Quota{MaxBytes: map[string]int64{"record": 1}})
 	ctx := context.Background()
-	require.NoError(t, store.Record().Save(ctx, &statsDoc{ID: "a", Body: "hello"}))
+	require.NoError(t, store.Record(nil).Save(ctx, &statsDoc{ID: "a", Body: "hello"}))
 	require.ErrorIs(t, store.CheckQuota(ctx), ErrQuotaExceeded)
 
 	store.SetQuota(Quota{MaxBytes: map[string]int64{"record": 1 << 30}})
@@ -88,7 +88,7 @@ func TestQuotaEnforcedBeforeCommit(t *testing.T) {
 
 	// Nothing from the rolled-back transaction is visible.
 	var docs []statsDoc
-	require.NoError(t, store.Record().All(ctx, &docs))
+	require.NoError(t, store.Record(nil).All(ctx, &docs))
 	require.Empty(t, docs)
 
 	// A generous quota lets the same write through.
@@ -96,7 +96,7 @@ func TestQuotaEnforcedBeforeCommit(t *testing.T) {
 	require.NoError(t, store.WriteTransaction(ctx, func(tx *Tx) error {
 		return tx.Record().Save(ctx, &statsDoc{ID: "a", Body: "hello"})
 	}))
-	require.NoError(t, store.Record().All(ctx, &docs))
+	require.NoError(t, store.Record(nil).All(ctx, &docs))
 	require.Len(t, docs, 1)
 }
 
@@ -177,7 +177,7 @@ func TestStatsMatchesFullWalk(t *testing.T) {
 	store := openStatsStore(t, Quota{})
 	ctx := context.Background()
 	for i := 0; i < 25; i++ {
-		require.NoError(t, store.Record().Save(ctx, &statsDoc{ID: string(rune('a' + i)), Body: "body"}))
+		require.NoError(t, store.Record(nil).Save(ctx, &statsDoc{ID: string(rune('a' + i)), Body: "body"}))
 	}
 
 	stats, err := store.Stats(ctx)
@@ -200,7 +200,7 @@ func TestStatsConcurrentSafe(t *testing.T) {
 	done := make(chan error, 2)
 	go func() {
 		for i := 0; i < 20; i++ {
-			if err := store.Record().Save(ctx, &statsDoc{ID: string(rune('a' + i)), Body: "body"}); err != nil {
+			if err := store.Record(nil).Save(ctx, &statsDoc{ID: string(rune('a' + i)), Body: "body"}); err != nil {
 				done <- err
 				return
 			}
@@ -242,7 +242,7 @@ func TestStatsIncludesLogAndLedger(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	ctx := context.Background()
-	require.NoError(t, store.Record().Save(ctx, &statsDoc{ID: "a", Body: "hello"}))
+	require.NoError(t, store.Record(nil).Save(ctx, &statsDoc{ID: "a", Body: "hello"}))
 
 	stats, err := store.Stats(ctx)
 	require.NoError(t, err)

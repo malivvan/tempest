@@ -47,11 +47,11 @@ func (s *Store) withRotationKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	siv, err := crypto.NewSIVNameCipher(newKey, "tempest/fts/v1")
+	siv, err := crypto.NewSIVNameCipher(newKey, cur.sivInfo)
 	if err != nil {
 		return nil, err
 	}
-	return &encState{kc: kc, siv: siv, encValues: cur.encValues, encTokens: cur.encTokens, comp: cur.comp}, nil
+	return &encState{kc: kc, siv: siv, sivInfo: cur.sivInfo, encValues: cur.encValues, encTokens: cur.encTokens, comp: cur.comp}, nil
 }
 
 // adoptEnc installs next as the encryption state of the store.

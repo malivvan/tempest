@@ -68,7 +68,7 @@ func TestNodeFacades(t *testing.T) {
 		require.NoError(t, node.Barrier(5*time.Second))
 
 		var got testUser
-		require.NoError(t, node.Store().Record().From("tenant", "acme").One(ctx, "ID", "u1", &got))
+		require.NoError(t, node.Store().Record(nil).From("tenant", "acme").One(ctx, "ID", "u1", &got))
 		require.Equal(t, "alex", got.Name)
 
 		require.NoError(t, sub.Drop(ctx, &testUser{}))
@@ -85,7 +85,7 @@ func TestNodeFacades(t *testing.T) {
 		require.Equal(t, 1, removed)
 		require.NoError(t, node.Barrier(5*time.Second))
 
-		count, err := node.Store().Series().Series("cpu").Count(ctx)
+		count, err := node.Store().Series(nil).Series("cpu").Count(ctx)
 		require.NoError(t, err)
 		require.Equal(t, 2, count)
 
@@ -110,7 +110,7 @@ func TestNodeFacades(t *testing.T) {
 		require.NoError(t, v.Flush(ctx))
 		require.NoError(t, node.Barrier(5*time.Second))
 
-		points, err := node.Store().Vector().LoadCollection("colors")
+		points, err := node.Store().Vector(nil).LoadCollection("colors")
 		require.NoError(t, err)
 		require.Contains(t, points, "red")
 		require.NotContains(t, points, "blue")
@@ -132,7 +132,7 @@ func TestNodeFacades(t *testing.T) {
 		require.NoError(t, f.Rename(ctx, "/dir/a.txt", "/dir/c.txt"))
 		require.NoError(t, node.Barrier(5*time.Second))
 
-		fsys, err := node.Store().Fstree().Open("data")
+		fsys, err := node.Store().Fstree(nil).Open("data")
 		require.NoError(t, err)
 		data, err := fsys.ReadFile("/dir/c.txt")
 		require.NoError(t, err)

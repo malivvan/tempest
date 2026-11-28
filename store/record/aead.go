@@ -38,6 +38,11 @@ type Config struct {
 	// that has not are both readable while it runs.
 	SecretFallbacks [][]byte
 
+	// SchemaName names the schema this store belongs to. It is part of the
+	// deterministic key-cipher domain, so two schemas can never derive the same
+	// SIV ciphertext for the same key. An empty name selects "default".
+	SchemaName string
+
 	// EncryptValues seals record values and typed key/value values. The codec
 	// name and bucket names stay readable.
 	EncryptValues bool
@@ -151,9 +156,6 @@ const (
 	keyDomainIndex = "index"
 	keyDomainKV    = "kv"
 )
-
-// sivInfoPrefix domain-separates the deterministic key ciphers.
-const sivInfoPrefix = "tempest/db/keys/"
 
 // encState is the shared encryption configuration of a Store. Reachable from
 // every node through its Store pointer. A nil encState means plaintext: every
@@ -510,7 +512,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 	if state.encKeys {
 		state.sivs = make(map[string]*crypto.SIVNameCipher, 3)
 		for _, domain := range []string{keyDomainID, keyDomainIndex, keyDomainKV} {
-			cipher, err := newNameCipher(key, domain)
+			cipher, err := newNameCipher(key, domain, cfg.SchemaName)
 			if err != nil {
 				return nil, err
 			}
@@ -521,9 +523,12 @@ func resolveConfig(cfg Config) (*encState, error) {
 	return state, nil
 }
 
-// newNameCipher derives the deterministic key cipher for one domain.
-func newNameCipher(masterKey []byte, domain string) (*crypto.SIVNameCipher, error) {
-	return crypto.NewSIVNameCipher(masterKey, sivInfoPrefix+domain+"/v1")
+// newNameCipher derives the deterministic key cipher for one schema and domain.
+func newNameCipher(masterKey []byte, domain, schema string) (*crypto.SIVNameCipher, error) {
+	if schema == "" {
+		schema = "default"
+	}
+	return crypto.NewSIVNameCipher(masterKey, "tempest/record/siv/"+schema+"/"+domain+"/v1")
 }
 
 // encFromNode returns the encryption state of the Store that owns n, or nil

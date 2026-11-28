@@ -338,13 +338,15 @@ func DeleteAccount(bdb *bolt.DB, username string) error {
 	})
 }
 
-// Session is an authenticated account: the unwrapped master key and the grants
-// the administrator signed for it. Close wipes the master.
+// Session is an authenticated account: the unwrapped master key, the account's
+// signing identity and the grants the administrator signed for it. Close wipes
+// the master.
 type Session struct {
-	username string
-	identity ed25519.PublicKey
-	master   []byte
-	grants   GrantRecord
+	username    string
+	identity    ed25519.PublicKey
+	identityKey ed25519.PrivateKey
+	master      []byte
+	grants      GrantRecord
 }
 
 // Username returns the authenticated username.
@@ -361,6 +363,25 @@ func (s *Session) Identity() ed25519.PublicKey {
 		return nil
 	}
 	return append(ed25519.PublicKey(nil), s.identity...)
+}
+
+// IdentityKey returns the account's ed25519 private key. It signs the trace
+// events and any grant change the account makes as administrator.
+func (s *Session) IdentityKey() ed25519.PrivateKey {
+	if s == nil {
+		return nil
+	}
+	return append(ed25519.PrivateKey(nil), s.identityKey...)
+}
+
+// SetGrants installs an already verified grant record for this session. The
+// caller obtains it from SetGrants or LoadGrants, both of which verify the
+// administrator signature.
+func (s *Session) SetGrants(rec GrantRecord) {
+	if s == nil {
+		return
+	}
+	s.grants = rec
 }
 
 // Master returns a copy of the unwrapped master key.
@@ -444,10 +465,11 @@ func Authenticate(bdb *bolt.DB, username, password, originLabel string) (*Sessio
 		return nil, err
 	}
 	return &Session{
-		username: username,
-		identity: append(ed25519.PublicKey(nil), head.Identity...),
-		master:   master,
-		grants:   grants,
+		username:    username,
+		identity:    append(ed25519.PublicKey(nil), head.Identity...),
+		identityKey: append(ed25519.PrivateKey(nil), identity...),
+		master:      master,
+		grants:      grants,
 	}, nil
 }
 
@@ -674,9 +696,10 @@ func Bootstrap(bdb *bolt.DB, opts BootstrapOptions) (*Session, error) {
 		return nil, err
 	}
 	return &Session{
-		username: opts.Username,
-		identity: append(ed25519.PublicKey(nil), owner.Identity...),
-		master:   append([]byte(nil), master...),
-		grants:   grants,
+		username:    opts.Username,
+		identity:    append(ed25519.PublicKey(nil), owner.Identity...),
+		identityKey: append(ed25519.PrivateKey(nil), identity...),
+		master:      append([]byte(nil), master...),
+		grants:      grants,
 	}, nil
 }

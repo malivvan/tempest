@@ -222,7 +222,7 @@ func (f *Fstree) newFile(ctx context.Context, name string, perm os.FileMode, app
 	}
 	file := &FileHandle{n: f.n, fstreeName: f.fstreeName, name: name, perm: perm}
 	if appendMode {
-		fsys, err := st.Fstree().Open(f.fstreeName)
+		fsys, err := st.Fstree(nil).Open(f.fstreeName)
 		if err != nil {
 			return nil, err
 		}
@@ -361,7 +361,7 @@ func (f *fsm) openFileSystem(a fstreePathArg) (*fstree.FS, error) {
 	if st == nil {
 		return nil, ErrClosed
 	}
-	fsys, err := st.Fstree().Open(a.Fstree)
+	fsys, err := st.Fstree(nil).Open(a.Fstree)
 	if err != nil {
 		return nil, err
 	}
@@ -505,5 +505,5 @@ func (f *fsm) applyFileDeleteFileSystem(a fstreePathArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Fstree().DeleteFS(a.Fstree)
+	return st.Fstree(nil).DeleteFS(a.Fstree)
 }

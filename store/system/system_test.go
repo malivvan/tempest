@@ -3,11 +3,7 @@ package system
 import (
 	"bytes"
 	"errors"
-	"github.com/malivvan/tempest/internal"
-	"path/filepath"
 	"testing"
-
-	bolt "go.etcd.io/bbolt"
 )
 
 func TestKDFPresets(t *testing.T) {
@@ -107,101 +103,6 @@ func TestHasFlag(t *testing.T) {
 	}
 	if HasFlag(flags, EncryptRecordKeys|EncryptRecordValues) {
 		t.Fatal("Has must require all requested bits")
-	}
-}
-
-func TestMetadataEncodingRoundTrip(t *testing.T) {
-	md := Metadata{
-		Salt:    []byte("0123456789abcdef"),
-		Time:    DefaultKDFTime,
-		Flags:   EncryptRecordKeys | EncryptFSTreeContent,
-		Memory:  DefaultKDFMemory,
-		Threads: DefaultKDFThreads,
-		Canary:  []byte("canary-ciphertext"),
-	}
-	raw := md.Encode()
-	if len(raw) != metadataFixedSize+len(md.Canary) {
-		t.Fatalf("encoded size = %d, want %d", len(raw), metadataFixedSize+len(md.Canary))
-	}
-	got, err := DecodeMetadata(raw)
-	if err != nil {
-		t.Fatalf("decodeMetadata: %v", err)
-	}
-	if !bytes.Equal(got.Salt, md.Salt) || !bytes.Equal(got.Canary, md.Canary) ||
-		got.Time != md.Time || got.Flags != md.Flags || got.Memory != md.Memory || got.Threads != md.Threads {
-		t.Fatalf("round-trip = %+v, want %+v", got, md)
-	}
-}
-
-func TestMetadataStorageRoundTrip(t *testing.T) {
-	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "meta.db"), 0600, nil)
-	if err != nil {
-		t.Fatalf("bolt.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = bdb.Close() })
-
-	if _, creating, err := ReadMetadata(bdb); err != nil || !creating {
-		t.Fatalf("readMetadata empty = creating %v, err %v", creating, err)
-	}
-
-	md := Metadata{
-		Salt:    []byte("0123456789abcdef"),
-		Time:    FastKDFTime,
-		Flags:   EncryptAll,
-		Memory:  FastKDFMemory,
-		Threads: FastKDFThreads,
-		Canary:  []byte("canary"),
-	}
-	if err := WriteMetadata(bdb, md); err != nil {
-		t.Fatalf("writeMetadata: %v", err)
-	}
-	got, creating, err := ReadMetadata(bdb)
-	if err != nil {
-		t.Fatalf("readMetadata: %v", err)
-	}
-	if creating {
-		t.Fatal("readMetadata reported an existing store as new")
-	}
-	if !bytes.Equal(got.Salt, md.Salt) || got.Flags != md.Flags {
-		t.Fatalf("readMetadata = %+v, want %+v", got, md)
-	}
-}
-
-func TestReadMetadataRejectsMalformedPayloads(t *testing.T) {
-	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "meta.db"), 0600, nil)
-	if err != nil {
-		t.Fatalf("bolt.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = bdb.Close() })
-
-	md := Metadata{
-		Salt:    []byte("0123456789abcdef"),
-		Time:    FastKDFTime,
-		Flags:   EncryptAll,
-		Memory:  FastKDFMemory,
-		Threads: FastKDFThreads,
-		Canary:  []byte("canary"),
-	}
-	raw := md.Encode()
-
-	for name, data := range map[string][]byte{
-		"truncated": raw[:len(raw)-1],
-		"trailing":  append(append([]byte(nil), raw...), 0x00),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := bdb.Update(func(tx *bolt.Tx) error {
-				b, err := tx.CreateBucketIfNotExists([]byte(internal.SYSTEM))
-				if err != nil {
-					return err
-				}
-				return b.Put([]byte("Metadata"), data)
-			}); err != nil {
-				t.Fatalf("write Metadata: %v", err)
-			}
-			if _, _, err := ReadMetadata(bdb); !errors.Is(err, ErrCorruptStore) {
-				t.Fatalf("ReadMetadata(%s) = %v, want ErrCorruptStore", name, err)
-			}
-		})
 	}
 }
 

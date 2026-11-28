@@ -93,7 +93,7 @@ func (f *fsm) applySearchCreate(ctx context.Context, a searchCreateArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	_, err := st.Search().Open(a.Name, search.Config{
+	_, err := st.Search(nil).Open(a.Name, search.Config{
 		K1:        a.K1,
 		B:         a.B,
 		Tokenizer: searchTokenizerByName(a.Tokenizer),
@@ -106,7 +106,7 @@ func (f *fsm) applySearchUpsert(ctx context.Context, a searchUpsertArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	idx, err := st.Search().Open(a.Name, search.Config{})
+	idx, err := st.Search(nil).Open(a.Name, search.Config{})
 	if err != nil {
 		return err
 	}
@@ -118,7 +118,7 @@ func (f *fsm) applySearchDelete(ctx context.Context, a searchDeleteArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	idx, err := st.Search().Open(a.Name, search.Config{})
+	idx, err := st.Search(nil).Open(a.Name, search.Config{})
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func (f *fsm) applySearchDrop(ctx context.Context, a searchDropArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Search().Drop(ctx, a.Name)
+	return st.Search(nil).Drop(ctx, a.Name)
 }
 
 // searchTokenizerByName resolves a replicated tokenizer name. Only the built-in

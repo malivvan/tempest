@@ -22,7 +22,7 @@ func TestMigrateForward(t *testing.T) {
 	defer mustClose(t, s)
 
 	var order []uint64
-	schema := Schema{
+	schema := MigrationSchema{
 		Version: 2,
 		Steps: []Step{
 			{From: 0, To: 1, Apply: func(ctx context.Context, tx *Tx) error {
@@ -43,9 +43,9 @@ func TestMigrateForward(t *testing.T) {
 	require.Equal(t, uint64(2), version)
 
 	var row migratedRow
-	require.NoError(t, s.Record().One(ctx, "ID", "one", &row))
+	require.NoError(t, s.Record(nil).One(ctx, "ID", "one", &row))
 	require.Equal(t, "first", row.Name)
-	require.NoError(t, s.Record().One(ctx, "ID", "two", &row))
+	require.NoError(t, s.Record(nil).One(ctx, "ID", "two", &row))
 	require.Equal(t, "second", row.Name)
 
 	// Re-running the same schema is a no-op.
@@ -59,11 +59,11 @@ func TestMigrateRefusesNewerStore(t *testing.T) {
 	s := mustOpen(t, filepath.Join(t.TempDir(), "migrate.db"), "migrate-password")
 	defer mustClose(t, s)
 
-	require.NoError(t, s.Migrate(ctx, Schema{Version: 3, Steps: []Step{
+	require.NoError(t, s.Migrate(ctx, MigrationSchema{Version: 3, Steps: []Step{
 		{From: 0, To: 3, Apply: func(context.Context, *Tx) error { return nil }},
 	}}))
 
-	err := s.Migrate(ctx, Schema{Version: 2, Steps: []Step{
+	err := s.Migrate(ctx, MigrationSchema{Version: 2, Steps: []Step{
 		{From: 0, To: 2, Apply: func(context.Context, *Tx) error { return nil }},
 	}})
 	require.ErrorIs(t, err, ErrSchemaTooNew)
@@ -74,14 +74,14 @@ func TestMigrateFailingStepRollsBack(t *testing.T) {
 	s := mustOpen(t, filepath.Join(t.TempDir(), "migrate.db"), "migrate-password")
 	defer mustClose(t, s)
 
-	require.NoError(t, s.Migrate(ctx, Schema{Version: 1, Steps: []Step{
+	require.NoError(t, s.Migrate(ctx, MigrationSchema{Version: 1, Steps: []Step{
 		{From: 0, To: 1, Apply: func(ctx context.Context, tx *Tx) error {
 			return tx.Record().Save(ctx, &migratedRow{ID: "kept", Name: "first"})
 		}},
 	}}))
 
 	boom := errors.New("boom")
-	err := s.Migrate(ctx, Schema{Version: 2, Steps: []Step{
+	err := s.Migrate(ctx, MigrationSchema{Version: 2, Steps: []Step{
 		{From: 0, To: 1, Apply: func(context.Context, *Tx) error { return nil }},
 		{From: 1, To: 2, Apply: func(ctx context.Context, tx *Tx) error {
 			if err := tx.Record().Save(ctx, &migratedRow{ID: "lost", Name: "second"}); err != nil {
@@ -97,8 +97,8 @@ func TestMigrateFailingStepRollsBack(t *testing.T) {
 	require.Equal(t, uint64(1), version)
 
 	var row migratedRow
-	require.Error(t, s.Record().One(ctx, "ID", "lost", &row))
-	require.NoError(t, s.Record().One(ctx, "ID", "kept", &row))
+	require.Error(t, s.Record(nil).One(ctx, "ID", "lost", &row))
+	require.NoError(t, s.Record(nil).One(ctx, "ID", "kept", &row))
 }
 
 func TestMigrateInvalidSchemas(t *testing.T) {
@@ -106,7 +106,7 @@ func TestMigrateInvalidSchemas(t *testing.T) {
 	s := mustOpen(t, filepath.Join(t.TempDir(), "migrate.db"), "migrate-password")
 	defer mustClose(t, s)
 
-	bad := []Schema{
+	bad := []MigrationSchema{
 		{Version: 1}, // version without steps
 		{Version: 2, Steps: []Step{{From: 0, To: 1}}}, // nil Apply
 		{Version: 2, Steps: []Step{{From: 1, To: 1, Apply: func(context.Context, *Tx) error { return nil }}}},
@@ -120,7 +120,7 @@ func TestMigrateInvalidSchemas(t *testing.T) {
 	}
 
 	// The zero schema is a no-op on a fresh store.
-	require.NoError(t, s.Migrate(ctx, Schema{}))
+	require.NoError(t, s.Migrate(ctx, MigrationSchema{}))
 	version, err := s.SchemaVersion(ctx)
 	require.NoError(t, err)
 	require.Zero(t, version)
@@ -132,7 +132,7 @@ func TestMigrateConcurrentCallsApplyOnce(t *testing.T) {
 	defer mustClose(t, s)
 
 	var applications atomic.Int32
-	schema := Schema{Version: 1, Steps: []Step{
+	schema := MigrationSchema{Version: 1, Steps: []Step{
 		{From: 0, To: 1, Apply: func(context.Context, *Tx) error {
 			applications.Add(1)
 			return nil

@@ -70,6 +70,9 @@ type SchemaRecord struct {
 	// WrappedSeed is the schema seed sealed with the master key. It is present
 	// only on a live record.
 	WrappedSeed []byte `json:"wrapped_seed,omitempty"`
+	// Path is the bucket-path prefix the schema's stores open under, or empty
+	// for the conventional roots.
+	Path [][]byte `json:"path,omitempty"`
 	// Shredded marks a tombstone: the seed was destroyed and the data is
 	// unreadable. The name cannot be reused.
 	Shredded bool `json:"shredded,omitempty"`
@@ -143,8 +146,9 @@ func UnwrapMaster(wrapped, kek []byte) ([]byte, error) {
 }
 
 // CreateSchema generates a fresh seed for name, wraps it with master and stores
-// the registry record.
-func CreateSchema(bdb *bolt.DB, master []byte, name string) (SchemaRecord, error) {
+// the registry record. Optional path segments place the schema's stores under
+// that bucket path instead of the conventional roots.
+func CreateSchema(bdb *bolt.DB, master []byte, name string, path ...[]byte) (SchemaRecord, error) {
 	if err := ValidateSchemaName(name); err != nil {
 		return SchemaRecord{}, err
 	}
@@ -166,11 +170,16 @@ func CreateSchema(bdb *bolt.DB, master []byte, name string) (SchemaRecord, error
 	if err != nil {
 		return SchemaRecord{}, err
 	}
+	segments := make([][]byte, len(path))
+	for i, part := range path {
+		segments[i] = append([]byte(nil), part...)
+	}
 	rec := SchemaRecord{
 		Name:        name,
 		Version:     schemaRecordVersion,
 		Attestation: attestation,
 		WrappedSeed: wrapped,
+		Path:        segments,
 		CreatedAt:   time.Now().UnixNano(),
 	}
 
@@ -303,7 +312,7 @@ func DropSchema(bdb *bolt.DB, master []byte, name string, shred bool) error {
 // OpenSchema loads name, unwraps its seed with master and derives the schema.
 // It is the common case behind Store.Schema: a caller that authenticated holds
 // the master and asks for one granted schema.
-func OpenSchema(bdb *bolt.DB, master []byte, name string, path [][]byte) (*Schema, error) {
+func OpenSchema(bdb *bolt.DB, master []byte, name string) (*Schema, error) {
 	rec, found, err := LoadSchema(bdb, master, name)
 	if err != nil {
 		return nil, err
@@ -319,7 +328,7 @@ func OpenSchema(bdb *bolt.DB, master []byte, name string, path [][]byte) (*Schem
 		return nil, err
 	}
 	defer wipe(seed)
-	return DeriveSchema(seed, name, path)
+	return DeriveSchema(seed, name, rec.Path)
 }
 
 // newSchemaSeed returns a fresh random schema seed.

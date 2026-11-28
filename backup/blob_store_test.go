@@ -23,7 +23,7 @@ func newStore(t *testing.T, bucket string) *BlobStore {
 	}
 	t.Cleanup(func() { _ = tempestStore.Close() })
 
-	return NewBlobStore(tempestStore.Objects(), bucket)
+	return NewBlobStore(tempestStore.Objects(nil), bucket)
 }
 
 func readAll(t *testing.T, s *BlobStore, key string) (string, error) {

@@ -72,6 +72,10 @@ type Config struct {
 	KeyFile string
 	// Mode is the permission for both files. Zero means DefaultMode.
 	Mode os.FileMode
+	// Username names the account to open. Empty selects "default".
+	Username string
+	// Origin is the opaque origin label presented at login.
+	Origin string
 	// Password is an explicit password. When empty it is read from, or created
 	// at, Dir/KeyFile.
 	Password string
@@ -199,65 +203,76 @@ func (m *Manager) Store() *tempest.Store {
 	return m.st
 }
 
-// Record returns the record store, or nil before Open. Extra path segments
-// select a rooted view of the store.
-func (m *Manager) Record(path ...string) *record.Store {
+// DefaultSchema returns the default schema, or nil before Open.
+func (m *Manager) DefaultSchema() *tempest.Schema {
 	if st := m.Store(); st != nil {
-		return st.Record(path...)
+		return st.DefaultSchema()
 	}
 	return nil
 }
 
-// Fstree returns the in-database filesystem store, or nil before Open. Extra path
-// segments select a rooted view.
-func (m *Manager) Fstree(path ...string) *fstree.Store {
+// Schema returns a granted schema by name.
+func (m *Manager) Schema(name string) (*tempest.Schema, error) {
+	st := m.Store()
+	if st == nil {
+		return nil, tempest.ErrClosed
+	}
+	return st.Schema(name)
+}
+
+// Record returns the record store, or nil before Open. A nil schema selects the
+// default schema.
+func (m *Manager) Record(schema *tempest.Schema) *record.Store {
 	if st := m.Store(); st != nil {
-		return st.Fstree(path...)
+		return st.Record(schema)
 	}
 	return nil
 }
 
-// Series returns the time-series store, or nil before Open. Extra path segments
-// select a rooted view.
-func (m *Manager) Series(path ...string) *series.Store {
+// Fstree returns the in-database filesystem store, or nil before Open.
+func (m *Manager) Fstree(schema *tempest.Schema) *fstree.Store {
 	if st := m.Store(); st != nil {
-		return st.Series(path...)
+		return st.Fstree(schema)
 	}
 	return nil
 }
 
-// Vector returns the vector store, or nil before Open. Extra path segments
-// select a rooted view.
-func (m *Manager) Vector(path ...string) *vector.Store {
+// Series returns the time-series store, or nil before Open.
+func (m *Manager) Series(schema *tempest.Schema) *series.Store {
 	if st := m.Store(); st != nil {
-		return st.Vector(path...)
+		return st.Series(schema)
 	}
 	return nil
 }
 
-// Search returns the full-text store, or nil before Open. Extra path segments
-// select a rooted view.
-func (m *Manager) Search(path ...string) *search.Store {
+// Vector returns the vector store, or nil before Open.
+func (m *Manager) Vector(schema *tempest.Schema) *vector.Store {
 	if st := m.Store(); st != nil {
-		return st.Search(path...)
+		return st.Vector(schema)
 	}
 	return nil
 }
 
-// Graphs returns the property-graph store, or nil before Open. Extra path
-// segments select a rooted view.
-func (m *Manager) Graphs(path ...string) *graphs.Store {
+// Search returns the full-text store, or nil before Open.
+func (m *Manager) Search(schema *tempest.Schema) *search.Store {
 	if st := m.Store(); st != nil {
-		return st.Graphs(path...)
+		return st.Search(schema)
 	}
 	return nil
 }
 
-// Objects returns the flat object store, or nil before Open. Extra path
-// segments select a rooted view.
-func (m *Manager) Objects(path ...string) *object.Store {
+// Graphs returns the property-graph store, or nil before Open.
+func (m *Manager) Graphs(schema *tempest.Schema) *graphs.Store {
 	if st := m.Store(); st != nil {
-		return st.Objects(path...)
+		return st.Graphs(schema)
+	}
+	return nil
+}
+
+// Objects returns the flat object store, or nil before Open.
+func (m *Manager) Objects(schema *tempest.Schema) *object.Store {
+	if st := m.Store(); st != nil {
+		return st.Objects(schema)
 	}
 	return nil
 }
@@ -313,65 +328,59 @@ func Store() *tempest.Store {
 	return nil
 }
 
-// Record returns the process-wide record store, or nil before Open. Extra path
-// segments select a rooted view.
-func Record(path ...string) *record.Store {
+// Record returns the process-wide record store, or nil before Open. A nil
+// schema selects the default schema.
+func Record(schema *tempest.Schema) *record.Store {
 	if m := Default(); m != nil {
-		return m.Record(path...)
+		return m.Record(schema)
 	}
 	return nil
 }
 
-// Fstree returns the process-wide filesystem store, or nil before Open. Extra
-// path segments select a rooted view.
-func Fstree(path ...string) *fstree.Store {
+// Fstree returns the process-wide filesystem store, or nil before Open.
+func Fstree(schema *tempest.Schema) *fstree.Store {
 	if m := Default(); m != nil {
-		return m.Fstree(path...)
+		return m.Fstree(schema)
 	}
 	return nil
 }
 
-// Series returns the process-wide time-series store, or nil before Open. Extra
-// path segments select a rooted view.
-func Series(path ...string) *series.Store {
+// Series returns the process-wide time-series store, or nil before Open.
+func Series(schema *tempest.Schema) *series.Store {
 	if m := Default(); m != nil {
-		return m.Series(path...)
+		return m.Series(schema)
 	}
 	return nil
 }
 
-// Vector returns the process-wide vector store, or nil before Open. Extra path
-// segments select a rooted view.
-func Vector(path ...string) *vector.Store {
+// Vector returns the process-wide vector store, or nil before Open.
+func Vector(schema *tempest.Schema) *vector.Store {
 	if m := Default(); m != nil {
-		return m.Vector(path...)
+		return m.Vector(schema)
 	}
 	return nil
 }
 
-// Search returns the process-wide full-text store, or nil before Open. Extra
-// path segments select a rooted view.
-func Search(path ...string) *search.Store {
+// Search returns the process-wide full-text store, or nil before Open.
+func Search(schema *tempest.Schema) *search.Store {
 	if m := Default(); m != nil {
-		return m.Search(path...)
+		return m.Search(schema)
 	}
 	return nil
 }
 
 // Graphs returns the process-wide property-graph store, or nil before Open.
-// Extra path segments select a rooted view.
-func Graphs(path ...string) *graphs.Store {
+func Graphs(schema *tempest.Schema) *graphs.Store {
 	if m := Default(); m != nil {
-		return m.Graphs(path...)
+		return m.Graphs(schema)
 	}
 	return nil
 }
 
-// Objects returns the process-wide object store, or nil before Open. Extra path
-// segments select a rooted view.
-func Objects(path ...string) *object.Store {
+// Objects returns the process-wide object store, or nil before Open.
+func Objects(schema *tempest.Schema) *object.Store {
 	if m := Default(); m != nil {
-		return m.Objects(path...)
+		return m.Objects(schema)
 	}
 	return nil
 }

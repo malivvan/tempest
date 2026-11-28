@@ -136,6 +136,11 @@ type Config struct {
 	// that has not are both readable while it runs.
 	SecretFallbacks [][]byte
 
+	// SchemaName names the schema this store belongs to. It is part of the
+	// deterministic token-cipher domain, so two schemas never derive the same
+	// SIV ciphertext. An empty name selects "default".
+	SchemaName string
+
 	// EncryptValues seals document and posting-list values.
 	EncryptValues bool
 
@@ -195,6 +200,7 @@ type Store struct {
 type encState struct {
 	kc        *crypto.Keychain
 	siv       *crypto.SIVNameCipher
+	sivInfo   string
 	encValues bool
 	encTokens bool
 	comp      *zstd.Codec
@@ -260,12 +266,14 @@ func resolveEnc(cfg Config) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	siv, err := crypto.NewSIVNameCipher(key, "tempest/fts/v1")
+	info := sivInfo(cfg.SchemaName)
+	siv, err := crypto.NewSIVNameCipher(key, info)
 	if err != nil {
 		return nil, err
 	}
 	state.kc = kc
 	state.siv = siv
+	state.sivInfo = info
 	state.encValues = cfg.EncryptValues
 	state.encTokens = cfg.EncryptTokens
 	return state, nil

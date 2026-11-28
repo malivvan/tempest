@@ -49,8 +49,8 @@ func exportKinds(t *testing.T, raw []byte) map[string]int {
 func TestExportSelectiveStoresAndTrace(t *testing.T) {
 	ctx := context.Background()
 	src := openExportTraceStore(t, TraceRecord)
-	require.NoError(t, src.Record().Save(ctx, &exportTraceDoc{ID: "a", Name: "alice"}))
-	fsys, err := src.Fstree().Open("files")
+	require.NoError(t, src.Record(nil).Save(ctx, &exportTraceDoc{ID: "a", Name: "alice"}))
+	fsys, err := src.Fstree(nil).Open("files")
 	require.NoError(t, err)
 	file, err := fsys.Create("/note")
 	require.NoError(t, err)
@@ -87,14 +87,14 @@ func TestExportSelectiveStoresAndTrace(t *testing.T) {
 	require.NoError(t, err)
 	require.Positive(t, summary.Records)
 	var got exportTraceDoc
-	require.NoError(t, dest.Record().One(ctx, "ID", "a", &got))
+	require.NoError(t, dest.Record(nil).One(ctx, "ID", "a", &got))
 	require.Equal(t, "alice", got.Name)
 
 	result, err := dest.VerifyTrace()
 	require.NoError(t, err)
 	require.Positive(t, result.Count)
 
-	fsys2, err := dest.Fstree().Open("files")
+	fsys2, err := dest.Fstree(nil).Open("files")
 	require.NoError(t, err)
 	data, err := fsys2.ReadFile("/note")
 	require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestExportSelectiveStoresAndTrace(t *testing.T) {
 func TestImportTraceRequiresDestinationTracing(t *testing.T) {
 	ctx := context.Background()
 	src := openExportTraceStore(t, TraceRecord)
-	require.NoError(t, src.Record().Save(ctx, &exportTraceDoc{ID: "a"}))
+	require.NoError(t, src.Record(nil).Save(ctx, &exportTraceDoc{ID: "a"}))
 	var buf bytes.Buffer
 	_, err := Export(ctx, src, &buf, ExportOptions{
 		RecordTypes:  []any{&exportTraceDoc{}},

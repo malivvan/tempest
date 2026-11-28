@@ -521,6 +521,19 @@ func LoadGrants(bdb *bolt.DB, username string) (GrantRecord, bool, error)
 
 ## 8. Phase 4 — `Schema` replaces the variadic path
 
+**Status:** done. `tempest.Open` now bootstraps the first account or
+authenticates an existing one, holds the unwrapped master key and the default
+schema. Every accessor takes `*Schema` (nil selects the default), opens the
+schema's sub-stores lazily and caches them; `DefaultSchema`, `Schema(name)`,
+`Schemas` and `CreateSchema(name, path...)` replace the variadic path. A schema
+keeps its bucket path in the registry record, and the deterministic SIV domains
+are now `tempest/<store>/siv/<schema>/<domain>/v1`. Partitions are folded into
+schemas (Phase 6), the single-password `Metadata` record, `LoadOrCreate` and
+the pending-rotation record are removed, and `VerifyBackup` verifies through
+the account/schema path. `Rotate` changes the administrator account password
+and re-signs every grant; the master and schema seeds stay valid, so no value
+is re-encrypted (see the Phase 6 note on master rotation).
+
 ### 8.1 Root surface
 
 `tempest.go`:

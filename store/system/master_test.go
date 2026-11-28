@@ -157,7 +157,7 @@ func TestSchemaShredLeavesTombstone(t *testing.T) {
 	if len(names) != 0 {
 		t.Fatalf("ListSchemas = %v, want no live schema", names)
 	}
-	if _, err := OpenSchema(bdb, master, "beta", nil); !errors.Is(err, ErrSchemaShredded) {
+	if _, err := OpenSchema(bdb, master, "beta"); !errors.Is(err, ErrSchemaShredded) {
 		t.Fatalf("OpenSchema on a shredded name = %v, want ErrSchemaShredded", err)
 	}
 
@@ -242,11 +242,11 @@ func TestSchemaDerivationIsDeterministic(t *testing.T) {
 
 func TestOpenSchemaUnwrapsSeed(t *testing.T) {
 	bdb, master := schemaDB(t)
-	if _, err := CreateSchema(bdb, master, DefaultSchemaName); err != nil {
+	if _, err := CreateSchema(bdb, master, DefaultSchemaName, []byte("tenants")); err != nil {
 		t.Fatalf("CreateSchema: %v", err)
 	}
 
-	schema, err := OpenSchema(bdb, master, DefaultSchemaName, [][]byte{[]byte("tenants")})
+	schema, err := OpenSchema(bdb, master, DefaultSchemaName)
 	if err != nil {
 		t.Fatalf("OpenSchema: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestOpenSchemaUnwrapsSeed(t *testing.T) {
 	}
 
 	wrong := bytes.Repeat([]byte{5}, KeySize)
-	if _, err := OpenSchema(bdb, wrong, DefaultSchemaName, nil); !errors.Is(err, crypto.ErrAuthFailed) {
+	if _, err := OpenSchema(bdb, wrong, DefaultSchemaName); !errors.Is(err, crypto.ErrAuthFailed) {
 		t.Fatalf("OpenSchema with a wrong master = %v, want ErrAuthFailed", err)
 	}
 }

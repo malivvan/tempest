@@ -96,7 +96,7 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	if s == nil || s.Search() == nil || s.Vector() == nil {
+	if s == nil || s.Search(nil) == nil || s.Vector(nil) == nil {
 		return nil, nil, ErrClosed
 	}
 	if req.Text == "" && len(req.Vector) == 0 {
@@ -126,7 +126,7 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 	textScores := make(map[string]float64)
 	var textList []Result
 	if req.Text != "" {
-		idx, err := s.Search().Open(req.TextIndex, search.Config{})
+		idx, err := s.Search(nil).Open(req.TextIndex, search.Config{})
 		if err != nil {
 			return nil, nil, fmt.Errorf("tempest: hybrid text arm: %w", err)
 		}
@@ -145,7 +145,7 @@ func (s *Store) HybridSearch(ctx context.Context, req HybridRequest) ([]HybridHi
 	var col *vector.Collection
 	if len(req.Vector) > 0 || req.Filter != nil {
 		var err error
-		col, err = s.Vector().Collection(req.VectorCol)
+		col, err = s.Vector(nil).Collection(req.VectorCol)
 		if err != nil {
 			return nil, nil, fmt.Errorf("tempest: hybrid dense arm: %w", err)
 		}

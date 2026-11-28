@@ -20,9 +20,4 @@ const (
 	EVENTS string = "events" // EVENTS identifies the append-only event-stream store.
 	QUEUES string = "queues" // QUEUES identifies the durable job and lease registry.
 
-	// PARTITIONS is the bucket that holds one key domain per partition, each
-	// created by Store.Partition: PARTITIONS/<id>/<store> mirrors the
-	// conventional roots under a partition's own keys. The registry that holds
-	// those keys lives in the system bucket instead.
-	PARTITIONS string = "partitions"
 )

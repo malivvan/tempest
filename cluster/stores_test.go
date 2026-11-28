@@ -35,7 +35,7 @@ func TestClusterSearchReplication(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		idx, err := n.Store().Search().Open("docs", search.Config{})
+		idx, err := n.Store().Search(nil).Open("docs", search.Config{})
 		require.NoError(t, err, "open on %s", n.cfg.NodeID)
 		hits, err := idx.Search(ctx, "beta", 0)
 		require.NoError(t, err)
@@ -44,7 +44,7 @@ func TestClusterSearchReplication(t *testing.T) {
 
 	require.NoError(t, leader.Search().Delete("docs", "d1"))
 	waitApplied(t, leader, nodes...)
-	idx, err := followerOf(t, leader, nodes).Store().Search().Open("docs", search.Config{})
+	idx, err := followerOf(t, leader, nodes).Store().Search(nil).Open("docs", search.Config{})
 	require.NoError(t, err)
 	hits, err := idx.Search(ctx, "alpha", 0)
 	require.NoError(t, err)
@@ -52,7 +52,7 @@ func TestClusterSearchReplication(t *testing.T) {
 
 	require.NoError(t, leader.Search().Drop("docs"))
 	waitApplied(t, leader, nodes...)
-	names, err := followerOf(t, leader, nodes).Store().Search().Indexes(ctx)
+	names, err := followerOf(t, leader, nodes).Store().Search(nil).Indexes(ctx)
 	require.NoError(t, err)
 	require.Empty(t, names)
 }
@@ -70,7 +70,7 @@ func TestClusterGraphsReplication(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	follower := followerOf(t, leader, nodes)
-	g, err := follower.Store().Graphs().Open("social")
+	g, err := follower.Store().Graphs(nil).Open("social")
 	require.NoError(t, err)
 	gotNodes, err := g.GetAllNodes(ctx, nil)
 	require.NoError(t, err)
@@ -92,7 +92,7 @@ func TestClusterGraphsReplication(t *testing.T) {
 
 	require.NoError(t, leader.Graphs().Drop("social"))
 	waitApplied(t, leader, nodes...)
-	names, err := follower.Store().Graphs().Names(ctx)
+	names, err := follower.Store().Graphs(nil).Names(ctx)
 	require.NoError(t, err)
 	require.Empty(t, names)
 }
@@ -107,35 +107,35 @@ func TestClusterObjectsReplication(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	follower := followerOf(t, leader, nodes)
-	data, err := follower.Store().Objects().ReadAll(ctx, "tenant-a", "a/b.txt")
+	data, err := follower.Store().Objects(nil).ReadAll(ctx, "tenant-a", "a/b.txt")
 	require.NoError(t, err)
 	require.Equal(t, "hello", string(data))
 
 	require.NoError(t, leader.Objects().Move("tenant-a", "a/b.txt", "a/c.txt"))
 	waitApplied(t, leader, nodes...)
-	_, ok, err := follower.Store().Objects().Stat(ctx, "tenant-a", "a/b.txt")
+	_, ok, err := follower.Store().Objects(nil).Stat(ctx, "tenant-a", "a/b.txt")
 	require.NoError(t, err)
 	require.False(t, ok)
-	data, err = follower.Store().Objects().ReadAll(ctx, "tenant-a", "a/c.txt")
+	data, err = follower.Store().Objects(nil).ReadAll(ctx, "tenant-a", "a/c.txt")
 	require.NoError(t, err)
 	require.Equal(t, "hello", string(data))
 
 	require.NoError(t, leader.Objects().Delete("tenant-a", "a/c.txt"))
 	waitApplied(t, leader, nodes...)
-	_, ok, err = follower.Store().Objects().Stat(ctx, "tenant-a", "a/c.txt")
+	_, ok, err = follower.Store().Objects(nil).Stat(ctx, "tenant-a", "a/c.txt")
 	require.NoError(t, err)
 	require.False(t, ok)
 
 	require.NoError(t, leader.Objects().Put("tenant-b", "k", []byte("v")))
 	require.NoError(t, leader.Objects().DropBucket("tenant-b"))
 	waitApplied(t, leader, nodes...)
-	buckets, err := follower.Store().Objects().Buckets(ctx)
+	buckets, err := follower.Store().Objects(nil).Buckets(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []string{"tenant-a"}, buckets)
 
 	require.NoError(t, leader.Objects().DropBucket("tenant-a"))
 	waitApplied(t, leader, nodes...)
-	buckets, err = follower.Store().Objects().Buckets(ctx)
+	buckets, err = follower.Store().Objects(nil).Buckets(ctx)
 	require.NoError(t, err)
 	require.Empty(t, buckets)
 }
@@ -191,7 +191,7 @@ func TestClusterVectorIndexRefresh(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		col, err := n.Store().Vector().Collection("docs")
+		col, err := n.Store().Vector(nil).Collection("docs")
 		require.NoError(t, err, "collection on %s", n.cfg.NodeID)
 		hits, err := col.Search([]float32{1, 0}, nil, 10)
 		require.NoError(t, err)
@@ -202,7 +202,7 @@ func TestClusterVectorIndexRefresh(t *testing.T) {
 	require.NoError(t, leader.Vector().Delete("docs", []string{"p1"}))
 	waitApplied(t, leader, nodes...)
 	for _, n := range nodes {
-		col, err := n.Store().Vector().Collection("docs")
+		col, err := n.Store().Vector(nil).Collection("docs")
 		require.NoError(t, err)
 		hits, err := col.Search([]float32{1, 0}, nil, 10)
 		require.NoError(t, err)

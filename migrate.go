@@ -37,9 +37,9 @@ type Step struct {
 	Apply func(ctx context.Context, tx *Tx) error
 }
 
-// Schema is an application migration plan. Version is the version the store
+// MigrationSchema is an application migration plan. Version is the version the store
 // has after every step has been applied.
-type Schema struct {
+type MigrationSchema struct {
 	Version uint64
 	Steps   []Step
 }
@@ -50,7 +50,7 @@ type Schema struct {
 // A store at the same version is a no-op; a store at a newer version is
 // refused with ErrSchemaTooNew instead of being downgraded. A failing step
 // rolls back every change it and the preceding steps made.
-func (s *Store) Migrate(ctx context.Context, schema Schema) error {
+func (s *Store) Migrate(ctx context.Context, schema MigrationSchema) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -122,7 +122,7 @@ func (s *Store) SchemaVersion(ctx context.Context) (uint64, error) {
 }
 
 // validate checks that the steps are ordered, contiguous and end at Version.
-func (s Schema) validate() error {
+func (s MigrationSchema) validate() error {
 	if len(s.Steps) == 0 {
 		if s.Version != 0 {
 			return fmt.Errorf("%w: schema version %d has no steps", ErrInvalidSchema, s.Version)
@@ -149,7 +149,7 @@ func (s Schema) validate() error {
 }
 
 // stepFrom returns the step that starts at version.
-func (s Schema) stepFrom(version uint64) (Step, bool) {
+func (s MigrationSchema) stepFrom(version uint64) (Step, bool) {
 	for _, step := range s.Steps {
 		if step.From == version {
 			return step, true

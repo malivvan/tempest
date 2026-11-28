@@ -43,33 +43,33 @@ func TestForgetRemovesEveryLinkedStore(t *testing.T) {
 	require.NoError(t, store.RegisterLink(ctx, LinkSpec{Store: "object", Bucket: "media"}))
 	require.NoError(t, store.RegisterLink(ctx, LinkSpec{Store: "fstree", Name: "fs"}))
 
-	require.NoError(t, store.Record().Save(ctx, &forgetDoc{ID: "a", Text: "alice"}))
-	require.NoError(t, store.Record().Save(ctx, &forgetDoc{ID: "b", Text: "bob"}))
+	require.NoError(t, store.Record(nil).Save(ctx, &forgetDoc{ID: "a", Text: "alice"}))
+	require.NoError(t, store.Record(nil).Save(ctx, &forgetDoc{ID: "b", Text: "bob"}))
 
-	col, err := store.Vector().NewCollection("docs", 2, vector.Cosine, false)
+	col, err := store.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{
 		{ID: "a", Vector: []float32{1, 0}},
 		{ID: "b", Vector: []float32{0, 1}},
 	}))
 
-	idx, err := store.Search().Open("docs", search.Config{})
+	idx, err := store.Search(nil).Open("docs", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "a", "alice text"))
 	require.NoError(t, idx.Upsert(ctx, "b", "bob text"))
 
-	g, err := store.Graphs().Open("g")
+	g, err := store.Graphs(nil).Open("g")
 	require.NoError(t, err)
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person"}))
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "b", Type: "person"}))
 	require.NoError(t, g.UpsertEdge(ctx, &graphs.Edge{ID: "edge", From: "a", To: "b", Type: "knows"}))
 
-	_, err = store.Objects().Put(ctx, "media", "a", bytes.NewReader([]byte("alice")), 5, "text/plain")
+	_, err = store.Objects(nil).Put(ctx, "media", "a", bytes.NewReader([]byte("alice")), 5, "text/plain")
 	require.NoError(t, err)
-	_, err = store.Objects().Put(ctx, "media", "b", bytes.NewReader([]byte("bob")), 3, "text/plain")
+	_, err = store.Objects(nil).Put(ctx, "media", "b", bytes.NewReader([]byte("bob")), 3, "text/plain")
 	require.NoError(t, err)
 
-	fsys, err := store.Fstree().Open("fs")
+	fsys, err := store.Fstree(nil).Open("fs")
 	require.NoError(t, err)
 	for _, name := range []string{"/a", "/b"} {
 		file, err := fsys.Create(name)
@@ -84,8 +84,8 @@ func TestForgetRemovesEveryLinkedStore(t *testing.T) {
 	require.NotEmpty(t, report.Deleted)
 	require.Empty(t, report.Missing)
 
-	require.ErrorIs(t, store.Record().One(ctx, "ID", "a", &forgetDoc{}), record.ErrNotFound)
-	require.NoError(t, store.Record().One(ctx, "ID", "b", &forgetDoc{}))
+	require.ErrorIs(t, store.Record(nil).One(ctx, "ID", "a", &forgetDoc{}), record.ErrNotFound)
+	require.NoError(t, store.Record(nil).One(ctx, "ID", "b", &forgetDoc{}))
 
 	hits, err := col.Search([]float32{1, 0}, nil, 10)
 	require.NoError(t, err)
@@ -110,12 +110,12 @@ func TestForgetRemovesEveryLinkedStore(t *testing.T) {
 		require.NotEqual(t, "edge", edge.ID)
 	}
 
-	_, _, err = store.Objects().Get(ctx, "media", "a")
+	_, _, err = store.Objects(nil).Get(ctx, "media", "a")
 	require.Error(t, err)
-	_, _, err = store.Objects().Get(ctx, "media", "b")
+	_, _, err = store.Objects(nil).Get(ctx, "media", "b")
 	require.NoError(t, err)
 
-	fsys, err = store.Fstree().Open("fs")
+	fsys, err = store.Fstree(nil).Open("fs")
 	require.NoError(t, err)
 	_, err = fsys.Stat("/a")
 	require.Error(t, err)
@@ -129,14 +129,14 @@ func TestOrphansReportsRowsWithoutRecord(t *testing.T) {
 	require.NoError(t, store.RegisterLink(ctx, LinkSpec{Store: "vector", Name: "docs"}))
 	require.NoError(t, store.RegisterLink(ctx, LinkSpec{Store: "search", Name: "docs"}))
 
-	require.NoError(t, store.Record().Save(ctx, &forgetDoc{ID: "a"}))
-	col, err := store.Vector().NewCollection("docs", 2, vector.Cosine, false)
+	require.NoError(t, store.Record(nil).Save(ctx, &forgetDoc{ID: "a"}))
+	col, err := store.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{
 		{ID: "a", Vector: []float32{1, 0}},
 		{ID: "orphan", Vector: []float32{0, 1}},
 	}))
-	idx, err := store.Search().Open("docs", search.Config{})
+	idx, err := store.Search(nil).Open("docs", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "a", "a text"))
 	require.NoError(t, idx.Upsert(ctx, "orphan", "orphan text"))
@@ -158,12 +158,12 @@ func TestOrphansReportsRowsWithoutRecord(t *testing.T) {
 
 func TestForgetRollsBackOnError(t *testing.T) {
 	store, ctx := openForgetStore(t)
-	require.NoError(t, store.Record().Save(ctx, &forgetDoc{ID: "a"}))
+	require.NoError(t, store.Record(nil).Save(ctx, &forgetDoc{ID: "a"}))
 	report, err := store.Forget(ctx, "a", ForgetOptions{Links: []LinkSpec{
 		{Store: "record", Type: &forgetDoc{}},
 		{Store: "bogus", Name: "x"},
 	}})
 	require.Error(t, err)
 	require.Nil(t, report)
-	require.NoError(t, store.Record().One(ctx, "ID", "a", &forgetDoc{}))
+	require.NoError(t, store.Record(nil).One(ctx, "ID", "a", &forgetDoc{}))
 }

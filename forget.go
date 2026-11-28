@@ -198,11 +198,11 @@ func (s *Store) Forget(ctx context.Context, id string, opts ForgetOptions) (*For
 	for _, link := range links {
 		switch link.Store {
 		case "vector":
-			if col, err := s.Vector().Collection(link.Name); err == nil {
+			if col, err := s.Vector(nil).Collection(link.Name); err == nil {
 				_, _ = col.Delete([]string{id}, nil)
 			}
 		case "fstree":
-			if fsys, err := s.Fstree().Open(link.Name); err == nil {
+			if fsys, err := s.Fstree(nil).Open(link.Name); err == nil {
 				target := id
 				if !strings.HasPrefix(target, "/") {
 					target = "/" + target

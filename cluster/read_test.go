@@ -39,7 +39,7 @@ func TestReadIndexSeesLeaderWrite(t *testing.T) {
 	store, err := node.Query().WithConsistency(ReadIndex).Store(ctx)
 	require.NoError(t, err)
 	var got testUser
-	require.NoError(t, store.Record().One(ctx, "ID", "u1", &got))
+	require.NoError(t, store.Record(nil).One(ctx, "ID", "u1", &got))
 	require.Equal(t, "alice", got.Name)
 
 	addr, id := node.Query().Leader()

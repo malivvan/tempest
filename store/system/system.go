@@ -10,7 +10,6 @@ package system
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
@@ -19,7 +18,6 @@ import (
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/internal/crypto/slip21"
 	"github.com/malivvan/tempest/store/ledger"
-	bolt "go.etcd.io/bbolt"
 )
 
 // Encryption flags. Every bit enables encryption for one part of a sub-store;
@@ -170,134 +168,6 @@ const (
 	metadataFixedSize = SaltSize + 4 + 2 + 4 + 1 + 4
 )
 
-// Metadata is the unencrypted store configuration. It contains no secret: the
-// salt and cost parameters are public, and the canary is ciphertext.
-type Metadata struct {
-	Salt    []byte
-	Time    uint32
-	Flags   uint16
-	Memory  uint32
-	Threads uint8
-	Canary  []byte
-}
-
-// Encode serializes md.
-func (md Metadata) Encode() []byte {
-	buf := make([]byte, metadataFixedSize+len(md.Canary))
-	copy(buf, md.Salt)
-	off := SaltSize
-	binary.BigEndian.PutUint32(buf[off:], md.Time)
-	off += 4
-	binary.BigEndian.PutUint16(buf[off:], md.Flags)
-	off += 2
-	binary.BigEndian.PutUint32(buf[off:], md.Memory)
-	off += 4
-	buf[off] = md.Threads
-	off++
-	binary.BigEndian.PutUint32(buf[off:], uint32(len(md.Canary)))
-	off += 4
-	copy(buf[off:], md.Canary)
-	return buf
-}
-
-// DecodeMetadata parses a record produced by Metadata.Encode.
-func DecodeMetadata(raw []byte) (Metadata, error) {
-	if len(raw) < metadataFixedSize {
-		return Metadata{}, fmt.Errorf("%w: truncated Metadata", ErrCorruptStore)
-	}
-	off := 0
-	salt := append([]byte(nil), raw[:SaltSize]...)
-	off += SaltSize
-	timeValue := binary.BigEndian.Uint32(raw[off:])
-	off += 4
-	flags := binary.BigEndian.Uint16(raw[off:])
-	off += 2
-	memory := binary.BigEndian.Uint32(raw[off:])
-	off += 4
-	threads := raw[off]
-	off++
-	canaryLen := binary.BigEndian.Uint32(raw[off:])
-	off += 4
-	if uint64(canaryLen) != uint64(len(raw)-off) {
-		return Metadata{}, fmt.Errorf("%w: Metadata canary length mismatch", ErrCorruptStore)
-	}
-	md := Metadata{
-		Salt:    salt,
-		Time:    timeValue,
-		Flags:   flags,
-		Memory:  memory,
-		Threads: threads,
-		Canary:  append([]byte(nil), raw[off:]...),
-	}
-	if err := ValidateMetadata(md); err != nil {
-		return Metadata{}, err
-	}
-	return md, nil
-}
-
-// ReadMetadata loads and validates the unencrypted store configuration. It
-// reports creating when the Metadata bucket has not been written yet.
-func ReadMetadata(bdb *bolt.DB) (meta Metadata, creating bool, err error) {
-	var raw []byte
-	err = bdb.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket(metadataBucket)
-		if b == nil {
-			empty := true
-			if err := tx.ForEach(func([]byte, *bolt.Bucket) error {
-				empty = false
-				return nil
-			}); err != nil {
-				return err
-			}
-			if !empty {
-				return fmt.Errorf("%w: missing Metadata bucket in a non-empty database", ErrCorruptStore)
-			}
-			creating = true
-			return nil
-		}
-		value := b.Get(metadataRecordKey)
-		if value == nil {
-			return fmt.Errorf("%w: missing Metadata", ErrCorruptStore)
-		}
-		raw = append([]byte(nil), value...)
-		return nil
-	})
-	if err != nil || creating {
-		return meta, creating, err
-	}
-	meta, err = DecodeMetadata(raw)
-	return meta, false, err
-}
-
-// ValidateMetadata checks the salt, canary and KDF parameters.
-func ValidateMetadata(md Metadata) error {
-	if len(md.Salt) != SaltSize {
-		return fmt.Errorf("%w: KDF salt must be %d bytes, got %d", ErrCorruptStore, SaltSize, len(md.Salt))
-	}
-	if len(md.Canary) == 0 {
-		return fmt.Errorf("%w: empty canary", ErrCorruptStore)
-	}
-	return ValidateKDFParams(md.Time, md.Memory, md.Threads, md.Flags, ErrCorruptStore)
-}
-
-// WriteMetadata persists the Metadata in one transaction.
-func WriteMetadata(bdb *bolt.DB, md Metadata) error {
-	if err := ValidateMetadata(md); err != nil {
-		return err
-	}
-	raw := md.Encode()
-	if err := bdb.Update(func(tx *bolt.Tx) error {
-		b, err := tx.CreateBucketIfNotExists(metadataBucket)
-		if err != nil {
-			return err
-		}
-		return b.Put(metadataRecordKey, raw)
-	}); err != nil {
-		return fmt.Errorf("tempest: write store Metadata: %w", err)
-	}
-	return nil
-}
-
 // ValidateKDFParams rejects parameters that would make Argon2id panic or that
 // contain unknown encryption bits.
 func ValidateKDFParams(time, memory uint32, threads uint8, flags uint16, base error) error {
@@ -328,101 +198,6 @@ func NewSalt() ([]byte, error) {
 // DeriveSeed stretches password with Argon2id and returns a 32-byte seed.
 func DeriveSeed(password, salt []byte, time, memory uint32, threads uint8) []byte {
 	return crypto.IDKey(password, salt, time, memory, threads, KeySize)
-}
-
-// Config is the header configuration for a new or existing store.
-type Config struct {
-	Password   string
-	KDFTime    uint32
-	KDFMemory  uint32
-	KDFThreads uint8
-	Encrypt    uint16
-	Plaintext  bool
-	Trace      uint16
-}
-
-// Validate checks the options that apply when a store is created.
-func (c Config) Validate() error {
-	if c.Password == "" {
-		return fmt.Errorf("%w: password is required", ErrInvalidPassword)
-	}
-	if _, _, _, _, err := c.creationParams(); err != nil {
-		return err
-	}
-	if unknown := c.Trace &^ TraceAll; unknown != 0 {
-		return fmt.Errorf("%w: unknown trace flags %#x", ErrInvalidOptions, unknown)
-	}
-	return nil
-}
-
-// creationParams resolves the KDF parameters and encryption flags for a new
-// store.
-func (c Config) creationParams() (time, memory uint32, threads uint8, flags uint16, err error) {
-	time, memory, threads = c.KDFTime, c.KDFMemory, c.KDFThreads
-	switch {
-	case time == 0 && memory == 0 && threads == 0:
-		time, memory, threads = DefaultKDFTime, DefaultKDFMemory, DefaultKDFThreads
-	case time == 0 || memory == 0 || threads == 0:
-		return 0, 0, 0, 0, fmt.Errorf("%w: incomplete KDF parameters", ErrInvalidOptions)
-	}
-	flags, err = c.encryptionFlags()
-	if err != nil {
-		return 0, 0, 0, 0, err
-	}
-	if err := ValidateKDFParams(time, memory, threads, flags, ErrInvalidOptions); err != nil {
-		return 0, 0, 0, 0, err
-	}
-	return time, memory, threads, flags, nil
-}
-
-func (c Config) encryptionFlags() (uint16, error) {
-	if c.Plaintext {
-		if c.Encrypt != 0 {
-			return 0, fmt.Errorf("%w: Plaintext conflicts with encryption flags", ErrInvalidOptions)
-		}
-		return EncryptNone, nil
-	}
-	flags := c.Encrypt
-	if flags == 0 {
-		flags = EncryptAll
-	}
-	return flags, nil
-}
-
-// CanaryPlaintextFor returns the flag-bound canary plaintext.
-func CanaryPlaintextFor(flags uint16) string {
-	return fmt.Sprintf("%s/0x%04x", canaryPlaintext, flags)
-}
-
-// SealCanary seals the flag-bound canary with the canary key.
-func SealCanary(key []byte, flags uint16) ([]byte, error) {
-	keychain, err := canaryKeychain(key)
-	if err != nil {
-		return nil, fmt.Errorf("tempest: initialize canary key: %w", err)
-	}
-	sealed, err := keychain.Seal([]byte(CanaryPlaintextFor(flags)))
-	if err != nil {
-		return nil, fmt.Errorf("tempest: seal canary: %w", err)
-	}
-	return sealed, nil
-}
-
-// VerifyCanary proves that key decrypts the stored canary and that the
-// persisted flags are the ones it was sealed with.
-func VerifyCanary(key, sealed []byte, flags uint16) error {
-	keychain, err := canaryKeychain(key)
-	if err != nil {
-		return err
-	}
-	return cryptoVerifyCanary(keychain, sealed, CanaryPlaintextFor(flags))
-}
-
-func canaryKeychain(key []byte) (*crypto.Keychain, error) {
-	return crypto.NewKeychain([][]byte{key})
-}
-
-func cryptoVerifyCanary(keychain *crypto.Keychain, sealed []byte, want string) error {
-	return crypto.VerifyCanary(keychain, sealed, want)
 }
 
 // Key labels. Each value is a fixed /v1 derivation domain that is persisted
@@ -583,59 +358,4 @@ func DeriveFromSeed(seed []byte) (*Keys, error) {
 		*item.dst = priv
 	}
 	return keys, nil
-}
-
-// LoadOrCreate reads the Metadata and derives the component keys. A new store
-// resolves cfg into Metadata, seals the canary and persists it; an existing
-// store derives keys from the stored parameters and verifies the canary. The
-// returned keys must be wiped by the caller.
-func LoadOrCreate(bdb *bolt.DB, cfg Config) (Metadata, *Keys, error) {
-	if bdb == nil {
-		return Metadata{}, nil, fmt.Errorf("%w: database is required", ErrInvalidOptions)
-	}
-	if unknown := cfg.Trace &^ TraceAll; unknown != 0 {
-		return Metadata{}, nil, fmt.Errorf("%w: unknown trace flags %#x", ErrInvalidOptions, unknown)
-	}
-	if cfg.Password == "" {
-		return Metadata{}, nil, fmt.Errorf("%w: password is required", ErrInvalidPassword)
-	}
-	md, creating, err := ReadMetadata(bdb)
-	if err != nil {
-		return Metadata{}, nil, err
-	}
-	if !creating {
-		keys, err := Derive(cfg.Password, md.Salt, md.Time, md.Memory, md.Threads)
-		if err != nil {
-			return Metadata{}, nil, err
-		}
-		if err := VerifyCanary(keys.Canary, md.Canary, md.Flags); err != nil {
-			keys.Wipe()
-			return Metadata{}, nil, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
-		}
-		return md, keys, nil
-	}
-
-	time, memory, threads, flags, err := cfg.creationParams()
-	if err != nil {
-		return Metadata{}, nil, err
-	}
-	salt, err := NewSalt()
-	if err != nil {
-		return Metadata{}, nil, err
-	}
-	keys, err := Derive(cfg.Password, salt, time, memory, threads)
-	if err != nil {
-		return Metadata{}, nil, err
-	}
-	canary, err := SealCanary(keys.Canary, flags)
-	if err != nil {
-		keys.Wipe()
-		return Metadata{}, nil, err
-	}
-	md = Metadata{Salt: salt, Time: time, Flags: flags, Memory: memory, Threads: threads, Canary: canary}
-	if err := WriteMetadata(bdb, md); err != nil {
-		keys.Wipe()
-		return Metadata{}, nil, err
-	}
-	return md, keys, nil
 }

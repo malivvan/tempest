@@ -129,7 +129,7 @@ func (f *fsm) applyVectorCreate(ctx context.Context, a vectorCreateArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	_, err := st.Vector().NewCollection(a.Name, a.VectorLen, a.Metric, a.UseHNSW)
+	_, err := st.Vector(nil).NewCollection(a.Name, a.VectorLen, a.Metric, a.UseHNSW)
 	return err
 }
 
@@ -138,7 +138,7 @@ func (f *fsm) applyVectorCreateOptions(ctx context.Context, a vectorCreateOption
 	if st == nil {
 		return ErrClosed
 	}
-	_, err := st.Vector().NewCollectionWithOptions(a.Options)
+	_, err := st.Vector(nil).NewCollectionWithOptions(a.Options)
 	return err
 }
 
@@ -147,7 +147,7 @@ func (f *fsm) applyVectorEnsure(ctx context.Context, a vectorNameArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Vector().EnsureCollection(a.Name)
+	return st.Vector(nil).EnsureCollection(a.Name)
 }
 
 func (f *fsm) applyVectorFlush(ctx context.Context) any {
@@ -155,7 +155,7 @@ func (f *fsm) applyVectorFlush(ctx context.Context) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Vector().Flush()
+	return st.Vector(nil).Flush()
 }
 
 func (f *fsm) applyVectorUpsert(ctx context.Context, a vectorUpsertArg) any {
@@ -167,7 +167,7 @@ func (f *fsm) applyVectorUpsert(ctx context.Context, a vectorUpsertArg) any {
 	// index every replica searches is updated by the replicated write. The
 	// points are buffered exactly like a direct Collection.Upsert; a caller
 	// that needs them durable calls Vector().Flush.
-	col, err := st.Vector().Collection(a.Collection)
+	col, err := st.Vector(nil).Collection(a.Collection)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func (f *fsm) applyVectorDelete(ctx context.Context, a vectorDeleteArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	col, err := st.Vector().Collection(a.Collection)
+	col, err := st.Vector(nil).Collection(a.Collection)
 	if err != nil {
 		return err
 	}
@@ -192,5 +192,5 @@ func (f *fsm) applyVectorDrop(ctx context.Context, a vectorDropArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Vector().DropCollection(a.Name)
+	return st.Vector(nil).DropCollection(a.Name)
 }

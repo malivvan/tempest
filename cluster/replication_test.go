@@ -29,14 +29,14 @@ func TestReplicateDBKeyValue(t *testing.T) {
 
 	for _, n := range nodes {
 		var theme string
-		require.NoError(t, n.Store().Record().Get(ctx, "settings", "theme", &theme), "read on %s", n.cfg.NodeID)
+		require.NoError(t, n.Store().Record(nil).Get(ctx, "settings", "theme", &theme), "read on %s", n.cfg.NodeID)
 		require.Equal(t, "dark", theme)
 
 		var answer string
-		require.NoError(t, n.Store().Record().Get(ctx, "settings", 42, &answer))
+		require.NoError(t, n.Store().Record(nil).Get(ctx, "settings", 42, &answer))
 		require.Equal(t, "answer", answer)
 
-		raw, err := n.Store().Record().GetBytes(ctx, "blobs", "raw")
+		raw, err := n.Store().Record(nil).GetBytes(ctx, "blobs", "raw")
 		require.NoError(t, err)
 		require.Equal(t, []byte{1, 2, 3}, raw)
 	}
@@ -47,8 +47,8 @@ func TestReplicateDBKeyValue(t *testing.T) {
 
 	for _, n := range nodes {
 		var theme string
-		require.Error(t, n.Store().Record().Get(ctx, "settings", "theme", &theme))
-		exists, err := n.Store().Record().KeyExists(ctx, "blobs", "raw")
+		require.Error(t, n.Store().Record(nil).Get(ctx, "settings", "theme", &theme))
+		exists, err := n.Store().Record(nil).KeyExists(ctx, "blobs", "raw")
 		require.NoError(t, err)
 		require.False(t, exists)
 	}
@@ -75,7 +75,7 @@ func TestReplicateFSMetadata(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		local, err := n.Store().Fstree().Open("data")
+		local, err := n.Store().Fstree(nil).Open("data")
 		require.NoError(t, err)
 
 		data, err := local.ReadFile("/a/b/file.txt")
@@ -120,7 +120,7 @@ func TestReplicateFSStreamingWrite(t *testing.T) {
 	// Buffered writes must not reach the log before Close.
 	waitApplied(t, leader, nodes...)
 	for _, n := range nodes {
-		local, err := n.Store().Fstree().Open("data")
+		local, err := n.Store().Fstree(nil).Open("data")
 		require.NoError(t, err)
 		_, err = local.Stat("/stream.bin")
 		require.True(t, os.IsNotExist(err), "buffered file visible on %s before Close", n.cfg.NodeID)
@@ -129,7 +129,7 @@ func TestReplicateFSStreamingWrite(t *testing.T) {
 	require.NoError(t, file.Close())
 	waitApplied(t, leader, nodes...)
 	for _, n := range nodes {
-		local, err := n.Store().Fstree().Open("data")
+		local, err := n.Store().Fstree(nil).Open("data")
 		require.NoError(t, err)
 		data, err := local.ReadFile("/stream.bin")
 		require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestReplicateFSStreamingWrite(t *testing.T) {
 	require.NoError(t, app.Close())
 	waitApplied(t, leader, nodes...)
 	for _, n := range nodes {
-		local, err := n.Store().Fstree().Open("data")
+		local, err := n.Store().Fstree(nil).Open("data")
 		require.NoError(t, err)
 		data, err := local.ReadFile("/stream.bin")
 		require.NoError(t, err)
@@ -174,7 +174,7 @@ func TestReplicateVecFlushAndOptions(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		st := n.Store().Vector()
+		st := n.Store().Vector(nil)
 
 		names, err := st.ListCollections()
 		require.NoError(t, err)
@@ -222,7 +222,7 @@ func TestReplicateTSMetadataAndDeletion(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		ser := n.Store().Series().Series("cpu")
+		ser := n.Store().Series(nil).Series("cpu")
 		count, err := ser.Count(ctx)
 		require.NoError(t, err)
 		require.Equal(t, 2, count, "count on %s", n.cfg.NodeID)
@@ -230,7 +230,7 @@ func TestReplicateTSMetadataAndDeletion(t *testing.T) {
 		_, err = ser.Get(ctx, 2)
 		require.Error(t, err)
 
-		infos, err := n.Store().Series().ListSeries(ctx)
+		infos, err := n.Store().Series(nil).ListSeries(ctx)
 		require.NoError(t, err)
 		var info *series.SeriesInfo
 		for i := range infos {

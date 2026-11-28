@@ -79,7 +79,7 @@ func (f *fsm) applyObjectPut(ctx context.Context, a objectPutArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	_, err := st.Objects().Put(ctx, a.Bucket, a.Key, bytes.NewReader(a.Data), int64(len(a.Data)), "")
+	_, err := st.Objects(nil).Put(ctx, a.Bucket, a.Key, bytes.NewReader(a.Data), int64(len(a.Data)), "")
 	return err
 }
 
@@ -88,7 +88,7 @@ func (f *fsm) applyObjectDelete(ctx context.Context, a objectKeyArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Objects().Delete(ctx, a.Bucket, a.Key)
+	return st.Objects(nil).Delete(ctx, a.Bucket, a.Key)
 }
 
 func (f *fsm) applyObjectMove(ctx context.Context, a objectMoveArg) any {
@@ -96,7 +96,7 @@ func (f *fsm) applyObjectMove(ctx context.Context, a objectMoveArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Objects().Move(ctx, a.Bucket, a.Src, a.Dst)
+	return st.Objects(nil).Move(ctx, a.Bucket, a.Src, a.Dst)
 }
 
 func (f *fsm) applyObjectDrop(ctx context.Context, a objectBucketArg) any {
@@ -104,5 +104,5 @@ func (f *fsm) applyObjectDrop(ctx context.Context, a objectBucketArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Objects().DropBucket(ctx, a.Bucket)
+	return st.Objects(nil).DropBucket(ctx, a.Bucket)
 }

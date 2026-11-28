@@ -23,20 +23,20 @@ func seedBackup(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := context.Background()
 
-	require.NoError(t, s.Record().Save(ctx, &txRecord{ID: "b1", Name: "backup"}))
-	fsys, err := s.Fstree().Open("data")
+	require.NoError(t, s.Record(nil).Save(ctx, &txRecord{ID: "b1", Name: "backup"}))
+	fsys, err := s.Fstree(nil).Open("data")
 	require.NoError(t, err)
 	f, err := fsys.Create("/note.txt")
 	require.NoError(t, err)
 	_, err = f.Write([]byte("backed up"))
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
-	require.NoError(t, s.Series().Series("cpu").Insert(ctx, series.Point{Timestamp: 1_000, Value: 3.5}))
-	col, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
+	require.NoError(t, s.Series(nil).Series("cpu").Insert(ctx, series.Point{Timestamp: 1_000, Value: 3.5}))
+	col, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "p1", Vector: []float32{1, 0}}}))
 	require.NoError(t, col.Flush())
-	idx, err := s.Search().Open("docs", search.Config{})
+	idx, err := s.Search(nil).Open("docs", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "backup text"))
 }
@@ -75,26 +75,26 @@ func TestBackupFileVerifyAndRestore(t *testing.T) {
 	defer mustClose(t, restored)
 
 	var rec txRecord
-	require.NoError(t, restored.Record().One(ctx, "ID", "b1", &rec))
+	require.NoError(t, restored.Record(nil).One(ctx, "ID", "b1", &rec))
 	require.Equal(t, "backup", rec.Name)
 
-	fsys, err := restored.Fstree().Open("data")
+	fsys, err := restored.Fstree(nil).Open("data")
 	require.NoError(t, err)
 	body, err := fsys.ReadFile("/note.txt")
 	require.NoError(t, err)
 	require.Equal(t, "backed up", string(body))
 
-	points, err := restored.Series().Series("cpu").Range(ctx, 0, 10_000)
+	points, err := restored.Series(nil).Series("cpu").Range(ctx, 0, 10_000)
 	require.NoError(t, err)
 	require.Len(t, points, 1)
 
-	col, err := restored.Vector().NewCollection("docs", 2, vector.Cosine, false)
+	col, err := restored.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	hits, err := col.Search([]float32{1, 0}, nil, 1)
 	require.NoError(t, err)
 	require.Len(t, hits, 1)
 
-	idx, err := restored.Search().Open("docs", search.Config{})
+	idx, err := restored.Search(nil).Open("docs", search.Config{})
 	require.NoError(t, err)
 	fhits, err := idx.Search(ctx, "backup", 10)
 	require.NoError(t, err)
@@ -205,7 +205,7 @@ func TestBackupUnderConcurrentWrites(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := 0; i < 200; i++ {
-			_ = s.Record().Save(context.Background(), &txRecord{ID: "hot-" + time.Now().Format("150405.000000000")})
+			_ = s.Record(nil).Save(context.Background(), &txRecord{ID: "hot-" + time.Now().Format("150405.000000000")})
 		}
 	}()
 
@@ -228,7 +228,7 @@ func TestObjectStoreTraceAndBackup(t *testing.T) {
 	require.NoError(t, err)
 	defer mustClose(t, store)
 
-	_, err = store.Objects().Put(ctx, "bucket", "a.txt", strings.NewReader("alpha"), 5, "")
+	_, err = store.Objects(nil).Put(ctx, "bucket", "a.txt", strings.NewReader("alpha"), 5, "")
 	require.NoError(t, err)
 	res, err := store.VerifyTrace()
 	require.NoError(t, err)
@@ -243,7 +243,7 @@ func TestObjectStoreTraceAndBackup(t *testing.T) {
 
 	restored := mustOpen(t, backupPath, "object-password")
 	defer mustClose(t, restored)
-	body, err := restored.Objects().ReadAll(ctx, "bucket", "a.txt")
+	body, err := restored.Objects(nil).ReadAll(ctx, "bucket", "a.txt")
 	require.NoError(t, err)
 	require.Equal(t, "alpha", string(body))
 }
@@ -257,7 +257,7 @@ func TestGraphsStoreTraceAndBackup(t *testing.T) {
 	require.NoError(t, err)
 	defer mustClose(t, store)
 
-	g, err := store.Graphs().Open("social")
+	g, err := store.Graphs(nil).Open("social")
 	require.NoError(t, err)
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person"}))
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "b", Type: "person"}))
@@ -276,7 +276,7 @@ func TestGraphsStoreTraceAndBackup(t *testing.T) {
 
 	restored := mustOpen(t, backupPath, "graph-password")
 	defer mustClose(t, restored)
-	rg, err := restored.Graphs().Open("social")
+	rg, err := restored.Graphs(nil).Open("social")
 	require.NoError(t, err)
 	got, err := rg.GetNode(ctx, "a")
 	require.NoError(t, err)
@@ -304,10 +304,10 @@ func TestRestoreBackupRoundTrip(t *testing.T) {
 	defer mustClose(t, restored)
 
 	var rec txRecord
-	require.NoError(t, restored.Record().One(ctx, "ID", "b1", &rec))
+	require.NoError(t, restored.Record(nil).One(ctx, "ID", "b1", &rec))
 	require.Equal(t, "backup", rec.Name)
 
-	hits, err := restored.Search().Open("docs", search.Config{})
+	hits, err := restored.Search(nil).Open("docs", search.Config{})
 	require.NoError(t, err)
 	got, err := hits.Search(ctx, "backup", 0)
 	require.NoError(t, err)
@@ -439,7 +439,7 @@ func TestBackupEncryptKey(t *testing.T) {
 	require.NoError(t, err)
 	restored := mustOpen(t, dst, BackupPassword(key))
 	var rec txRecord
-	require.NoError(t, restored.Record().One(ctx, "ID", "b1", &rec))
+	require.NoError(t, restored.Record(nil).One(ctx, "ID", "b1", &rec))
 	require.Equal(t, "backup", rec.Name)
 	require.NoError(t, restored.Close())
 }
@@ -477,7 +477,7 @@ func TestRestoreAtGranularity(t *testing.T) {
 	_, err := store.BackupFile(ctx, early, BackupOptions{Manifest: true})
 	require.NoError(t, err)
 
-	require.NoError(t, store.Record().Save(ctx, &txRecord{ID: "b2", Name: "later"}))
+	require.NoError(t, store.Record(nil).Save(ctx, &txRecord{ID: "b2", Name: "later"}))
 	late := filepath.Join(backups, "late.db")
 	_, err = store.BackupFile(ctx, late, BackupOptions{Manifest: true})
 	require.NoError(t, err)
@@ -494,8 +494,8 @@ func TestRestoreAtGranularity(t *testing.T) {
 	require.NoError(t, err)
 	restored := mustOpen(t, dst, "pw")
 	var rec txRecord
-	require.NoError(t, restored.Record().One(ctx, "ID", "b1", &rec))
-	require.Error(t, restored.Record().One(ctx, "ID", "b2", &rec), "b2 was written after the selected backup")
+	require.NoError(t, restored.Record(nil).One(ctx, "ID", "b1", &rec))
+	require.Error(t, restored.Record(nil).One(ctx, "ID", "b2", &rec), "b2 was written after the selected backup")
 	require.NoError(t, restored.Close())
 
 	// An instant before every backup has nothing to restore.
@@ -507,6 +507,6 @@ func TestRestoreAtGranularity(t *testing.T) {
 	_, err = RestoreAt(ctx, backups, newestDst, "pw", time.Time{}, testOptions("pw"), RestoreOptions{})
 	require.NoError(t, err)
 	newest := mustOpen(t, newestDst, "pw")
-	require.NoError(t, newest.Record().One(ctx, "ID", "b2", &rec))
+	require.NoError(t, newest.Record(nil).One(ctx, "ID", "b2", &rec))
 	require.NoError(t, newest.Close())
 }

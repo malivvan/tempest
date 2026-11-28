@@ -63,9 +63,10 @@ func (s *Store) withKey(newKey []byte) (*Store, error) {
 		encNames:  cur.encNames,
 		blockDur:  cur.blockDur,
 		comp:      cur.comp,
+		sivInfo:   cur.sivInfo,
 	}
 	if cur.encNames {
-		nextEnc.siv, err = crypto.NewSIVNameCipher(newKey, sivInfo)
+		nextEnc.siv, err = crypto.NewSIVNameCipher(newKey, cur.sivInfo)
 		if err != nil {
 			return nil, err
 		}

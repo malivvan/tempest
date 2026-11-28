@@ -67,11 +67,11 @@ func TestStoreRoundTrip(t *testing.T) {
 
 	s := mustOpen(t, path, password)
 
-	if s.Record() == nil || s.Fstree() == nil || s.Series() == nil || s.Vector() == nil {
+	if s.Record(nil) == nil || s.Fstree(nil) == nil || s.Series(nil) == nil || s.Vector(nil) == nil {
 		t.Fatal("one or more sub-stores are nil")
 	}
 
-	col, err := s.Vector().NewCollection("documents", 3, vector.Cosine, true)
+	col, err := s.Vector(nil).NewCollection("documents", 3, vector.Cosine, true)
 	if err != nil {
 		t.Fatalf("new collection: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("flush collection: %v", err)
 	}
 
-	cpu := s.Series().Series("cpu")
+	cpu := s.Series(nil).Series("cpu")
 	now := time.Now().UnixNano()
 	if err := cpu.Insert(ctx, series.Point{Timestamp: now, Value: 0.5}); err != nil {
 		t.Fatalf("ts insert: %v", err)
@@ -119,11 +119,11 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("ts aggregate returned %d samples, want 1", len(samples))
 	}
 
-	if err := s.Record().Save(ctx, &tempestRecord{Name: "alice"}); err != nil {
+	if err := s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}); err != nil {
 		t.Fatalf("db save: %v", err)
 	}
 
-	vfs, err := s.Fstree().Open("test_fs")
+	vfs, err := s.Fstree(nil).Open("test_fs")
 	if err != nil {
 		t.Fatalf("fs open: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	s = mustOpen(t, path, password)
 	t.Cleanup(func() { _ = s.Close() })
 
-	loaded, err := s.Vector().LoadCollection("documents")
+	loaded, err := s.Vector(nil).LoadCollection("documents")
 	if err != nil {
 		t.Fatalf("load collection: %v", err)
 	}
@@ -154,17 +154,17 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("loaded %d points, want 2", len(loaded))
 	}
 
-	points, err := s.Series().Series("cpu").Range(ctx, now, now)
+	points, err := s.Series(nil).Series("cpu").Range(ctx, now, now)
 	if err != nil || len(points) != 1 {
 		t.Fatalf("ts range after reopen = %v, %v; want 1 point", points, err)
 	}
 
 	var rec tempestRecord
-	if err := s.Record().One(ctx, "Name", "alice", &rec); err != nil {
+	if err := s.Record(nil).One(ctx, "Name", "alice", &rec); err != nil {
 		t.Fatalf("db one after reopen: %v", err)
 	}
 
-	vfs, err = s.Fstree().Open("test_fs")
+	vfs, err = s.Fstree(nil).Open("test_fs")
 	if err != nil {
 		t.Fatalf("fs open after reopen: %v", err)
 	}
@@ -423,8 +423,13 @@ func TestPlaintextStore(t *testing.T) {
 	}
 	mustClose(t, s)
 
-	// Stored settings win: default options must not turn encryption on.
-	s = mustOpen(t, path, password)
+	// Encryption is a per-open choice: reopening a plaintext store asks for it.
+	reopen := testOptions(password)
+	reopen.Plaintext = true
+	s, err = Open(context.Background(), path, 0600, reopen)
+	if err != nil {
+		t.Fatalf("reopen plaintext: %v", err)
+	}
 	if got := s.Flags(); got != EncryptNone {
 		t.Fatalf("Flags() after reopen = %#x, want EncryptNone", got)
 	}
@@ -451,12 +456,13 @@ func TestStoredSettingsWin(t *testing.T) {
 	}
 	mustClose(t, s)
 
-	// Different cost parameters and flags are ignored for an existing store.
+	// Different cost parameters are ignored for an existing account; the
+	// encryption selection is per open and must match the store it opens.
 	opts = testOptions(password)
 	opts.KDFTime = 2
 	opts.KDFMemory = 16 * MiB
 	opts.KDFThreads = 1
-	opts.Encrypt = EncryptAll
+	opts.Encrypt = EncryptRecord | EncryptSeries
 	s, err = Open(context.Background(), path, 0600, opts)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
@@ -492,7 +498,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
-	if s.Record() != nil || s.Fstree() != nil || s.Series() != nil || s.Vector() != nil {
+	if s.Record(nil) != nil || s.Fstree(nil) != nil || s.Series(nil) != nil || s.Vector(nil) != nil {
 		t.Fatal("sub-store accessors must return nil after Close")
 	}
 	if _, _, _, _, _, err := s.Meta(); !errors.Is(err, ErrClosed) {
@@ -503,129 +509,42 @@ func TestCloseIsIdempotent(t *testing.T) {
 	if err := nilStore.Close(); err != nil {
 		t.Fatalf("nil Close: %v", err)
 	}
-	if nilStore.Record() != nil || nilStore.Flags() != 0 {
+	if nilStore.Record(nil) != nil || nilStore.Flags() != 0 {
 		t.Fatal("nil receiver accessors must return zero values")
 	}
 }
 
-func TestOpenRejectsBadMetadata(t *testing.T) {
-	t.Run("missing Metadata record", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "missing.db")
-		bdb, err := bolt.Open(path, 0600, nil)
-		if err != nil {
-			t.Fatalf("bolt.Open: %v", err)
-		}
-		if err := bdb.Update(func(tx *bolt.Tx) error {
-			_, err := tx.CreateBucket([]byte(internal.SYSTEM))
-			return err
-		}); err != nil {
-			t.Fatalf("create meta bucket: %v", err)
-		}
-		_ = bdb.Close()
-
-		if _, err := Open(context.Background(), path, 0600, testOptions("pw")); !errors.Is(err, ErrCorruptStore) {
-			t.Fatalf("Open missing Metadata = %v, want ErrCorruptStore", err)
-		}
-	})
-
-	t.Run("malformed Metadata", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "malformed.db")
-		bdb, err := bolt.Open(path, 0600, nil)
-		if err != nil {
-			t.Fatalf("bolt.Open: %v", err)
-		}
-		if err := bdb.Update(func(tx *bolt.Tx) error {
-			meta, err := tx.CreateBucket([]byte(internal.SYSTEM))
-			if err != nil {
-				return err
-			}
-			md := Metadata{
-				Salt:    []byte("0123456789abcdef"),
-				Time:    FastKDFTime,
-				Flags:   EncryptAll,
-				Memory:  FastKDFMemory,
-				Threads: FastKDFThreads,
-				Canary:  []byte("canary"),
-			}
-			truncated := md.Encode()
-			return meta.Put([]byte("Metadata"), truncated[:len(truncated)-1])
-		}); err != nil {
-			t.Fatalf("write Metadata: %v", err)
-		}
-		_ = bdb.Close()
-
-		if _, err := Open(context.Background(), path, 0600, testOptions("pw")); !errors.Is(err, ErrCorruptStore) {
-			t.Fatalf("Open malformed Metadata = %v, want ErrCorruptStore", err)
-		}
-	})
-}
-
-// TestCanaryBindsEncryptionFlags flips one persisted flag bit and expects Open
-// to reject the store instead of silently opening it in another mode.
-func TestCanaryBindsEncryptionFlags(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "flags.db")
-	s := mustOpen(t, path, "pw")
-	mustClose(t, s)
-
-	bdb, err := bolt.Open(path, 0600, &bolt.Options{Timeout: time.Second})
+func TestOpenRejectsCorruptHeader(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "corrupt.db")
+	bdb, err := bolt.Open(path, 0600, nil)
 	if err != nil {
 		t.Fatalf("bolt.Open: %v", err)
 	}
 	if err := bdb.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(internal.SYSTEM))
-		md, err := system.DecodeMetadata(append([]byte(nil), b.Get([]byte("Metadata"))...))
+		b, err := tx.CreateBucketIfNotExists([]byte(internal.SYSTEM))
 		if err != nil {
 			return err
 		}
-		md.Flags &^= EncryptRecordKeys
-		return b.Put([]byte("Metadata"), md.Encode())
+		// Correct magic, but the record claims a 16-byte schema name and
+		// carries none.
+		return b.Put([]byte("header"), []byte("TEMP\x01\x00\x10"))
 	}); err != nil {
 		_ = bdb.Close()
-		t.Fatalf("tamper flags: %v", err)
+		t.Fatalf("write header: %v", err)
 	}
-	if err := bdb.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
+	_ = bdb.Close()
 
-	_, err = Open(context.Background(), path, 0600, testOptions("pw"))
-	if !errors.Is(err, ErrInvalidPassword) {
-		t.Fatalf("Open after flag tampering = %v, want ErrInvalidPassword", err)
-	}
-	if !errors.Is(err, crypto.ErrAuthFailed) {
-		t.Fatalf("Open after flag tampering = %v, want it to wrap ErrAuthFailed", err)
+	if _, err := Open(context.Background(), path, 0600, testOptions("pw")); !errors.Is(err, system.ErrCorruptHeader) {
+		t.Fatalf("Open corrupt header = %v, want ErrCorruptHeader", err)
 	}
 }
 
-// TestMissingMetadataBucketIsCorrupt ensures a store that lost only its
-// Metadata is not silently re-initialized.
-func TestMissingMetadataBucketIsCorrupt(t *testing.T) {
-	for name, buckets := range map[string][][]byte{
-		"sub-store root":   {[]byte(internal.RECORD)},
-		"unrelated bucket": {[]byte("something-else")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "corrupt.db")
-			bdb, err := bolt.Open(path, 0600, nil)
-			if err != nil {
-				t.Fatalf("bolt.Open: %v", err)
-			}
-			if err := bdb.Update(func(tx *bolt.Tx) error {
-				for _, name := range buckets {
-					if _, err := tx.CreateBucket(name); err != nil {
-						return err
-					}
-				}
-				return nil
-			}); err != nil {
-				_ = bdb.Close()
-				t.Fatalf("create buckets: %v", err)
-			}
-			_ = bdb.Close()
+func TestOpenRejectsWrongPassword(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "password.db")
+	mustClose(t, mustOpen(t, path, "pw"))
 
-			if _, err := Open(context.Background(), path, 0600, testOptions("pw")); !errors.Is(err, ErrCorruptStore) {
-				t.Fatalf("Open = %v, want ErrCorruptStore", err)
-			}
-		})
+	if _, err := Open(context.Background(), path, 0600, testOptions("other")); !errors.Is(err, system.ErrAuthFailed) {
+		t.Fatalf("Open with a wrong password = %v, want ErrAuthFailed", err)
 	}
 }
 
@@ -704,171 +623,10 @@ func TestStoreKeysWipe(t *testing.T) {
 	nilKeys.Wipe() // must not panic
 }
 
-func TestCanaryHelpers(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "canary.db")
-	bdb, err := bolt.Open(path, 0600, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = bdb.Close() })
-
-	md, keys, err := system.LoadOrCreate(bdb, testOptions("pw").systemConfig())
-	require.NoError(t, err)
-	defer keys.Wipe()
-
-	sealed, err := system.SealCanary(keys.Canary, md.Flags)
-	require.NoError(t, err)
-	require.NoError(t, system.VerifyCanary(keys.Canary, sealed, md.Flags))
-
-	// Flags are authenticated: flipping one breaks verification.
-	require.Error(t, system.VerifyCanary(keys.Canary, sealed, md.Flags^1))
-	// Corrupt ciphertext and a wrong-size key fail cleanly.
-	require.Error(t, system.VerifyCanary(keys.Canary, []byte("garbage"), md.Flags))
-	require.Error(t, system.VerifyCanary(make([]byte, crypto.KeySize), sealed, md.Flags))
-	require.Error(t, system.VerifyCanary([]byte("short"), sealed, md.Flags))
-
-	_, err = system.SealCanary([]byte("short"), md.Flags)
-	require.Error(t, err)
-
-	// The state was persisted; reading it again is not a create.
-	again, creating, err := system.ReadMetadata(bdb)
-	require.NoError(t, err)
-	require.False(t, creating)
-	require.Equal(t, md.Flags, again.Flags)
-}
-
-func TestValidateAndWriteMetadata(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "meta.db")
-	bdb, err := bolt.Open(path, 0600, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = bdb.Close() })
-
-	valid := Metadata{
-		Salt:    make([]byte, SaltSize),
-		Canary:  []byte("canary"),
-		Time:    FastKDFTime,
-		Memory:  FastKDFMemory,
-		Threads: FastKDFThreads,
-		Flags:   EncryptAll,
-	}
-
-	invalid := []Metadata{
-		{Canary: valid.Canary, Time: valid.Time, Memory: valid.Memory, Threads: valid.Threads},
-		{Salt: valid.Salt, Time: valid.Time, Memory: valid.Memory, Threads: valid.Threads},
-		{Salt: valid.Salt, Canary: valid.Canary},
-		{Salt: valid.Salt, Canary: valid.Canary, Time: valid.Time, Memory: valid.Memory, Threads: valid.Threads, Flags: 1 << 15},
-	}
-	for i, md := range invalid {
-		require.ErrorIs(t, system.ValidateMetadata(md), ErrCorruptStore, "case %d", i)
-		require.ErrorIs(t, system.WriteMetadata(bdb, md), ErrCorruptStore, "case %d", i)
-	}
-
-	require.NoError(t, system.WriteMetadata(bdb, valid))
-	read, creating, err := system.ReadMetadata(bdb)
-	require.NoError(t, err)
-	require.False(t, creating)
-	require.Equal(t, valid.Flags, read.Flags)
-}
-
-func TestMetadataClosedStore(t *testing.T) {
-	s := mustOpen(t, filepath.Join(t.TempDir(), "closed.db"), "pw")
-	salt, _, _, _, flags, err := s.Meta()
-	require.NoError(t, err)
-	require.Len(t, salt, SaltSize)
-	require.Equal(t, EncryptAll, flags)
-
-	require.NoError(t, s.Close())
-	_, _, _, _, _, err = s.Meta()
-	require.ErrorIs(t, err, ErrClosed)
-}
-
-func TestLoadOrCreateStateRejectsTampering(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "tamper.db")
-	bdb, err := bolt.Open(path, 0600, nil)
-	require.NoError(t, err)
-
-	md, keys, err := system.LoadOrCreate(bdb, testOptions("pw").systemConfig())
-	require.NoError(t, err)
-	keys.Wipe()
-	require.NoError(t, bdb.Close())
-
-	tamper := func(mutate func(*Metadata)) error {
-		db, err := bolt.Open(path, 0600, nil)
-		require.NoError(t, err)
-		defer func() {
-			if err := db.Close(); err != nil {
-				t.Errorf("close bolt db: %v", err)
-			}
-		}()
-		require.NoError(t, db.Update(func(tx *bolt.Tx) error {
-			b := tx.Bucket([]byte(internal.SYSTEM))
-			raw := b.Get([]byte("Metadata"))
-			parsed, err := system.DecodeMetadata(raw)
-			if err != nil {
-				return err
-			}
-			mutate(&parsed)
-			return b.Put([]byte("Metadata"), parsed.Encode())
-		}))
-		_, _, err = system.LoadOrCreate(db, testOptions("pw").systemConfig())
-		return err
-	}
-
-	require.ErrorIs(t, tamper(func(m *Metadata) { m.Flags ^= 1 }), ErrInvalidPassword)
-	require.ErrorIs(t, tamper(func(m *Metadata) { m.Canary = []byte("garbage") }), ErrInvalidPassword)
-	// A changed salt decodes as a different (zero-padded) salt, which the
-	// canary reports as a wrong password.
-	require.ErrorIs(t, tamper(func(m *Metadata) { m.Salt = []byte("short") }), ErrInvalidPassword)
-
-	// Restoring the original metadata makes the store readable again.
-	restore := func(m *Metadata) { *m = md }
-	require.NoError(t, tamper(restore))
-}
-
-func TestOpenReopenIgnoresCreationOptions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "reopen.db")
-	first := mustOpen(t, path, "pw")
-	require.NoError(t, first.Close())
-
-	// A later Open uses the stored KDF/encryption settings even if the caller
-	// passes different creation options.
-	second, err := Open(context.Background(), path, 0600, &Options{
-		Password:   "pw",
-		KDFTime:    1,
-		KDFMemory:  8 * MiB,
-		KDFThreads: 1,
-		Plaintext:  true,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = second.Close() })
-
-	require.Equal(t, EncryptAll, second.Flags())
-}
-
-func TestReadMetadataMissingRecord(t *testing.T) {
-	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "empty.db"), 0600, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = bdb.Close() })
-
-	_, creating, err := system.ReadMetadata(bdb)
-	require.NoError(t, err)
-	require.True(t, creating)
-
-	require.NoError(t, bdb.Update(func(tx *bolt.Tx) error {
-		_, err := tx.CreateBucket([]byte(internal.SYSTEM))
-		return err
-	}))
-	_, _, err = system.ReadMetadata(bdb)
-	require.True(t, errors.Is(err, ErrCorruptStore))
-}
-
-type corruptSubRecord struct {
-	ID   int `db:"id"`
-	Name string
-}
-
 func TestOpenFailsWhenSubstoreIsCorrupt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "corrupt-sub.db")
 	s := mustOpen(t, path, "pw")
-	require.NoError(t, s.Record().Save(context.Background(), &corruptSubRecord{ID: 1, Name: "x"}))
+	require.NoError(t, s.Record(nil).Save(context.Background(), &tempestRecord{ID: 1, Name: "x"}))
 	require.NoError(t, s.Close())
 
 	raw, err := bolt.Open(path, 0600, nil)
@@ -890,79 +648,9 @@ func TestOpenFailsWhenSubstoreIsCorrupt(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestMetadataOnEmptyDatabase(t *testing.T) {
-	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "empty.db"), 0600, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = bdb.Close() })
-
-	s := &Store{bs: bdb}
-	_, _, _, _, _, err = s.Meta()
-	require.ErrorIs(t, err, ErrCorruptStore)
-}
-
 func TestOpenPathIsDirectory(t *testing.T) {
 	_, err := Open(context.Background(), t.TempDir(), 0600, testOptions("pw"))
 	require.Error(t, err)
-}
-
-func TestWriteMetadataClosedDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "closed.db")
-	bdb, err := bolt.Open(path, 0600, nil)
-	require.NoError(t, err)
-	require.NoError(t, bdb.Close())
-
-	md := Metadata{
-		Salt:    make([]byte, SaltSize),
-		Canary:  []byte("canary"),
-		Time:    FastKDFTime,
-		Memory:  FastKDFMemory,
-		Threads: FastKDFThreads,
-		Flags:   EncryptAll,
-	}
-	require.Error(t, system.WriteMetadata(bdb, md))
-}
-
-func TestLoadOrCreateStateReadOnly(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "readonly.db")
-	bdb, err := bolt.Open(path, 0600, nil)
-	require.NoError(t, err)
-	require.NoError(t, bdb.Close())
-
-	ro, err := bolt.Open(path, 0600, &bolt.Options{ReadOnly: true})
-	require.NoError(t, err)
-	defer func() {
-		if err := ro.Close(); err != nil {
-			t.Errorf("close read-only bolt db: %v", err)
-		}
-	}()
-
-	// A new store needs to persist metadata, which a read-only handle cannot do.
-	_, _, err = system.LoadOrCreate(ro, testOptions("pw").systemConfig())
-	require.Error(t, err)
-}
-
-func TestOpenRejectsCorruptCanaryAndFlags(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "canary.db")
-	s := mustOpen(t, path, "pw")
-	require.NoError(t, s.Close())
-
-	// Flip a bit in the persisted canary.
-	raw, err := bolt.Open(path, 0600, nil)
-	require.NoError(t, err)
-	require.NoError(t, raw.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(internal.SYSTEM))
-		value := b.Get([]byte("Metadata"))
-		md, err := system.DecodeMetadata(append([]byte(nil), value...))
-		if err != nil {
-			return err
-		}
-		md.Canary[0] ^= 0xff
-		return b.Put([]byte("Metadata"), md.Encode())
-	}))
-	require.NoError(t, raw.Close())
-
-	_, err = Open(context.Background(), path, 0600, testOptions("pw"))
-	require.ErrorIs(t, err, ErrInvalidPassword)
 }
 
 func TestOpenNilReceiverHelpers(t *testing.T) {
@@ -972,7 +660,7 @@ func TestOpenNilReceiverHelpers(t *testing.T) {
 	}
 	_, _, _, _, _, err := s.Meta()
 	require.ErrorIs(t, err, ErrClosed)
-	if s.Record() != nil || s.Fstree() != nil || s.Series() != nil || s.Vector() != nil {
+	if s.Record(nil) != nil || s.Fstree(nil) != nil || s.Series(nil) != nil || s.Vector(nil) != nil {
 		t.Fatal("nil sub-store accessors must return nil")
 	}
 }
@@ -992,15 +680,15 @@ func TestTraceTrailEndToEnd(t *testing.T) {
 	require.NotNil(t, s.Trace())
 
 	// One write per store.
-	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
-	require.NoError(t, s.Series().Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 1}))
+	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Series(nil).Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 1}))
 
-	col, err := s.Vector().NewCollection("docs", 3, vector.Cosine, false)
+	col, err := s.Vector(nil).NewCollection("docs", 3, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "a", Vector: []float32{1, 2, 3}}}))
 	require.NoError(t, col.Flush())
 
-	vfs, err := s.Fstree().Open("trace_fs")
+	vfs, err := s.Fstree(nil).Open("trace_fs")
 	require.NoError(t, err)
 	f, err := vfs.Create("blob.txt")
 	require.NoError(t, err)
@@ -1030,7 +718,7 @@ func TestTraceDisabledHasNoTrail(t *testing.T) {
 	require.Equal(t, TraceNone, s.TraceFlags())
 	require.Nil(t, s.Trace())
 
-	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
 
 	_, err := s.VerifyTrace()
 	require.ErrorIs(t, err, ledger.ErrNoLog)
@@ -1044,7 +732,7 @@ func TestTraceWrongPasswordIsRejectedOnOpen(t *testing.T) {
 	opts.Trace = TraceRecord
 	s, err := Open(ctx, path, 0600, opts)
 	require.NoError(t, err)
-	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
 	require.NoError(t, s.Close())
 
 	// The trace signing keys derive from the same seed as the encryption keys,
@@ -1060,26 +748,29 @@ type rootedRow struct {
 	Name string `db:"index"`
 }
 
-// TestRootedViewsAreIsolatedAndPersist proves the variadic bucket path on the
-// store accessors selects a rooted view instead of the conventional root, and
-// that the view is flushed and reopened correctly.
-func TestRootedViewsAreIsolatedAndPersist(t *testing.T) {
+// TestSchemasAreIsolatedAndPersist proves a schema with its own bucket path is
+// separate from the default schema, and that both survive a reopen.
+func TestSchemasAreIsolatedAndPersist(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "rooted.db")
 	s := mustOpen(t, path, "rooted-password")
 
-	// Record: a custom root is separate from the conventional "db" root.
-	require.NoError(t, s.Record("tenant", "records").Save(ctx, &rootedRow{ID: "r1", Name: "custom"}))
-	require.NoError(t, s.Record().Save(ctx, &rootedRow{ID: "r2", Name: "default"}))
+	tenant, err := s.CreateSchema("tenant", "tenant")
+	require.NoError(t, err)
+	require.Equal(t, [][]byte{[]byte("tenant")}, tenant.Path())
+
+	// Record: the schema's root is separate from the conventional root.
+	require.NoError(t, s.Record(tenant).Save(ctx, &rootedRow{ID: "r1", Name: "custom"}))
+	require.NoError(t, s.Record(nil).Save(ctx, &rootedRow{ID: "r2", Name: "default"}))
 
 	var row rootedRow
-	require.NoError(t, s.Record("tenant", "records").One(ctx, "ID", "r1", &row))
+	require.NoError(t, s.Record(tenant).One(ctx, "ID", "r1", &row))
 	require.Equal(t, "custom", row.Name)
-	require.Error(t, s.Record().One(ctx, "ID", "r1", &row), "the default root must not see a custom-root record")
-	require.NoError(t, s.Record().One(ctx, "ID", "r2", &row))
+	require.Error(t, s.Record(nil).One(ctx, "ID", "r1", &row), "the default schema must not see the tenant record")
+	require.NoError(t, s.Record(nil).One(ctx, "ID", "r2", &row))
 
 	// File.
-	tenantFS, err := s.Fstree("tenant").Open("app")
+	tenantFS, err := s.Fstree(tenant).Open("app")
 	require.NoError(t, err)
 	f, err := tenantFS.Create("/note.txt")
 	require.NoError(t, err)
@@ -1087,56 +778,58 @@ func TestRootedViewsAreIsolatedAndPersist(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	defaultFS, err := s.Fstree().Open("app")
+	defaultFS, err := s.Fstree(nil).Open("app")
 	require.NoError(t, err)
 	_, err = defaultFS.ReadFile("/note.txt")
-	require.Error(t, err, "the default root must not see a custom-root fstree")
+	require.Error(t, err, "the default schema must not see the tenant fstree")
 
 	// Series.
-	require.NoError(t, s.Series("tenant").Series("cpu").Insert(ctx, series.Point{Timestamp: 1_000, Value: 7}))
-	defaultPoints, err := s.Series().Series("cpu").Range(ctx, 0, 10_000)
+	require.NoError(t, s.Series(tenant).Series("cpu").Insert(ctx, series.Point{Timestamp: 1_000, Value: 7}))
+	defaultPoints, err := s.Series(nil).Series("cpu").Range(ctx, 0, 10_000)
 	require.NoError(t, err)
 	require.Empty(t, defaultPoints)
-	tenantPoints, err := s.Series("tenant").Series("cpu").Range(ctx, 0, 10_000)
+	tenantPoints, err := s.Series(tenant).Series("cpu").Range(ctx, 0, 10_000)
 	require.NoError(t, err)
 	require.Len(t, tenantPoints, 1)
 
 	// Vector.
-	col, err := s.Vector("tenant").NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector(tenant).NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "p1", Vector: []float32{1, 0}}}))
-	defaultHits, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
+	defaultCol, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
-	require.Zero(t, defaultHits.Count())
+	require.Zero(t, defaultCol.Count())
 	require.Equal(t, 1, col.Count())
 
 	// Search.
-	idx, err := s.Search("tenant").Open("docs", search.Config{})
+	idx, err := s.Search(tenant).Open("docs", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "tenant text"))
-	defaultIdx, err := s.Search().Open("docs", search.Config{})
+	defaultIdx, err := s.Search(nil).Open("docs", search.Config{})
 	require.NoError(t, err)
 	defaultCount, err := defaultIdx.Count(ctx)
 	require.NoError(t, err)
 	require.Zero(t, defaultCount)
 
 	// The base Flush drains vector views too.
-	require.NoError(t, s.Vector().Flush())
+	require.NoError(t, s.Vector(nil).Flush())
 	require.NoError(t, s.Close())
 
-	// Reopen: custom roots persisted and remain separate from the defaults.
+	// Reopen: the schema and its path persisted, and the data is separate.
 	reopened := mustOpen(t, path, "rooted-password")
 	defer mustClose(t, reopened)
 
-	require.NoError(t, reopened.Record("tenant", "records").One(ctx, "ID", "r1", &row))
+	tenantAgain, err := reopened.Schema("tenant")
+	require.NoError(t, err)
+	require.NoError(t, reopened.Record(tenantAgain).One(ctx, "ID", "r1", &row))
 	require.Equal(t, "custom", row.Name)
-	require.NoError(t, reopened.Record().One(ctx, "ID", "r2", &row))
+	require.NoError(t, reopened.Record(nil).One(ctx, "ID", "r2", &row))
 
-	reopenedCol, err := reopened.Vector("tenant").NewCollection("docs", 2, vector.Cosine, false)
+	reopenedCol, err := reopened.Vector(tenantAgain).NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.Equal(t, 1, reopenedCol.Count())
 
-	reopenedIdx, err := reopened.Search("tenant").Open("docs", search.Config{})
+	reopenedIdx, err := reopened.Search(tenantAgain).Open("docs", search.Config{})
 	require.NoError(t, err)
 	count, err := reopenedIdx.Count(ctx)
 	require.NoError(t, err)
@@ -1149,13 +842,13 @@ func TestAccessorPathsDoNotChangeDefaults(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "defaults.db")
 	s := mustOpen(t, path, "default-password")
-	require.NoError(t, s.Record().Save(ctx, &rootedRow{ID: "d1"}))
+	require.NoError(t, s.Record(nil).Save(ctx, &rootedRow{ID: "d1"}))
 	require.NoError(t, s.Close())
 
 	reopened := mustOpen(t, path, "default-password")
 	defer mustClose(t, reopened)
 	var row rootedRow
-	require.NoError(t, reopened.Record().One(ctx, "ID", "d1", &row))
+	require.NoError(t, reopened.Record(nil).One(ctx, "ID", "d1", &row))
 }
 
 // TestSingleVersionOnePolicy pins the first-release policy: every persisted
@@ -1245,7 +938,7 @@ func TestFSSessionSurvivesReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.db")
 
 	s := mustOpen(t, path, "session-password")
-	fsys, err := s.Fstree().Open("app")
+	fsys, err := s.Fstree(nil).Open("app")
 	require.NoError(t, err)
 	require.NoError(t, fsys.MkdirAll("/sessions", 0o755))
 
@@ -1262,7 +955,7 @@ func TestFSSessionSurvivesReopen(t *testing.T) {
 	reopened := mustOpen(t, path, "session-password")
 	defer mustClose(t, reopened)
 
-	app, err := reopened.Fstree().Open("app")
+	app, err := reopened.Fstree(nil).Open("app")
 	require.NoError(t, err)
 	body, err := app.ReadFile("/sessions/alice.json")
 	require.NoError(t, err)
@@ -1315,7 +1008,7 @@ func TestTraceAllIncludesSearch(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
-	idx, err := s.Search().Open("docs", search.Config{})
+	idx, err := s.Search(nil).Open("docs", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "alpha beta"))
 
@@ -1338,9 +1031,9 @@ func TestTraceAllCoversEveryStore(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
-	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
 
-	vfs, err := s.Fstree().Open("data")
+	vfs, err := s.Fstree(nil).Open("data")
 	require.NoError(t, err)
 	f, err := vfs.Create("/note.txt")
 	require.NoError(t, err)
@@ -1348,21 +1041,21 @@ func TestTraceAllCoversEveryStore(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	require.NoError(t, s.Series().Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 1}))
+	require.NoError(t, s.Series(nil).Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 1}))
 
-	col, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "p1", Vector: []float32{1, 0}}}))
 	require.NoError(t, col.Flush())
 
-	g, err := s.Graphs().Open("social")
+	g, err := s.Graphs(nil).Open("social")
 	require.NoError(t, err)
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person"}))
 
-	_, err = s.Objects().Put(ctx, "tenant", "k", strings.NewReader("v"), 1, "")
+	_, err = s.Objects(nil).Put(ctx, "tenant", "k", strings.NewReader("v"), 1, "")
 	require.NoError(t, err)
 
-	idx, err := s.Search().Open("idx", search.Config{})
+	idx, err := s.Search(nil).Open("idx", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "alpha"))
 

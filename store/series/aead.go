@@ -38,6 +38,11 @@ type Config struct {
 	// that has not are both readable while it runs.
 	SecretFallbacks [][]byte
 
+	// SchemaName names the schema this store belongs to. It is part of the
+	// deterministic series-name cipher domain, so two schemas never derive the
+	// same SIV ciphertext. An empty name selects "default".
+	SchemaName string
+
 	// EncryptValues seals point values and series metadata.
 	EncryptValues bool
 
@@ -128,6 +133,7 @@ type encState struct {
 	encNames  bool
 	blockDur  int64
 	siv       *crypto.SIVNameCipher
+	sivInfo   string
 	comp      *zstd.Codec
 }
 
@@ -197,7 +203,8 @@ func resolveConfig(cfg Config) (*encState, error) {
 	state.encNames = cfg.EncryptSeriesNames
 	state.blockDur = cfg.BlockDuration
 	if state.encNames {
-		state.siv, err = crypto.NewSIVNameCipher(key, sivInfo)
+		state.sivInfo = sivInfo(cfg.SchemaName)
+		state.siv, err = crypto.NewSIVNameCipher(key, state.sivInfo)
 		if err != nil {
 			return nil, err
 		}
