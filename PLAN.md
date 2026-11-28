@@ -1944,11 +1944,18 @@ caller can outsource fstree content today with `OpenWithContentFS`, and
 `store/fstree/content_targets_test.go` covers the OS round trip, the traversal
 rejection, the HTTP round trip and the filer adapter.
 
-Still to build: persisting the layout. `Config.Content` on the store, the
-credential-free record under the filesystem's `state/contentTargets`, placement
-by hash across N targets, the format revision that makes an older build refuse
-an outsourced filesystem, and a fail-closed reopen when the layout is missing or
-different.
+Landed next: the serialisable layout. `fstree.ContentConfig{Targets
+[]ContentTarget}` with kinds `os`, `http` and `s3` (credential-free: S3 keys come
+from the environment), `Encode`/`DecodeContentConfig` for the stored record,
+`ContentFS()` building the N-target set, and hash placement so a key always
+resolves to the same target. Tests cover the round trip, stable encoding,
+rejection of an unknown kind or malformed record, two-target distribution and a
+rebuilt set resolving the same keys.
+
+Still to build: wiring it into the store — writing the record under the
+filesystem's `state/contentTargets`, restoring it in `Store.Open`, the format
+revision that makes an older build refuse an outsourced filesystem, and a
+fail-closed reopen when the layout is missing or different.
 
 ### Done — the three backends are folded into store/fstree
 
