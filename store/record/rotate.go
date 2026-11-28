@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"strings"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/record/index"
@@ -93,7 +93,7 @@ func (s *Store) observeRotate(d time.Duration, err error) {
 		return
 	}
 	metrics.Histogram(s.obs, metrics.MetricRotateDuration, float64(d), metrics.Labels{
-		metrics.LabelStore:  bucket.RECORD,
+		metrics.LabelStore:  internal.RECORD,
 		metrics.LabelOp:     "rotate",
 		metrics.LabelResult: resultLabel(err),
 	})

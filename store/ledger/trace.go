@@ -21,9 +21,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/slip10"
 	bolt "go.etcd.io/bbolt"
 )
@@ -31,7 +31,7 @@ import (
 // Reserved bucket and record names under the database root. The trace log
 // lives in its own top-level bucket, named by the internal/bucket registry.
 const (
-	traceBucket  = bucket.LEDGER
+	traceBucket  = internal.LEDGER
 	eventsBucket = "events"
 	headKey      = "head"
 	anchorKey    = "anchor"
@@ -47,13 +47,13 @@ const (
 // internal/bucket registry and are persisted in event records, so existing values are
 // never renamed.
 const (
-	StoreRecord = bucket.RECORD
-	StoreFSTree = bucket.FSTREE
-	StoreSeries = bucket.SERIES
-	StoreVector = bucket.VECTOR
-	StoreGraphs = bucket.GRAPHS
-	StoreObject = bucket.OBJECT
-	StoreSearch = bucket.SEARCH
+	StoreRecord = internal.RECORD
+	StoreFSTree = internal.FSTREE
+	StoreSeries = internal.SERIES
+	StoreVector = internal.VECTOR
+	StoreGraphs = internal.GRAPHS
+	StoreObject = internal.OBJECT
+	StoreSearch = internal.SEARCH
 )
 
 var (

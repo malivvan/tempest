@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"testing"
 
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/crypto"
 )
 
@@ -50,7 +50,7 @@ func TestSearchRotateAll(t *testing.T) {
 
 	// A fresh process opens the rotated store with the new key only.
 	reopened, err := Open(ctx, bdb, Config{
-		Root:          [][]byte{[]byte(bucket.SEARCH)},
+		Root:          [][]byte{[]byte(internal.SEARCH)},
 		Secret:        newKey,
 		EncryptValues: true,
 		EncryptTokens: true,
@@ -72,7 +72,7 @@ func TestSearchRotateAll(t *testing.T) {
 
 	// The previous key no longer decrypts the rotated values.
 	stale, err := Open(ctx, bdb, Config{
-		Root:          [][]byte{[]byte(bucket.SEARCH)},
+		Root:          [][]byte{[]byte(internal.SEARCH)},
 		Secret:        oldKey,
 		EncryptValues: true,
 		EncryptTokens: true,
@@ -102,7 +102,7 @@ func TestSearchVerifyAll(t *testing.T) {
 
 	// Tamper with the sealed document value.
 	if err := bdb.Update(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(bucket.SEARCH))
+		root := tx.Bucket([]byte(internal.SEARCH))
 		b := root.Bucket([]byte("docs")).Bucket([]byte(docsBucket))
 		return b.ForEach(func(k, v []byte) error {
 			if v == nil {
@@ -167,7 +167,7 @@ func TestSearchReEncryptIndex(t *testing.T) {
 		t.Fatalf("RotateAll: %v", err)
 	}
 	reopened, err := Open(ctx, bdb, Config{
-		Root:          [][]byte{[]byte(bucket.SEARCH)},
+		Root:          [][]byte{[]byte(internal.SEARCH)},
 		Secret:        newKey,
 		EncryptValues: true,
 	})

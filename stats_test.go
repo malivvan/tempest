@@ -3,13 +3,12 @@ package tempest
 import (
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
-
-	"github.com/malivvan/tempest/internal/bucket"
 )
 
 type statsDoc struct {
@@ -186,11 +185,11 @@ func TestStatsMatchesFullWalk(t *testing.T) {
 
 	var walked int64
 	require.NoError(t, store.bs.View(func(tx *bolt.Tx) error {
-		walked = countBucketKeys(tx.Bucket([]byte(bucket.RECORD)))
+		walked = countBucketKeys(tx.Bucket([]byte(internal.RECORD)))
 		return nil
 	}))
-	require.Equal(t, walked, stats.Stores[bucket.RECORD].Keys)
-	require.Positive(t, stats.Stores[bucket.RECORD].Bytes)
+	require.Equal(t, walked, stats.Stores[internal.RECORD].Keys)
+	require.Positive(t, stats.Stores[internal.RECORD].Bytes)
 	require.Positive(t, stats.Bytes)
 }
 
@@ -247,11 +246,11 @@ func TestStatsIncludesLogAndLedger(t *testing.T) {
 
 	stats, err := store.Stats(ctx)
 	require.NoError(t, err)
-	ledgerUsage, ok := stats.Stores[bucket.LEDGER]
+	ledgerUsage, ok := stats.Stores[internal.LEDGER]
 	require.True(t, ok, "stats must include the trace log")
 	require.Positive(t, ledgerUsage.Keys)
 
 	// The trace store is a quota target like any other.
-	store.SetQuota(Quota{MaxBytes: map[string]int64{bucket.LEDGER: 1}})
+	store.SetQuota(Quota{MaxBytes: map[string]int64{internal.LEDGER: 1}})
 	require.ErrorIs(t, store.CheckQuota(ctx), ErrQuotaExceeded)
 }

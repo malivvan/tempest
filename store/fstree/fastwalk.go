@@ -3,6 +3,7 @@ package fstree
 import (
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"io/fs"
 	"path/filepath"
 	"runtime"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/internal/absfs"
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/metrics"
 )
 
@@ -195,7 +195,7 @@ func (w *genericWalker) enqueue(it fastWalkItem) {
 	}
 	if w.obs != nil {
 		metrics.Gauge(w.obs, metrics.MetricWalkQueueDepth, float64(len(w.enqueuec)), metrics.Labels{
-			metrics.LabelStore: bucket.FSTREE,
+			metrics.LabelStore: internal.FSTREE,
 			metrics.LabelOp:    "walk",
 		})
 	}
@@ -210,7 +210,7 @@ func (w *genericWalker) call(path string, d fs.DirEntry, err error) error {
 	start := time.Now()
 	cbErr := w.fn(path, d, err)
 	metrics.Histogram(w.obs, metrics.MetricWalkCallbackDuration, float64(time.Since(start)), metrics.Labels{
-		metrics.LabelStore: bucket.FSTREE,
+		metrics.LabelStore: internal.FSTREE,
 		metrics.LabelOp:    "walk",
 	})
 	return cbErr

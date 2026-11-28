@@ -31,9 +31,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/internal/scope"
+	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/ledger"

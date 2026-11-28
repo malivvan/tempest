@@ -3,13 +3,13 @@ package object_test
 import (
 	"bytes"
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/store/object"
 )
@@ -38,7 +38,7 @@ func TestObjectRotateAll(t *testing.T) {
 
 	// A fresh store over the same handle opens with the new key only.
 	again, err := object.Open(ctx, bdb, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        newKey,
 		EncryptValues: true,
 	})
@@ -49,7 +49,7 @@ func TestObjectRotateAll(t *testing.T) {
 
 	// The previous key no longer decrypts the canary.
 	_, err = object.Open(ctx, bdb, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        oldKey,
 		EncryptValues: true,
 	})
@@ -65,7 +65,7 @@ func TestObjectVerifyAll(t *testing.T) {
 	require.NoError(t, s.VerifyAll(ctx))
 
 	require.NoError(t, bdb.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(bucket.OBJECT)).Bucket([]byte("tenant"))
+		b := tx.Bucket([]byte(internal.OBJECT)).Bucket([]byte("tenant"))
 		return b.ForEach(func(k, v []byte) error {
 			if v == nil {
 				return nil
@@ -106,7 +106,7 @@ func TestObjectReEncryptBucket(t *testing.T) {
 
 	require.NoError(t, s.RotateAll(ctx, newKey))
 	again, err := object.Open(ctx, bdb, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        newKey,
 		EncryptValues: true,
 	})
@@ -116,7 +116,7 @@ func TestObjectReEncryptBucket(t *testing.T) {
 	require.Equal(t, "two", string(data))
 
 	_, err = object.Open(ctx, bdb, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        oldKey,
 		EncryptValues: true,
 	})

@@ -3,12 +3,12 @@ package series
 import (
 	"context"
 	"encoding/binary"
+	"github.com/malivvan/tempest/internal"
 	"math"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
@@ -120,7 +120,7 @@ func TestUnpackBlockRejectsOverflowingCount(t *testing.T) {
 // aggregation covers points spread across many sealed blocks.
 func TestAggregateBlockModeStreamsAcrossBlocks(t *testing.T) {
 	ctx := context.Background()
-	store := openBlockStore(t, []byte(bucket.SERIES), 30, 10)
+	store := openBlockStore(t, []byte(internal.SERIES), 30, 10)
 	se := store.Series("cpu")
 
 	const total = 500

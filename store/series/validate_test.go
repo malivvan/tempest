@@ -1,9 +1,9 @@
 package series
 
 import (
+	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -12,7 +12,7 @@ import (
 // a valid key, and Normalize returns the configuration unchanged.
 func TestConfigValidateAndNormalize(t *testing.T) {
 	key := testKey(3)
-	root := [][]byte{[]byte(bucket.SERIES)}
+	root := [][]byte{[]byte(internal.SERIES)}
 
 	require.NoError(t, Config{}.Validate())
 	require.NoError(t, Config{Root: root, Secret: key, EncryptValues: true}.Validate())

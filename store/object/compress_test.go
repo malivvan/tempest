@@ -2,6 +2,7 @@ package object_test
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,7 +11,6 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/malivvan/tempest"
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/store/object"
 )
 
@@ -32,7 +32,7 @@ func objectBytes(t *testing.T, db *bolt.DB) int {
 		})
 	}
 	require.NoError(t, db.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(bucket.OBJECT))
+		root := tx.Bucket([]byte(internal.OBJECT))
 		if root == nil {
 			return nil
 		}
@@ -92,7 +92,7 @@ func TestObjectCompressPlaintextAndRotation(t *testing.T) {
 	require.NoError(t, dbPathStore.RotateAll(ctx, newKey))
 
 	again, err := object.Open(ctx, db, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        newKey,
 		EncryptValues: true,
 	})

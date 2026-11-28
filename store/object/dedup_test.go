@@ -2,6 +2,7 @@ package object_test
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/store/object"
 )
 
@@ -33,7 +33,7 @@ func dedupContent() string {
 func blobCounts(t *testing.T, db *bolt.DB) (blobs int, refs uint64) {
 	t.Helper()
 	require.NoError(t, db.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(bucket.OBJECT))
+		root := tx.Bucket([]byte(internal.OBJECT))
 		if root == nil {
 			return nil
 		}
@@ -130,7 +130,7 @@ func TestObjectDedupFailsClosed(t *testing.T) {
 	bdb, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: 1e9})
 	require.NoError(t, err)
 	store, err := object.Open(ctx, bdb, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        key,
 		EncryptValues: true,
 		Dedup:         true,
@@ -141,8 +141,8 @@ func TestObjectDedupFailsClosed(t *testing.T) {
 	require.NoError(t, bdb.Close())
 
 	for _, cfg := range []object.Config{
-		{Root: [][]byte{[]byte(bucket.OBJECT)}, Secret: key, EncryptValues: true},
-		{Root: [][]byte{[]byte(bucket.OBJECT)}, Secret: key, Dedup: true},
+		{Root: [][]byte{[]byte(internal.OBJECT)}, Secret: key, EncryptValues: true},
+		{Root: [][]byte{[]byte(internal.OBJECT)}, Secret: key, Dedup: true},
 	} {
 		db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: 1e9})
 		require.NoError(t, err)
@@ -154,7 +154,7 @@ func TestObjectDedupFailsClosed(t *testing.T) {
 	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: 1e9})
 	require.NoError(t, err)
 	again, err := object.Open(ctx, db, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        key,
 		EncryptValues: true,
 		Dedup:         true,
@@ -174,7 +174,7 @@ func TestObjectDedupRotationAndVerification(t *testing.T) {
 	bdb, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: 1e9})
 	require.NoError(t, err)
 	store, err := object.Open(ctx, bdb, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        oldKey,
 		EncryptValues: true,
 		Compress:      true,
@@ -194,7 +194,7 @@ func TestObjectDedupRotationAndVerification(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	again, err := object.Open(ctx, db, object.Config{
-		Root:          [][]byte{[]byte(bucket.OBJECT)},
+		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        newKey,
 		EncryptValues: true,
 		Dedup:         true,

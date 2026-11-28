@@ -2,11 +2,11 @@ package record
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/store/record/q"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
@@ -72,7 +72,7 @@ func TestAttach_CommitIsAtomic(t *testing.T) {
 	require.NoError(t, err)
 
 	// Raw bolt write in the same caller-owned transaction.
-	trace, err := tx.CreateBucketIfNotExists([]byte(bucket.LEDGER))
+	trace, err := tx.CreateBucketIfNotExists([]byte(internal.LEDGER))
 	require.NoError(t, err)
 	require.NoError(t, trace.Put([]byte("event"), []byte("created")))
 
@@ -87,7 +87,7 @@ func TestAttach_CommitIsAtomic(t *testing.T) {
 	// The raw bolt write committed atomically with the tempest write.
 	var raw []byte
 	require.NoError(t, db.bolt.View(func(vtx *bolt.Tx) error {
-		b := vtx.Bucket([]byte(bucket.LEDGER))
+		b := vtx.Bucket([]byte(internal.LEDGER))
 		if b == nil {
 			return ErrNotFound
 		}
@@ -121,7 +121,7 @@ func TestAttach_RollbackDiscardsEverything(t *testing.T) {
 	// tempest record write plus a raw bolt write in the same transaction.
 	require.NoError(t, txn.Save(ctx, &attachUser{ID: 1, Name: "alice", Tag: "t1"}))
 
-	trace, err := tx.CreateBucketIfNotExists([]byte(bucket.LEDGER))
+	trace, err := tx.CreateBucketIfNotExists([]byte(internal.LEDGER))
 	require.NoError(t, err)
 	require.NoError(t, trace.Put([]byte("event"), []byte("created")))
 
@@ -139,7 +139,7 @@ func TestAttach_RollbackDiscardsEverything(t *testing.T) {
 
 	// The raw bolt write is gone too.
 	require.NoError(t, db.bolt.View(func(vtx *bolt.Tx) error {
-		require.Nil(t, vtx.Bucket([]byte(bucket.LEDGER)))
+		require.Nil(t, vtx.Bucket([]byte(internal.LEDGER)))
 		return nil
 	}))
 
@@ -264,14 +264,14 @@ func TestAttach_NeverCommitsOrRollsBackCallerTx(t *testing.T) {
 
 	// The transaction must still be open and writable: a raw bolt write
 	// succeeds only if tempest neither committed nor rolled it back.
-	trace, err := tx.CreateBucketIfNotExists([]byte(bucket.LEDGER))
+	trace, err := tx.CreateBucketIfNotExists([]byte(internal.LEDGER))
 	require.NoError(t, err)
 	require.NoError(t, trace.Put([]byte("event"), []byte("created")))
 
 	// Nothing was committed in between.
 	require.NoError(t, db.bolt.View(func(vtx *bolt.Tx) error {
 		require.Nil(t, vtx.Bucket([]byte("attachUser")))
-		require.Nil(t, vtx.Bucket([]byte(bucket.LEDGER)))
+		require.Nil(t, vtx.Bucket([]byte(internal.LEDGER)))
 		return nil
 	}))
 

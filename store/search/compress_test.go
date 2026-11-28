@@ -3,11 +3,11 @@ package search
 import (
 	"bytes"
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -21,7 +21,7 @@ func indexBytes(t *testing.T, bdb *bolt.DB, index string) int {
 	t.Helper()
 	var total int
 	err := bdb.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(bucket.SEARCH))
+		root := tx.Bucket([]byte(internal.SEARCH))
 		if root == nil {
 			return nil
 		}
@@ -105,7 +105,7 @@ func TestSearchCompressOpenWithoutCompression(t *testing.T) {
 	t.Cleanup(func() { _ = bdb.Close() })
 
 	compressed, err := Open(ctx, bdb, Config{
-		Root:          [][]byte{[]byte(bucket.SEARCH)},
+		Root:          [][]byte{[]byte(internal.SEARCH)},
 		Secret:        key,
 		EncryptValues: true,
 		Compress:      true,
@@ -123,7 +123,7 @@ func TestSearchCompressOpenWithoutCompression(t *testing.T) {
 
 	// Reopening without compression still decodes the envelope.
 	plain, err := Open(ctx, bdb, Config{
-		Root:          [][]byte{[]byte(bucket.SEARCH)},
+		Root:          [][]byte{[]byte(internal.SEARCH)},
 		Secret:        key,
 		EncryptValues: true,
 	})
@@ -154,7 +154,7 @@ func TestSearchCompressRotation(t *testing.T) {
 	t.Cleanup(func() { _ = bdb.Close() })
 
 	store, err := Open(ctx, bdb, Config{
-		Root:          [][]byte{[]byte(bucket.SEARCH)},
+		Root:          [][]byte{[]byte(internal.SEARCH)},
 		Secret:        oldKey,
 		EncryptValues: true,
 		EncryptTokens: true,
@@ -175,7 +175,7 @@ func TestSearchCompressRotation(t *testing.T) {
 	}
 
 	again, err := Open(ctx, bdb, Config{
-		Root:          [][]byte{[]byte(bucket.SEARCH)},
+		Root:          [][]byte{[]byte(internal.SEARCH)},
 		Secret:        newKey,
 		EncryptValues: true,
 		EncryptTokens: true,

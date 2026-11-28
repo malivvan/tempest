@@ -3,13 +3,13 @@ package graphs_test
 import (
 	"bytes"
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/store/graphs"
 )
@@ -82,15 +82,15 @@ func TestGraphsCompressRoundTrip(t *testing.T) {
 		Properties: map[string]any{"body": compressContent()},
 	}))
 
-	compressedSize := graphBytes(t, db, bucket.GRAPHS)
-	plainSize := graphBytes(t, pdb, bucket.GRAPHS)
+	compressedSize := graphBytes(t, db, internal.GRAPHS)
+	plainSize := graphBytes(t, pdb, internal.GRAPHS)
 	require.Positive(t, compressedSize)
 	require.Less(t, compressedSize, plainSize)
 
 	// Rotation carries the codec.
 	require.NoError(t, store.RotateAll(ctx, newKey))
 	again, err := graphs.Open(ctx, db, graphs.Config{
-		Root:          [][]byte{[]byte(bucket.GRAPHS)},
+		Root:          [][]byte{[]byte(internal.GRAPHS)},
 		Secret:        newKey,
 		EncryptValues: true,
 	})
@@ -115,7 +115,7 @@ func TestGraphsCompressPlaintextStore(t *testing.T) {
 
 	var found bool
 	require.NoError(t, db.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(bucket.GRAPHS)).Bucket([]byte("social")).Bucket([]byte("nodes"))
+		b := tx.Bucket([]byte(internal.GRAPHS)).Bucket([]byte("social")).Bucket([]byte("nodes"))
 		return b.ForEach(func(_, v []byte) error {
 			if v != nil && bytes.HasPrefix(v, []byte(zstd.Magic)) {
 				found = true

@@ -2,9 +2,9 @@ package series
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,7 +13,7 @@ import (
 // timestamp handling, and checks the stored points.
 func TestInsertBlockFastPaths(t *testing.T) {
 	ctx := context.Background()
-	root := []byte(bucket.SERIES)
+	root := []byte(internal.SERIES)
 	store := openBlockStore(t, root, 51, 10)
 	se := store.Series("cpu")
 

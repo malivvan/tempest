@@ -3,9 +3,9 @@ package search
 import (
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
@@ -88,7 +88,7 @@ func TestScopeIsolationSearch(t *testing.T) {
 
 	// A scoped index is format 4, which an older build refuses.
 	if err := bdb.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(bucket.SEARCH)).Bucket([]byte("docs"))
+		b := tx.Bucket([]byte(internal.SEARCH)).Bucket([]byte("docs"))
 		raw := b.Get([]byte(versionKey))
 		var version uint64
 		for i := len(raw) - 1; i >= 0; i-- {

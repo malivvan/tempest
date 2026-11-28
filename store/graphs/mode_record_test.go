@@ -2,13 +2,12 @@ package graphs
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
-
-	"github.com/malivvan/tempest/internal/bucket"
 )
 
 // TestOpenRejectsEmptyModeRecord covers a present-but-empty mode record: the
@@ -18,12 +17,12 @@ func TestOpenRejectsEmptyModeRecord(t *testing.T) {
 	require.NoError(t, err)
 	defer bdb.Close()
 
-	root := [][]byte{[]byte(bucket.GRAPHS)}
+	root := [][]byte{[]byte(internal.GRAPHS)}
 	_, err = Open(context.Background(), bdb, Config{Root: root})
 	require.NoError(t, err)
 
 	require.NoError(t, bdb.Update(func(tx *bolt.Tx) error {
-		return tx.Bucket([]byte(bucket.GRAPHS)).Put([]byte(modeKey), []byte{})
+		return tx.Bucket([]byte(internal.GRAPHS)).Put([]byte(modeKey), []byte{})
 	}))
 
 	_, err = Open(context.Background(), bdb, Config{Root: root})

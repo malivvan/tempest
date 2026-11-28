@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/store/graphs"
 )
@@ -37,7 +37,7 @@ func TestGraphsRotateAll(t *testing.T) {
 
 	// A fresh store over the same handle opens with the new key only.
 	again, err := graphs.Open(ctx, bdb, graphs.Config{
-		Root:          [][]byte{[]byte(bucket.GRAPHS)},
+		Root:          [][]byte{[]byte(internal.GRAPHS)},
 		Secret:        newKey,
 		EncryptValues: true,
 	})
@@ -53,7 +53,7 @@ func TestGraphsRotateAll(t *testing.T) {
 
 	// The previous key no longer decrypts the canary.
 	_, err = graphs.Open(ctx, bdb, graphs.Config{
-		Root:          [][]byte{[]byte(bucket.GRAPHS)},
+		Root:          [][]byte{[]byte(internal.GRAPHS)},
 		Secret:        oldKey,
 		EncryptValues: true,
 	})
@@ -70,7 +70,7 @@ func TestGraphsVerifyAll(t *testing.T) {
 	require.NoError(t, s.VerifyAll(ctx))
 
 	require.NoError(t, bdb.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(bucket.GRAPHS)).Bucket([]byte("social")).Bucket([]byte("nodes"))
+		b := tx.Bucket([]byte(internal.GRAPHS)).Bucket([]byte("social")).Bucket([]byte("nodes"))
 		return b.ForEach(func(k, v []byte) error {
 			if v == nil {
 				return nil
@@ -113,7 +113,7 @@ func TestGraphsReEncryptGraph(t *testing.T) {
 
 	require.NoError(t, s.RotateAll(ctx, newKey))
 	again, err := graphs.Open(ctx, bdb, graphs.Config{
-		Root:          [][]byte{[]byte(bucket.GRAPHS)},
+		Root:          [][]byte{[]byte(internal.GRAPHS)},
 		Secret:        newKey,
 		EncryptValues: true,
 	})
@@ -125,7 +125,7 @@ func TestGraphsReEncryptGraph(t *testing.T) {
 	require.Equal(t, "b", node.Content)
 
 	_, err = graphs.Open(ctx, bdb, graphs.Config{
-		Root:          [][]byte{[]byte(bucket.GRAPHS)},
+		Root:          [][]byte{[]byte(internal.GRAPHS)},
 		Secret:        oldKey,
 		EncryptValues: true,
 	})

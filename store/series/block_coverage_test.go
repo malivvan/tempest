@@ -2,11 +2,11 @@ package series
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
@@ -23,7 +23,7 @@ func openBlockStoreForCoverage(t *testing.T, root []byte, seed byte, block time.
 
 func TestBlockPointAndInsertBlockPoint(t *testing.T) {
 	ctx := context.Background()
-	store := openBlockStoreForCoverage(t, []byte(bucket.SERIES), 71, 10*time.Second)
+	store := openBlockStoreForCoverage(t, []byte(internal.SERIES), 71, 10*time.Second)
 	series := store.Series("s")
 
 	for _, ts := range []int64{0, 5 * int64(time.Second), 15 * int64(time.Second)} {
@@ -113,7 +113,7 @@ func TestHasDataBranches(t *testing.T) {
 
 	// Rooted store: an empty root and a root with only the metadata bucket
 	// hold no series.
-	rooted, rootDB := openTestStore(t, []byte(bucket.SERIES))
+	rooted, rootDB := openTestStore(t, []byte(internal.SERIES))
 	require.NoError(t, rootDB.Update(func(tx *bolt.Tx) error {
 		_, err := rooted.createRootBucket(tx)
 		return err
@@ -143,7 +143,7 @@ func TestHasDataBranches(t *testing.T) {
 
 func TestRetentionMetadataAndDuplicates(t *testing.T) {
 	ctx := context.Background()
-	store, _ := openTestStore(t, []byte(bucket.SERIES))
+	store, _ := openTestStore(t, []byte(internal.SERIES))
 	series := store.Series("s")
 
 	for i := int64(1); i <= 3; i++ {
@@ -189,7 +189,7 @@ func TestRetentionMetadataAndDuplicates(t *testing.T) {
 
 func TestLogicalNameEncrypted(t *testing.T) {
 	ctx := context.Background()
-	store, _ := openStoreAtPath(t, filepath.Join(t.TempDir(), "names.db"), []byte(bucket.SERIES), Config{
+	store, _ := openStoreAtPath(t, filepath.Join(t.TempDir(), "names.db"), []byte(internal.SERIES), Config{
 		Secret:             testKey(72),
 		EncryptSeriesNames: true,
 	})
@@ -205,7 +205,7 @@ func TestLogicalNameEncrypted(t *testing.T) {
 	require.Error(t, err)
 
 	// A plaintext store maps names one-to-one.
-	plain, _ := openTestStore(t, []byte(bucket.SERIES))
+	plain, _ := openTestStore(t, []byte(internal.SERIES))
 	key, err := plain.bucketKey("name")
 	require.NoError(t, err)
 	require.Equal(t, []byte("name"), key)
@@ -218,7 +218,7 @@ func TestLogicalNameEncrypted(t *testing.T) {
 }
 
 func TestCreateSeriesBucketErrors(t *testing.T) {
-	store, db := openTestStore(t, []byte(bucket.SERIES))
+	store, db := openTestStore(t, []byte(internal.SERIES))
 	require.NoError(t, db.Update(func(tx *bolt.Tx) error {
 		_, err := store.createSeriesBucket(tx, "")
 		require.Error(t, err)
@@ -238,7 +238,7 @@ func TestCreateSeriesBucketErrors(t *testing.T) {
 func TestEncryptedVerifyRotateAndMetadataWrites(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "enc-meta.db")
-	store, db := openStoreAtPath(t, path, []byte(bucket.SERIES), Config{
+	store, db := openStoreAtPath(t, path, []byte(internal.SERIES), Config{
 		Secret:        testKey(90),
 		EncryptValues: true,
 	})

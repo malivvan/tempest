@@ -2,9 +2,9 @@ package series
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,7 +13,7 @@ import (
 // with options matches the materialized result.
 func TestRangeOptions(t *testing.T) {
 	ctx := context.Background()
-	root := []byte(bucket.SERIES)
+	root := []byte(internal.SERIES)
 
 	plain, _ := openAEADTestStore(t, root, Config{})
 	blocked, _ := openAEADTestStore(t, root, Config{

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,13 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	bolt "go.etcd.io/bbolt"
 )
 
 func openTargets(t *testing.T, db *bolt.DB, cfg Config) (*Store, error) {
 	t.Helper()
-	cfg.Root = [][]byte{[]byte(bucket.OBJECT)}
+	cfg.Root = [][]byte{[]byte(internal.OBJECT)}
 	return Open(context.Background(), db, cfg)
 }
 
@@ -224,7 +224,7 @@ func TestContentDefaultStaysInDatabase(t *testing.T) {
 	}
 	var version uint64
 	if err := db.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(bucket.OBJECT))
+		root := tx.Bucket([]byte(internal.OBJECT))
 		raw := root.Get([]byte(versionKey))
 		// The version record is little-endian, like every other store marker.
 		for i := len(raw) - 1; i >= 0; i-- {

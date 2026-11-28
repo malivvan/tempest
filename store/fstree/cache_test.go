@@ -2,7 +2,7 @@ package fstree
 
 import (
 	"fmt"
-	"github.com/malivvan/tempest/internal/bucket"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
@@ -424,7 +424,7 @@ func TestInodeCache_Concurrent(t *testing.T) {
 // not alias the cached children slice in a way that later mutations leak into
 // the previously returned node.
 func TestSharedInodeCacheIsCopyOnWrite(t *testing.T) {
-	store, _ := openEncStore(t, []byte(bucket.SERIES), Config{})
+	store, _ := openEncStore(t, []byte(internal.SERIES), Config{})
 	fsys, err := store.Open("fs")
 	if err != nil {
 		t.Fatal(err)

@@ -1,10 +1,10 @@
 package fstree
 
 import (
+	"github.com/malivvan/tempest/internal"
 	"sync"
 	"sync/atomic"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/metrics"
 )
 
@@ -38,7 +38,7 @@ func (c *inodeCache) observeLookup(hit bool) {
 		result = metrics.ResultError
 	}
 	metrics.Counter(c.obs, metrics.MetricCacheHits, 1, metrics.Labels{
-		metrics.LabelStore:  bucket.FSTREE,
+		metrics.LabelStore:  internal.FSTREE,
 		metrics.LabelResult: result,
 	})
 }
@@ -249,7 +249,7 @@ func (c *inodeCache) Stats() CacheStats {
 
 	if c.obs != nil {
 		metrics.Gauge(c.obs, metrics.MetricCacheSize, float64(stats.Size), metrics.Labels{
-			metrics.LabelStore: bucket.FSTREE,
+			metrics.LabelStore: internal.FSTREE,
 		})
 	}
 	return stats

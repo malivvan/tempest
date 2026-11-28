@@ -2,6 +2,7 @@ package fstree
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,8 +10,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
-
-	"github.com/malivvan/tempest/internal/bucket"
 )
 
 func compressContent() string {
@@ -56,7 +55,7 @@ func TestFSCompressRoundTrip(t *testing.T) {
 		if chunked {
 			cfg.ChunkSize = 1024
 		}
-		root := []byte(bucket.FSTREE)
+		root := []byte(internal.FSTREE)
 		store, db := openEncStore(t, root, cfg)
 		fsys, err := store.Open("data")
 		require.NoError(t, err)
@@ -75,7 +74,7 @@ func TestFSCompressRoundTrip(t *testing.T) {
 
 func TestFSCompressTransparentOpen(t *testing.T) {
 	ctx := context.Background()
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	dbPath := filepath.Join(t.TempDir(), "fs.db")
 
 	wcompressed, db, err := openEncStoreAt(t, dbPath, root, Config{Secret: testEncKey(2), EncryptContent: true, Compress: true})
@@ -98,7 +97,7 @@ func TestFSCompressTransparentOpen(t *testing.T) {
 }
 
 func TestFSCompressPlaintextStore(t *testing.T) {
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	store, db := openEncStore(t, root, Config{Compress: true})
 	fsys, err := store.Open("data")
 	require.NoError(t, err)
@@ -111,7 +110,7 @@ func TestFSCompressPlaintextStore(t *testing.T) {
 }
 
 func TestFSCompressPartialWriteChunked(t *testing.T) {
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	store, _ := openEncStore(t, root, Config{
 		Secret:        testEncKey(3),
 		ChunkSize:     512,
@@ -142,7 +141,7 @@ func TestFSCompressPartialWriteChunked(t *testing.T) {
 }
 
 func TestFSCompressSnapshotAndReadOnly(t *testing.T) {
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	store, _ := openEncStore(t, root, Config{Secret: testEncKey(4), ChunkSize: 1024, Compress: true})
 	fsys, err := store.Open("data")
 	require.NoError(t, err)
@@ -165,7 +164,7 @@ func TestFSCompressSnapshotAndReadOnly(t *testing.T) {
 func TestFSCompressRotateAll(t *testing.T) {
 	ctx := context.Background()
 	oldKey, newKey := testEncKey(5), testEncKey(6)
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	dbPath := filepath.Join(t.TempDir(), "fs.db")
 
 	store, db, err := openEncStoreAt(t, dbPath, root, Config{Secret: oldKey, EncryptContent: true, Compress: true})

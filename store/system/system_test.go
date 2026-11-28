@@ -3,10 +3,10 @@ package system
 import (
 	"bytes"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -190,7 +190,7 @@ func TestReadMetadataRejectsMalformedPayloads(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := bdb.Update(func(tx *bolt.Tx) error {
-				b, err := tx.CreateBucketIfNotExists([]byte(bucket.SYSTEM))
+				b, err := tx.CreateBucketIfNotExists([]byte(internal.SYSTEM))
 				if err != nil {
 					return err
 				}

@@ -3,11 +3,11 @@ package series
 import (
 	"context"
 	"crypto/ed25519"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/store/ledger"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
@@ -27,7 +27,7 @@ func openTraceedStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	rec := ledger.NewRecorder(db, map[string]ed25519.PrivateKey{ledger.StoreSeries: priv})
-	store, err := openStore(context.Background(), db, []byte(bucket.SERIES), Config{Trace: rec})
+	store, err := openStore(context.Background(), db, []byte(internal.SERIES), Config{Trace: rec})
 	require.NoError(t, err)
 	return store, db, pub
 }
@@ -51,7 +51,7 @@ func TestTraceRecordsSeriesWrites(t *testing.T) {
 }
 
 func TestTraceDisabledRecordsNothing(t *testing.T) {
-	store, db := openTestStore(t, []byte(bucket.SERIES))
+	store, db := openTestStore(t, []byte(internal.SERIES))
 	require.NoError(t, store.Series("cpu").Insert(context.Background(), Point{Timestamp: 1, Value: 1}))
 
 	_, err := ledger.Verify(db, map[string]ed25519.PublicKey{ledger.StoreSeries: nil})

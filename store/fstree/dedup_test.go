@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
-
-	"github.com/malivvan/tempest/internal/bucket"
 )
 
 const dedupChunk = 1024
@@ -70,7 +69,7 @@ func openDedupStore(t *testing.T, root []byte, cfg Config) (*Store, *bolt.DB) {
 }
 
 func TestDedupAcrossFiles(t *testing.T) {
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	store, db := openDedupStore(t, root, Config{Secret: testEncKey(11), Dedup: true})
 	fsys, err := store.Open("data")
 	require.NoError(t, err)
@@ -92,7 +91,7 @@ func TestDedupAcrossFiles(t *testing.T) {
 }
 
 func TestDedupRefcountOverwrite(t *testing.T) {
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	store, db := openDedupStore(t, root, Config{Secret: testEncKey(12), Dedup: true})
 	fsys, err := store.Open("data")
 	require.NoError(t, err)
@@ -119,7 +118,7 @@ func TestDedupRefcountOverwrite(t *testing.T) {
 }
 
 func TestDedupRefcountTruncateAndRemove(t *testing.T) {
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	store, db := openDedupStore(t, root, Config{Secret: testEncKey(13), Dedup: true})
 	fsys, err := store.Open("data")
 	require.NoError(t, err)
@@ -144,7 +143,7 @@ func TestDedupRefcountTruncateAndRemove(t *testing.T) {
 }
 
 func TestDedupMarkerFailsClosed(t *testing.T) {
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	key := testEncKey(14)
 	dbPath := filepath.Join(t.TempDir(), "dedup.db")
 
@@ -180,7 +179,7 @@ func TestDedupMarkerFailsClosed(t *testing.T) {
 
 func TestDedupRotateAllAndSnapshot(t *testing.T) {
 	ctx := context.Background()
-	root := []byte(bucket.FSTREE)
+	root := []byte(internal.FSTREE)
 	oldKey, newKey := testEncKey(15), testEncKey(16)
 	dbPath := filepath.Join(t.TempDir(), "dedup.db")
 

@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
 	"go.etcd.io/bbolt"
@@ -30,15 +30,15 @@ const collectionsMetaBucket = "__collections_meta__"
 // opened at the database root.
 var reservedTopLevelBuckets = map[string]bool{
 	collectionsMetaBucket: true,
-	bucket.SYSTEM:         true,
-	bucket.LEDGER:         true,
-	bucket.RECORD:         true,
-	bucket.SERIES:         true,
-	bucket.VECTOR:         true,
-	bucket.SEARCH:         true,
-	bucket.GRAPHS:         true,
-	bucket.FSTREE:         true,
-	bucket.OBJECT:         true,
+	internal.SYSTEM:       true,
+	internal.LEDGER:       true,
+	internal.RECORD:       true,
+	internal.SERIES:       true,
+	internal.VECTOR:       true,
+	internal.SEARCH:       true,
+	internal.GRAPHS:       true,
+	internal.FSTREE:       true,
+	internal.OBJECT:       true,
 }
 
 // Store handles local persistence using BoltDB (bbolt).
@@ -64,7 +64,7 @@ type Store struct {
 	scope bool
 
 	// root is the parent bucket path for collections and collection metadata.
-	// The default is the bucket internal/bucket names (bucket.VECTOR).
+	// The default is the bucket internal/bucket names (internal.VECTOR).
 	root [][]byte
 
 	// closed reports whether Close has been called. It is an atomic so that
@@ -191,7 +191,7 @@ func (s *Store) rotMuOf() *sync.RWMutex {
 // view shares the handle, encryption state, quantization settings and flush
 // registry with the receiver; collections opened through it are kept apart.
 // Repeated calls with the same path return the same view. No segments means
-// the database root; pass the conventional root explicitly (for example bucket.VECTOR)
+// the database root; pass the conventional root explicitly (for example internal.VECTOR)
 // to keep it.
 func (s *Store) WithRoot(parts ...string) *Store {
 	if s == nil {

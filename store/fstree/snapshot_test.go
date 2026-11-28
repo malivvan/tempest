@@ -1,12 +1,12 @@
 package fstree
 
 import (
+	"github.com/malivvan/tempest/internal"
 	"io"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -639,7 +639,7 @@ func TestSnapshotReadResultsArePrivate(t *testing.T) {
 		if encrypted {
 			cfg = Config{Secret: testEncKey(41)}
 		}
-		store, _ := openEncStore(t, []byte(bucket.SERIES), cfg)
+		store, _ := openEncStore(t, []byte(internal.SERIES), cfg)
 		fsys, err := store.Open("fs")
 		require.NoError(t, err)
 		writeTestFile(t, fsys, "/f.txt", "snapshot payload")
@@ -661,7 +661,7 @@ func TestSnapshotReadResultsArePrivate(t *testing.T) {
 // TestSnapshotLazyOpenSeeks verifies that an opened snapshot file reports its
 // size before any data has been materialized.
 func TestSnapshotLazyOpenSeeks(t *testing.T) {
-	store, _ := openEncStore(t, []byte(bucket.SERIES), Config{})
+	store, _ := openEncStore(t, []byte(internal.SERIES), Config{})
 	fsys, err := store.Open("fs")
 	require.NoError(t, err)
 	writeTestFile(t, fsys, "/f.txt", "0123456789")

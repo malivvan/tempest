@@ -2,9 +2,9 @@ package vector
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 	"go.etcd.io/bbolt"
 )
@@ -43,7 +43,7 @@ func TestListCollectionsSkipsForeignTempestBuckets(t *testing.T) {
 
 	// Another sub-store joins the same database after the vector store was opened.
 	require.NoError(t, bdb.Update(func(tx *bbolt.Tx) error {
-		for _, name := range []string{bucket.RECORD, bucket.FSTREE, bucket.SERIES} {
+		for _, name := range []string{internal.RECORD, internal.FSTREE, internal.SERIES} {
 			if _, err := tx.CreateBucket([]byte(name)); err != nil {
 				return err
 			}

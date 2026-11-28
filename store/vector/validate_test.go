@@ -1,9 +1,9 @@
 package vector
 
 import (
+	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,10 +23,10 @@ func TestConfigValidateAndNormalize(t *testing.T) {
 	require.ErrorIs(t, Config{EncryptPoints: true}.Validate(), ErrInvalidKey)
 	require.ErrorIs(t, Config{Secret: []byte("short"), EncryptPointIDs: true}.Validate(), ErrInvalidKey)
 
-	got, err := Config{UseQuant: true, Root: [][]byte{[]byte(bucket.VECTOR), nil}}.Normalize()
+	got, err := Config{UseQuant: true, Root: [][]byte{[]byte(internal.VECTOR), nil}}.Normalize()
 	require.NoError(t, err)
 	require.NotNil(t, got.Quantizer)
-	require.Equal(t, [][]byte{[]byte(bucket.VECTOR)}, got.Root)
+	require.Equal(t, [][]byte{[]byte(internal.VECTOR)}, got.Root)
 
 	_, err = Config{EncryptPoints: true}.Normalize()
 	require.ErrorIs(t, err, ErrInvalidKey)

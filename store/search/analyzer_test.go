@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"strings"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -199,7 +199,7 @@ func TestAnalyzerChangeFailsClosedAndReindex(t *testing.T) {
 	}
 	// The reindexed index is format 3, so an older build refuses it.
 	if err := bdb.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(bucket.SEARCH)).Bucket([]byte("docs"))
+		b := tx.Bucket([]byte(internal.SEARCH)).Bucket([]byte("docs"))
 		raw := b.Get([]byte(versionKey))
 		var version uint64
 		for i := len(raw) - 1; i >= 0; i-- {
@@ -282,7 +282,7 @@ func TestDefaultWordsByteIdentical(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 	if err := bdb.View(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(bucket.SEARCH)).Bucket([]byte("docs"))
+		b := tx.Bucket([]byte(internal.SEARCH)).Bucket([]byte("docs"))
 		if got := string(b.Get([]byte(metaKey))); got != string(want) {
 			t.Fatalf("meta = %s, want %s", got, want)
 		}

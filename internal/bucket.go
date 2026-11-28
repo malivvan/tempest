@@ -1,11 +1,11 @@
-// Package bucket defines the root bucket names of tempest's stores.
+// The root bucket names of tempest's stores.
 //
 // The values are the persisted top-level bucket names: append a name for a new
 // store and never rename an existing one, because on-disk data and external
 // tools depend on the exact strings. They live under internal/ so the registry
 // is not part of the public API; the names themselves are documented in
 // README.md and AGENTS.md for tools that read a database directly.
-package bucket
+package internal
 
 const (
 	SYSTEM string = "system" // SYSTEM identifies the store header and key derivation.

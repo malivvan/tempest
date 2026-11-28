@@ -18,12 +18,12 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"io"
 	"os"
 	"sync"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/metrics"
 	eventstore "github.com/malivvan/tempest/store/events"
 	"github.com/malivvan/tempest/store/fstree"
@@ -674,7 +674,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	// mode cannot drift between runs.
 	if s.record, recordKey, err = openSubStore("record", keys.Record, rotation, func(key []byte) (*record.Store, error) {
 		return record.Open(ctx, bdb, record.Config{
-			Root:            namedRoot(bucket.RECORD),
+			Root:            namedRoot(internal.RECORD),
 			Codec:           options.Codec,
 			Secret:          key,
 			EncryptKeys:     system.HasFlag(md.Flags, EncryptRecordKeys),
@@ -696,7 +696,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.fstree, fstreeKey, err = openSubStore("fstree", keys.FSTree, rotation, func(key []byte) (*fstree.Store, error) {
 		return fstree.Open(ctx, bdb, fstree.Config{
-			Root:            namedRoot(bucket.FSTREE),
+			Root:            namedRoot(internal.FSTREE),
 			Secret:          key,
 			EncryptMetadata: system.HasFlag(md.Flags, EncryptFSTreeMetadata),
 			EncryptContent:  system.HasFlag(md.Flags, EncryptFSTreeContent),
@@ -712,7 +712,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.series, seriesKey, err = openSubStore("series", keys.Series, rotation, func(key []byte) (*series.Store, error) {
 		return series.Open(ctx, bdb, series.Config{
-			Root:               namedRoot(bucket.SERIES),
+			Root:               namedRoot(internal.SERIES),
 			Secret:             key,
 			EncryptValues:      system.HasFlag(md.Flags, EncryptSeriesValues),
 			EncryptSeriesNames: system.HasFlag(md.Flags, EncryptSeriesNames),
@@ -727,7 +727,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.search, searchKey, err = openSubStore("search", keys.Search, rotation, func(key []byte) (*search.Store, error) {
 		return search.Open(ctx, bdb, search.Config{
-			Root:          namedRoot(bucket.SEARCH),
+			Root:          namedRoot(internal.SEARCH),
 			Scope:         options.Scope.Search,
 			Secret:        key,
 			EncryptValues: system.HasFlag(md.Flags, EncryptRecordValues),
@@ -742,7 +742,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.graphs, graphsKey, err = openSubStore("graphs", keys.Graphs, rotation, func(key []byte) (*graphs.Store, error) {
 		return graphs.Open(ctx, bdb, graphs.Config{
-			Root:   namedRoot(bucket.GRAPHS),
+			Root:   namedRoot(internal.GRAPHS),
 			Secret: key,
 			// Graph values follow the graph flag for new stores and the db value
 			// flag for stores created before the graph flag existed.
@@ -758,7 +758,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.object, objectKey, err = openSubStore("object", keys.Object, rotation, func(key []byte) (*object.Store, error) {
 		return object.Open(ctx, bdb, object.Config{
-			Root:          namedRoot(bucket.OBJECT),
+			Root:          namedRoot(internal.OBJECT),
 			Scope:         options.Scope.Object,
 			Secret:        key,
 			EncryptValues: system.HasFlag(md.Flags, EncryptObjectValues) || system.HasFlag(md.Flags, EncryptRecordValues),
@@ -774,7 +774,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	if s.vector, vectorKey, err = openSubStore("vector", keys.Vector, rotation, func(key []byte) (*vector.Store, error) {
 		return vector.Open(ctx, bdb, vector.Config{
-			Root:                   namedRoot(bucket.VECTOR),
+			Root:                   namedRoot(internal.VECTOR),
 			Scope:                  options.Scope.Vector,
 			Secret:                 key,
 			UseQuant:               options.UseQuant,
@@ -797,7 +797,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 
 	if s.events, eventsKey, err = openSubStore("events", keys.Events, rotation, func(key []byte) (*eventstore.Store, error) {
 		return eventstore.Open(ctx, bdb, eventstore.Config{
-			Root:          namedRoot(bucket.EVENTS),
+			Root:          namedRoot(internal.EVENTS),
 			Secret:        key,
 			EncryptValues: system.HasFlag(md.Flags, EncryptEventsValues),
 			Compress:      options.Compression.Enable,
@@ -842,7 +842,7 @@ func publicOf(priv ed25519.PrivateKey) ed25519.PublicKey {
 }
 
 // Record returns the record sub-store. Extra path segments select a rooted
-// view of the same store instead of the conventional root (bucket.RECORD); no
+// view of the same store instead of the conventional root (internal.RECORD); no
 // segments keeps the conventional root so existing databases stay readable.
 func (s *Store) Record(path ...string) *record.Store {
 	if s == nil {
@@ -860,7 +860,7 @@ func (s *Store) Record(path ...string) *record.Store {
 }
 
 // File returns the fstree sub-store. Extra path segments select a rooted view
-// instead of the conventional root (bucket.FSTREE).
+// instead of the conventional root (internal.FSTREE).
 func (s *Store) Fstree(path ...string) *fstree.Store {
 	if s == nil {
 		return nil
@@ -877,7 +877,7 @@ func (s *Store) Fstree(path ...string) *fstree.Store {
 }
 
 // Series returns the time-series sub-store. Extra path segments select a
-// rooted view instead of the conventional root (bucket.SERIES).
+// rooted view instead of the conventional root (internal.SERIES).
 func (s *Store) Series(path ...string) *series.Store {
 	if s == nil {
 		return nil
@@ -894,7 +894,7 @@ func (s *Store) Series(path ...string) *series.Store {
 }
 
 // Vector returns the vector sub-store. Extra path segments select a rooted
-// view instead of the conventional root (bucket.VECTOR).
+// view instead of the conventional root (internal.VECTOR).
 func (s *Store) Vector(path ...string) *vector.Store {
 	if s == nil {
 		return nil
@@ -911,7 +911,7 @@ func (s *Store) Vector(path ...string) *vector.Store {
 }
 
 // Objects returns the flat object sub-store. Extra path segments select a
-// rooted view instead of the conventional root (bucket.OBJECT).
+// rooted view instead of the conventional root (internal.OBJECT).
 func (s *Store) Objects(path ...string) *object.Store {
 	if s == nil {
 		return nil
@@ -942,7 +942,7 @@ func (s *Store) Events() *eventstore.Store {
 }
 
 // Graphs returns the property-graph sub-store. Extra path segments select a
-// rooted view instead of the conventional root (bucket.GRAPHS).
+// rooted view instead of the conventional root (internal.GRAPHS).
 func (s *Store) Graphs(path ...string) *graphs.Store {
 	if s == nil {
 		return nil
@@ -959,7 +959,7 @@ func (s *Store) Graphs(path ...string) *graphs.Store {
 }
 
 // Search returns the full-text sub-store. Extra path segments select a rooted
-// view instead of the conventional root (bucket.SEARCH).
+// view instead of the conventional root (internal.SEARCH).
 func (s *Store) Search(path ...string) *search.Store {
 	if s == nil {
 		return nil

@@ -3,11 +3,11 @@ package fstree
 import (
 	"context"
 	"crypto/ed25519"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/store/ledger"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
@@ -27,7 +27,7 @@ func openTraceedStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	rec := ledger.NewRecorder(db, map[string]ed25519.PrivateKey{ledger.StoreFSTree: priv})
-	store, err := Open(context.Background(), db, Config{Root: [][]byte{[]byte(bucket.FSTREE)}, Trace: rec})
+	store, err := Open(context.Background(), db, Config{Root: [][]byte{[]byte(internal.FSTREE)}, Trace: rec})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	return store, db, pub
@@ -55,7 +55,7 @@ func TestTraceRecordsFSWrites(t *testing.T) {
 }
 
 func TestTraceDisabledRecordsNothing(t *testing.T) {
-	store, db := openEncStore(t, []byte(bucket.FSTREE), Config{})
+	store, db := openEncStore(t, []byte(internal.FSTREE), Config{})
 	fsys, err := store.Open("fs")
 	require.NoError(t, err)
 	require.NoError(t, fsys.Mkdir("/dir", 0o755))

@@ -3,11 +3,11 @@ package series
 import (
 	"context"
 	"encoding/binary"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
@@ -18,7 +18,7 @@ func TestOpenRejectsUnknownFormatVersion(t *testing.T) {
 	defer bdb.Close()
 
 	ctx := context.Background()
-	root := []byte(bucket.SERIES)
+	root := []byte(internal.SERIES)
 	_, err = Open(ctx, bdb, Config{Root: [][]byte{root}})
 	require.NoError(t, err)
 

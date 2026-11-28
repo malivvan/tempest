@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"sort"
 	"sync"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/metrics"
 )
 
@@ -441,7 +441,7 @@ func (c *Collection) observeFlush(d time.Duration, points int, err error) {
 		return
 	}
 	labels := metrics.Labels{
-		metrics.LabelStore:  bucket.VECTOR,
+		metrics.LabelStore:  internal.VECTOR,
 		metrics.LabelOp:     "flush",
 		metrics.LabelResult: resultLabel(err),
 	}
@@ -569,7 +569,7 @@ func (c *Collection) observeSearch(d time.Duration, results int, err error) {
 		return
 	}
 	labels := metrics.Labels{
-		metrics.LabelStore:  bucket.VECTOR,
+		metrics.LabelStore:  internal.VECTOR,
 		metrics.LabelOp:     "search",
 		metrics.LabelResult: resultLabel(err),
 	}

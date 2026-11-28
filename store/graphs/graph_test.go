@@ -3,13 +3,13 @@ package graphs
 import (
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/store/record"
 )
 
@@ -22,7 +22,7 @@ func newTestGraph(t *testing.T) (*Graph, *clock) {
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(func() { _ = bdb.Close() })
-	store, err := record.Open(context.Background(), bdb, record.Config{Root: [][]byte{[]byte(bucket.RECORD)}})
+	store, err := record.Open(context.Background(), bdb, record.Config{Root: [][]byte{[]byte(internal.RECORD)}})
 	if err != nil {
 		t.Fatalf("open record store: %v", err)
 	}

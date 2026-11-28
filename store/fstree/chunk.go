@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"os"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/metrics"
 	bolt "go.etcd.io/bbolt"
 )
@@ -120,7 +120,7 @@ func (b *fsBucket) observeChunk(op string, n int, err error) {
 		return
 	}
 	labels := metrics.Labels{
-		metrics.LabelStore:  bucket.FSTREE,
+		metrics.LabelStore:  internal.FSTREE,
 		metrics.LabelOp:     op,
 		metrics.LabelResult: resultLabel(err),
 	}

@@ -3,6 +3,7 @@ package series
 import (
 	"bytes"
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/zstd"
 )
 
@@ -24,7 +24,7 @@ func compressPoints(n int) []Point {
 
 func TestSeriesCompressBlock(t *testing.T) {
 	ctx := context.Background()
-	root := []byte(bucket.SERIES)
+	root := []byte(internal.SERIES)
 	blocked := int64(time.Minute)
 	store, db := openAEADTestStore(t, root, Config{
 		Secret:        testKey(1),
@@ -67,7 +67,7 @@ func TestSeriesCompressBlock(t *testing.T) {
 func TestSeriesCompressSinglePointNoGrow(t *testing.T) {
 	ctx := context.Background()
 	key := testKey(2)
-	root := []byte(bucket.SERIES)
+	root := []byte(internal.SERIES)
 
 	compressed, cdb := openAEADTestStore(t, root, Config{Secret: key, EncryptValues: true, Compress: true})
 	require.NoError(t, compressed.Series("cpu").Insert(ctx, Point{Timestamp: int64(time.Second), Value: 1}))
@@ -85,7 +85,7 @@ func TestSeriesCompressSinglePointNoGrow(t *testing.T) {
 
 func TestSeriesCompressPlaintextStore(t *testing.T) {
 	ctx := context.Background()
-	root := []byte(bucket.SERIES)
+	root := []byte(internal.SERIES)
 	store, db := openAEADTestStore(t, root, Config{Compress: true})
 	ser := store.Series("cpu")
 	want := compressPoints(200)
@@ -103,7 +103,7 @@ func TestSeriesCompressPlaintextStore(t *testing.T) {
 
 func TestSeriesCompressRotation(t *testing.T) {
 	ctx := context.Background()
-	root := []byte(bucket.SERIES)
+	root := []byte(internal.SERIES)
 	dbPath := filepath.Join(t.TempDir(), "series.db")
 	oldKey, newKey := testKey(3), testKey(4)
 

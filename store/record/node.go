@@ -2,9 +2,9 @@ package record
 
 import (
 	"context"
+	"github.com/malivvan/tempest/internal"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
@@ -20,7 +20,7 @@ func (s *Store) observeTx(kind string, run func() error) error {
 	start := time.Now()
 	err := run()
 	labels := metrics.Labels{
-		metrics.LabelStore:  bucket.RECORD,
+		metrics.LabelStore:  internal.RECORD,
 		metrics.LabelKind:   kind,
 		metrics.LabelResult: resultLabel(err),
 	}

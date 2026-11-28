@@ -13,9 +13,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"runtime"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/internal/slip21"
 	"github.com/malivvan/tempest/store/ledger"
@@ -155,7 +155,7 @@ var (
 // Metadata bucket and record names. The header lives in its own top-level
 // bucket, named by the internal/bucket registry.
 var (
-	metadataBucket    = []byte(bucket.SYSTEM)
+	metadataBucket    = []byte(internal.SYSTEM)
 	metadataRecordKey = []byte("Metadata")
 )
 

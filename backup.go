@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/malivvan/tempest/internal"
 	"io"
 	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/object"
@@ -140,13 +140,13 @@ func writeBackupManifest(path string, info BackupInfo) error {
 	m := backupManifest{
 		BackupInfo: info,
 		Formats: map[string]string{
-			bucket.RECORD: record.Version,
-			bucket.FSTREE: fmt.Sprint(fstree.FormatVersion),
-			bucket.SERIES: fmt.Sprint(series.FormatVersion),
-			bucket.VECTOR: fmt.Sprint(vector.CollectionFormatVersion),
-			bucket.SEARCH: fmt.Sprint(search.FormatVersion),
-			bucket.GRAPHS: fmt.Sprint(graphs.FormatVersion),
-			bucket.OBJECT: fmt.Sprint(object.FormatVersion),
+			internal.RECORD: record.Version,
+			internal.FSTREE: fmt.Sprint(fstree.FormatVersion),
+			internal.SERIES: fmt.Sprint(series.FormatVersion),
+			internal.VECTOR: fmt.Sprint(vector.CollectionFormatVersion),
+			internal.SEARCH: fmt.Sprint(search.FormatVersion),
+			internal.GRAPHS: fmt.Sprint(graphs.FormatVersion),
+			internal.OBJECT: fmt.Sprint(object.FormatVersion),
 		},
 	}
 	raw, err := json.MarshalIndent(m, "", "  ")
@@ -289,7 +289,7 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	// needs no writes, so a read-only handle succeeds; an incomplete one fails
 	// instead of being "repaired" during verification.
 	if _, err := record.Open(ctx, bdb, record.Config{
-		Root:            namedRoot(bucket.RECORD),
+		Root:            namedRoot(internal.RECORD),
 		Codec:           codec,
 		Secret:          keys.Record,
 		EncryptKeys:     system.HasFlag(md.Flags, EncryptRecordKeys),
@@ -300,7 +300,7 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 
 	fsStore, err := fstree.Open(ctx, bdb, fstree.Config{
-		Root:            namedRoot(bucket.FSTREE),
+		Root:            namedRoot(internal.FSTREE),
 		Secret:          keys.FSTree,
 		EncryptMetadata: system.HasFlag(md.Flags, EncryptFSTreeMetadata),
 		EncryptContent:  system.HasFlag(md.Flags, EncryptFSTreeContent),
@@ -319,7 +319,7 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 
 	if _, err := series.Open(ctx, bdb, series.Config{
-		Root:               namedRoot(bucket.SERIES),
+		Root:               namedRoot(internal.SERIES),
 		Secret:             keys.Series,
 		EncryptValues:      system.HasFlag(md.Flags, EncryptSeriesValues),
 		EncryptSeriesNames: system.HasFlag(md.Flags, EncryptSeriesNames),
@@ -328,7 +328,7 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 
 	vecStore, err := vector.Open(ctx, bdb, vector.Config{
-		Root:                   namedRoot(bucket.VECTOR),
+		Root:                   namedRoot(internal.VECTOR),
 		Secret:                 keys.Vector,
 		EncryptPoints:          system.HasFlag(md.Flags, EncryptVectorPoints),
 		EncryptPointIDs:        system.HasFlag(md.Flags, EncryptVectorPointIDs),
@@ -349,7 +349,7 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 
 	ftsStore, err := search.OpenReadOnly(ctx, bdb, search.Config{
-		Root:          namedRoot(bucket.SEARCH),
+		Root:          namedRoot(internal.SEARCH),
 		Secret:        keys.Search,
 		EncryptValues: system.HasFlag(md.Flags, EncryptRecordValues),
 	})
@@ -366,9 +366,9 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 		}
 	}
 
-	if bucketExists(bdb, bucket.GRAPHS) {
+	if bucketExists(bdb, internal.GRAPHS) {
 		graphStore, err := graphs.OpenReadOnly(ctx, bdb, graphs.Config{
-			Root:          namedRoot(bucket.GRAPHS),
+			Root:          namedRoot(internal.GRAPHS),
 			Secret:        keys.Graphs,
 			EncryptValues: system.HasFlag(md.Flags, EncryptGraphValues) || system.HasFlag(md.Flags, EncryptRecordValues),
 		})
@@ -386,9 +386,9 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 		}
 	}
 
-	if bucketExists(bdb, bucket.OBJECT) {
+	if bucketExists(bdb, internal.OBJECT) {
 		if _, err := object.OpenReadOnly(ctx, bdb, object.Config{
-			Root:          namedRoot(bucket.OBJECT),
+			Root:          namedRoot(internal.OBJECT),
 			Secret:        keys.Object,
 			EncryptValues: system.HasFlag(md.Flags, EncryptObjectValues) || system.HasFlag(md.Flags, EncryptRecordValues),
 		}); err != nil {

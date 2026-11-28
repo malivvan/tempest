@@ -2,6 +2,7 @@ package fstree
 
 import (
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"io"
 	"os"
 	"path"
@@ -9,7 +10,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
@@ -94,7 +94,7 @@ func TestMkdirAllRejectsExistingFile(t *testing.T) {
 }
 
 func TestEncryptedEmptyCiphertextIsRejected(t *testing.T) {
-	root := []byte(bucket.SERIES)
+	root := []byte(internal.SERIES)
 	store, db := openEncStore(t, root, Config{Secret: testEncKey(90), EncryptContent: true})
 	fsys, err := store.Open("fs")
 	require.NoError(t, err)

@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/malivvan/tempest/internal"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/bucket"
 	"github.com/malivvan/tempest/internal/scope"
 	bolt "go.etcd.io/bbolt"
 )
@@ -21,7 +21,7 @@ func openScopeStore(t *testing.T, cfg Config) *Store {
 		t.Fatalf("bolt.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = bdb.Close() })
-	cfg.Root = [][]byte{[]byte(bucket.OBJECT)}
+	cfg.Root = [][]byte{[]byte(internal.OBJECT)}
 	s, err := Open(context.Background(), bdb, cfg)
 	if err != nil {
 		t.Fatalf("object.Open: %v", err)
