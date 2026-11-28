@@ -1695,9 +1695,10 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
 - Exported: db records of the listed types, every named file system's tree,
   every time series (points, labels, retention), every vector collection
   (metadata and points; buffered points are flushed first), every full-text
-  index, every graph and every object bucket.
+  index, every graph, every object bucket and every append-only log (its
+  retained entries, replayed in sequence order on import).
 - `ExportOptions.Stores` limits the export to named stores (`record`, `fstree`,
-  `series`, `vector`, `search`, `graphs`, `object`); empty exports all.
+  `series`, `vector`, `search`, `graphs`, `object`, `log`); empty exports all.
 - `ExportOptions.IncludeTrace` adds the retained ledger events as
   `ledger.event` records. Importing them requires tracing enabled on the
   destination; the events are re-signed there, so the audit content is

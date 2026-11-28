@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/ledger"
+	logstore "github.com/malivvan/tempest/store/log"
 	"github.com/malivvan/tempest/store/record/q"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
@@ -856,4 +858,38 @@ func TestSelectiveExportReproduces(t *testing.T) {
 	labels, err := dst.Series().Series("cpu").Labels(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "a", labels["host"])
+}
+
+func TestExportImportLog(t *testing.T) {
+	ctx := context.Background()
+	src := mustOpen(t, filepath.Join(t.TempDir(), "source.db"), "pw")
+	defer func() { require.NoError(t, src.Close()) }()
+
+	logs := src.Logs().Log("events")
+	for i := 0; i < 3; i++ {
+		_, err := logs.Append(ctx, []byte(fmt.Sprintf("payload-%d", i)), logstore.AppendOptions{Kind: "created", Key: "invoice"})
+		require.NoError(t, err)
+	}
+
+	var buf bytes.Buffer
+	summary, err := Export(ctx, src, &buf, ExportOptions{})
+	require.NoError(t, err)
+	require.Positive(t, summary.Records)
+
+	dst := mustOpen(t, filepath.Join(t.TempDir(), "target.db"), "pw")
+	defer func() { require.NoError(t, dst.Close()) }()
+	imported, err := Import(ctx, dst, bytes.NewReader(buf.Bytes()), ImportOptions{})
+	require.NoError(t, err)
+	require.Equal(t, summary.Records, imported.Records)
+
+	// Entries replay in sequence order, so the destination reproduces the log.
+	entries, err := dst.Logs().Log("events").Read(ctx, 0, 0)
+	require.NoError(t, err)
+	require.Len(t, entries, 3)
+	for i, entry := range entries {
+		require.Equal(t, uint64(i), entry.Seq)
+		require.Equal(t, fmt.Sprintf("payload-%d", i), string(entry.Payload))
+		require.Equal(t, "created", entry.Kind)
+		require.Equal(t, "invoice", entry.Key)
+	}
 }

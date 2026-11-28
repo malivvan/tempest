@@ -18,6 +18,7 @@ import (
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/ledger"
+	logstore "github.com/malivvan/tempest/store/log"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
 	"github.com/malivvan/tempest/store/vector"
@@ -294,6 +295,8 @@ func (im *importer) apply(rec exportRecord) error {
 		return im.applyGraphDocument(rec)
 	case exportKindObject:
 		return im.applyObject(rec)
+	case exportKindLogEntry:
+		return im.applyLogEntry(rec)
 	case exportKindLedgerEvent:
 		return im.applyLedgerEvent(rec)
 	default:
@@ -658,4 +661,24 @@ func normalizeJSONNumbers(value any) any {
 	default:
 		return value
 	}
+}
+
+// applyLogEntry replays one exported entry. Entries arrive in sequence order, so
+// appending them to an empty log reproduces the original sequence numbers.
+func (im *importer) applyLogEntry(rec exportRecord) error {
+	if rec.Container == "" {
+		return fmt.Errorf("%w: log.entry without a log name", ErrExportFormat)
+	}
+	if im.dryRun {
+		return nil
+	}
+	_, err := im.dest.Logs().Log(rec.Container).Append(im.ctx, rec.Data, logstore.AppendOptions{
+		Kind: rec.Type,
+		Key:  rec.Key,
+		At:   rec.Atime,
+	})
+	if err != nil {
+		return fmt.Errorf("tempest: import log %q: %w", rec.Container, err)
+	}
+	return nil
 }
