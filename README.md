@@ -1432,6 +1432,21 @@ A `nil` context is rejected by context-aware operations with `ErrNilContext`
 takes no context. `tempest.Open` is the one exception: it treats a nil context
 as `context.Background()`.
 
+### Store stats and quotas
+
+`Store.Stats` reports the database file size, free pages and per-root-bucket
+keys, child buckets and in-use bytes. `Quota{MaxBytes: map[string]int64}` and
+`Store.CheckQuota` compare a named store's measured bytes with a limit and
+return `ErrQuotaExceeded`. Quotas are opt-in and checked where you call them;
+they are not injected into every sub-store write path.
+
+```go
+stats, err := store.Stats(ctx)
+log.Printf("record: %d keys, %d bytes", stats.Stores["record"].Keys, stats.Stores["record"].Bytes)
+store.SetQuota(tempest.Quota{MaxBytes: map[string]int64{"record": 64 << 20}})
+err = store.CheckQuota(ctx)
+```
+
 ### Backup
 
 `Backup` writes a consistent, point-in-time snapshot of the whole database to

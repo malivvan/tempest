@@ -137,6 +137,10 @@ type Store struct {
 	// linksMu guards the in-memory entity-link registry used by Forget/Orphans.
 	linksMu sync.RWMutex
 	links   []LinkSpec
+
+	// quotaMu guards the optional byte quota checked by CheckQuota.
+	quotaMu sync.RWMutex
+	quota   Quota
 }
 
 // Compression selects Zstd compression across the sub-stores. It is a write-time
@@ -249,6 +253,10 @@ type Options struct {
 	// RecordSchemas registers typed validation and migration plans for the
 	// record store. A type without an entry keeps the permissive default.
 	RecordSchemas []record.TypeSchema
+
+	// Quota caps the measured bytes of named stores for CheckQuota. It is not
+	// enforced inside every write path; call CheckQuota at your write boundary.
+	Quota Quota
 
 	// Timeout bounds how long Open waits for bbolt's exclusive file lock before
 	// failing. A zero Timeout selects DefaultBoltOptions.Timeout (two seconds),
@@ -546,7 +554,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		return nil, fmt.Errorf("%w: file dedup requires encrypted file content", ErrInvalidOptions)
 	}
 
-	s := &Store{bs: bdb}
+	s := &Store{bs: bdb, quota: options.Quota}
 
 	// Build the trace recorder for the enabled stores, copying the derived
 	// private keys so they survive storeKeys.wipe below.
