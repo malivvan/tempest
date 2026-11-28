@@ -479,10 +479,10 @@ type Secretive struct {
 }
 
 type T struct {
-	I NullInt `msgpack:",omitempty"`
+	I NullInt `msgp:",omitempty"`
 	J NullInt
 	// Secretive is not a "simple" struct because it has an hidden field.
-	S Secretive `msgpack:",omitempty"`
+	S Secretive `msgp:",omitempty"`
 }
 
 func ExampleMarshal_ignore_simple_zero_structs_when_tagged_with_omitempty() {
@@ -515,7 +515,7 @@ func ExampleMarshal_ignore_simple_zero_structs_when_tagged_with_omitempty() {
 type (
 	Value   interface{}
 	Wrapper struct {
-		Value Value `msgpack:"v,omitempty"`
+		Value Value `msgp:"v,omitempty"`
 	}
 )
 

@@ -127,7 +127,7 @@ func (s *CustomEncoderEmbeddedPtr) DecodeMsgpack(dec *msgp.Decoder) error {
 
 type JSONFallbackTest struct {
 	Foo string `json:"foo,omitempty"`
-	Bar string `json:",omitempty" msgpack:"bar"`
+	Bar string `json:",omitempty" msgp:"bar"`
 }
 
 func TestUseJsonTag(t *testing.T) {
@@ -163,7 +163,7 @@ func TestUseJsonTag(t *testing.T) {
 
 type CustomFallbackTest struct {
 	Foo string `custom:"foo,omitempty"`
-	Bar string `custom:",omitempty" msgpack:"bar"`
+	Bar string `custom:",omitempty" msgp:"bar"`
 }
 
 func TestUseCustomTag(t *testing.T) {
@@ -196,13 +196,13 @@ func TestUseCustomTag(t *testing.T) {
 //------------------------------------------------------------------------------
 
 type OmitTimeTest struct {
-	Foo time.Time  `msgpack:",omitempty"`
-	Bar *time.Time `msgpack:",omitempty"`
+	Foo time.Time  `msgp:",omitempty"`
+	Bar *time.Time `msgp:",omitempty"`
 }
 
 type OmitEmptyTest struct {
-	Foo string `msgpack:",omitempty"`
-	Bar string `msgpack:",omitempty"`
+	Foo string `msgp:",omitempty"`
+	Bar string `msgp:",omitempty"`
 }
 
 type InlineTest struct {
@@ -225,7 +225,7 @@ type InlineDupTest struct {
 }
 
 type AsArrayTest struct {
-	_msgpack struct{} `msgpack:",as_array"`
+	_msgpack struct{} `msgp:",as_array"`
 
 	OmitEmptyTest
 }

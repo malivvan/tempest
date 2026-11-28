@@ -3,7 +3,8 @@
 // It wraps the vendored reflection encoder in internal/msgp with the profile
 // tempest requires: MessagePack bytes, map keys in sorted order so a value
 // encodes deterministically, and the JSON struct tag used as a fallback for
-// field names, so a type only needs one set of tags.
+// field names (a `msgp` tag wins when present), so a type only needs one set of
+// tags.
 //
 // The package is an implementation detail. Stores that expose a codec seam
 // (see record.Config.Codec) keep it: this encoding is only the default a store

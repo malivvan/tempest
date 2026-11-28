@@ -78,10 +78,10 @@ func (msgpCodec) UnmarshalProjected(b []byte, fields []string, v any) error {
 	return nil
 }
 
-// msgpFieldName returns the encoded key for a struct field: the msgpack tag
+// msgpFieldName returns the encoded key for a struct field: the msgp tag
 // first, then the json tag, then the Go field name.
 func msgpFieldName(field reflect.StructField) string {
-	for _, tagName := range []string{"msgpack", "json"} {
+	for _, tagName := range []string{"msgp", "json"} {
 		tag := field.Tag.Get(tagName)
 		if tag == "-" {
 			return ""

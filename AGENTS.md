@@ -436,7 +436,7 @@ removed, and the code constants and tag parsing live in the package).
 
 - map keys are written in sorted order, so a value encodes deterministically.
   That is what keeps trace digests, exports and payload comparisons stable.
-- the `json` struct tag is the fallback field name (a `msgpack` tag wins when
+- the `json` struct tag is the fallback field name (a `msgp` tag wins when
   present), so a type carries one set of tags.
 - the profile is re-applied after every encoder/decoder `Reset`: a reset clears
   the flags and the struct tag.

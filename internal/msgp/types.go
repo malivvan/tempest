@@ -54,7 +54,7 @@ func Register(value interface{}, enc encoderFunc, dec decoderFunc) {
 
 //------------------------------------------------------------------------------
 
-const defaultStructTag = "msgpack"
+const defaultStructTag = "msgp"
 
 var structs = newStructCache()
 

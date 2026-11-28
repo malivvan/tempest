@@ -24,8 +24,8 @@
 - [CustomEncoder]/[CustomDecoder] interfaces for custom encoding.
 - [Extensions](https://pkg.go.dev/github.com/vmihailenco/msgpack/v5#example-RegisterExt) to encode
   type information.
-- Renaming fields via `msgpack:"my_field_name"` and alias via `msgpack:"alias:another_name"`.
-- Omitting individual empty fields via `msgpack:",omitempty"` tag or all
+- Renaming fields via `msgp:"my_field_name"` and alias via `msgp:"alias:another_name"`.
+- Omitting individual empty fields via `msgp:",omitempty"` tag or all
   [empty fields in a struct](https://pkg.go.dev/github.com/vmihailenco/msgpack/v5#example-Marshal-OmitEmpty).
 - [Map keys sorting](https://pkg.go.dev/github.com/vmihailenco/msgpack/v5#Encoder.SetSortMapKeys).
 - Encoding/decoding all
