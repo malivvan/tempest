@@ -48,7 +48,7 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 // applyLog encodes op/arg and feeds it to the FSM, returning the raw response.
 func applyLog(t *testing.T, f *fsm, index uint64, op string, arg any) any {
 	t.Helper()
-	data, err := encodeCommand(op, arg)
+	data, err := encodeCommand(op, 0, arg)
 	require.NoError(t, err)
 	return f.Apply(&raft.Log{Index: index, Data: data})
 }

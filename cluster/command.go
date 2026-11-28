@@ -14,6 +14,11 @@ type Command struct {
 
 	// Arg is the operation-specific, deterministic payload.
 	Arg json.RawMessage `json:"arg,omitempty"`
+
+	// At is the leader's instant for this command in Unix nanoseconds. The FSM
+	// pins the ledger clock to it while applying, so every replica signs the
+	// same trace event. Zero means the command predates the field.
+	At int64 `json:"at,omitempty"`
 }
 
 // Operation identifiers. Each is handled by the FSM dispatcher.
@@ -84,12 +89,12 @@ const (
 	opFstreeDeleteFileSystem = "fstree.delete_fs"
 )
 
-func encodeCommand(op string, arg any) ([]byte, error) {
+func encodeCommand(op string, at int64, arg any) ([]byte, error) {
 	raw, err := json.Marshal(arg)
 	if err != nil {
 		return nil, fmt.Errorf("cluster: encode %s argument: %w", op, err)
 	}
-	return json.Marshal(Command{Op: op, Arg: raw})
+	return json.Marshal(Command{Op: op, Arg: raw, At: at})
 }
 
 func decodeCommand(data []byte) (Command, error) {

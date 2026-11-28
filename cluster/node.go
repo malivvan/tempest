@@ -338,7 +338,7 @@ func (n *Node) apply(op string, arg any) (any, error) {
 	if n.raft.State() != raft.Leader {
 		return nil, ErrNotLeader
 	}
-	data, err := encodeCommand(op, arg)
+	data, err := encodeCommand(op, n.nowNanos(), arg)
 	if err != nil {
 		return nil, err
 	}

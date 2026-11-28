@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/malivvan/tempest/store/ledger"
 	"io"
 	"sync"
 	"time"
@@ -53,7 +54,7 @@ func (f *fsm) Apply(l *raft.Log) any {
 		f.observeApply(started, err)
 		return &ApplyError{Index: l.Index, Err: err}
 	}
-	resp := f.applyCommand(l.Index, c)
+	resp := f.applyCommandPinned(l.Index, c)
 	f.observeApply(started, asError(resp))
 	return resp
 }
@@ -109,6 +110,33 @@ func (f *fsm) Restore(rc io.ReadCloser) error {
 		return err
 	}
 	return f.node.restoreStore(data)
+}
+
+// applyCommandPinned applies c with the ledger clock pinned to the leader's
+// instant. Every replica therefore signs the same trace event for the same
+// command, instead of each stamping its own clock and diverging.
+func (f *fsm) applyCommandPinned(index uint64, c Command) any {
+	rec := f.traceRecorder()
+	if rec == nil || c.At == 0 {
+		return f.applyCommand(index, c)
+	}
+	at := time.Unix(0, c.At).UTC()
+	rec.SetNow(func() time.Time { return at })
+	defer rec.SetNow(nil)
+	return f.applyCommand(index, c)
+}
+
+// traceRecorder returns the local store's trace recorder, or nil when tracing is
+// off or the store is not open.
+func (f *fsm) traceRecorder() *ledger.Recorder {
+	if f == nil || f.node == nil {
+		return nil
+	}
+	store := f.node.Store()
+	if store == nil {
+		return nil
+	}
+	return store.Trace()
 }
 
 func (f *fsm) applyCommand(index uint64, c Command) any {

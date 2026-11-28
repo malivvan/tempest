@@ -35,7 +35,7 @@ func TestApplyErrorMessageAndUnwrap(t *testing.T) {
 // TestEncodeCommandError locks in that an unencodable argument surfaces a
 // wrapped error instead of a panic.
 func TestEncodeCommandError(t *testing.T) {
-	_, err := encodeCommand("op", make(chan int))
+	_, err := encodeCommand("op", 0, make(chan int))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "encode op argument")
 }

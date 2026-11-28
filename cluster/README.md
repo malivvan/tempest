@@ -270,6 +270,11 @@ if err == nil {
   the store only after the barrier succeeds. The write path stays on the node's
   per-store facades (`Record()`, `Series()`, `Vector()`, …).
 
+Replicated writes also carry the leader's instant (`Command.At`), and the FSM
+pins the ledger clock to it while applying the command. Both replicas therefore
+sign the same trace event and end with the same chain head, instead of each
+stamping its own clock; `TestTraceHeadsIdentical` pins that.
+
 ## Limitations (v1)
 
 - fs directory mtimes set by `Remove`/`Rename` use each node's wall clock; file
@@ -279,3 +284,6 @@ if err == nil {
 - Streaming `OpenFile`+`Write` and `db` raw key/value (`Set`/`SetBytes`) writes
   are not yet covered by the facades; use the path-level and record-level
   facades above.
+- TTL sweeps and queue leases are leader-local: they are not replicated, so run
+  them through the leader (a follower that runs one mutates only its own
+  replica). Replicating them is a follow-up.

@@ -21,8 +21,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/malivvan/tempest/internal"
+	"sync"
 	"time"
+
+	"github.com/malivvan/tempest/internal"
 
 	"github.com/malivvan/tempest/internal/crypto/slip10"
 	bolt "go.etcd.io/bbolt"
@@ -109,6 +111,9 @@ type Recorder struct {
 	b    *bolt.DB
 	keys map[string]ed25519.PrivateKey
 	now  func() time.Time
+	// nowMu guards now: a replicated FSM pins it while applying a command, and
+	// Record may run concurrently from other goroutines.
+	nowMu sync.RWMutex
 }
 
 // NewRecorder returns a Recorder writing to b, signing events with the private
@@ -143,6 +148,28 @@ func (r *Recorder) Head() (count uint64, tip []byte, err error) {
 	return count, tip, err
 }
 
+// SetNow replaces the clock used when an entry carries no instant of its own.
+// A replicated FSM pins it to the leader's instant while applying a command, so
+// every replica signs the same event. Passing nil restores the wall clock.
+func (r *Recorder) SetNow(fn func() time.Time) {
+	if r == nil {
+		return
+	}
+	if fn == nil {
+		fn = time.Now
+	}
+	r.nowMu.Lock()
+	defer r.nowMu.Unlock()
+	r.now = fn
+}
+
+// clock reads the current clock under the lock.
+func (r *Recorder) clock() time.Time {
+	r.nowMu.RLock()
+	defer r.nowMu.RUnlock()
+	return r.now()
+}
+
 func (r *Recorder) recordTx(tx *bolt.Tx, key ed25519.PrivateKey, entry Entry) error {
 	root, err := tx.CreateBucketIfNotExists([]byte(traceBucket))
 	if err != nil {
@@ -156,7 +183,7 @@ func (r *Recorder) recordTx(tx *bolt.Tx, key ed25519.PrivateKey, entry Entry) er
 
 	at := entry.At
 	if at.IsZero() {
-		at = r.now()
+		at = r.clock()
 	}
 
 	ev := Event{

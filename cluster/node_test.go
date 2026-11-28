@@ -366,7 +366,7 @@ func TestApplyErrorsAreStructured(t *testing.T) {
 	})
 
 	t.Run("unknown op", func(t *testing.T) {
-		data, err := encodeCommand("nope.do_thing", struct{}{})
+		data, err := encodeCommand("nope.do_thing", 0, struct{}{})
 		require.NoError(t, err)
 		resp := f.Apply(&raft.Log{Index: 8, Data: data})
 		var ae *ApplyError
