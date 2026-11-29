@@ -552,7 +552,10 @@ func putAccountRecord(b *bolt.Bucket, rec Account) error {
 	if err != nil {
 		return fmt.Errorf("tempest: encode account head: %w", err)
 	}
-	if len(head) > 0xffffffff {
+	// The head length is framed in four bytes. Compare in uint64 so the guard
+	// compiles and means the same thing on a 32-bit build, where int cannot
+	// represent 0xffffffff.
+	if uint64(len(head)) > 0xffffffff {
 		return fmt.Errorf("%w: account head too large", ErrInvalidAccount)
 	}
 
