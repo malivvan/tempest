@@ -15,7 +15,7 @@ import (
 // IndexFormatVersion is the revision of the persisted index-snapshot layout. An
 // index opened against a snapshot written by another revision ignores it and
 // rebuilds, so a format change can never reinterpret old topology.
-const IndexFormatVersion uint32 = 1
+const IndexFormatVersion uint32 = 2
 
 // Reserved names inside a collection bucket. The snapshot lives in its own
 // sub-bucket so it rotates and drops with its collection, and a point can never

@@ -319,7 +319,9 @@ __collections_meta__/         collection metadata records
   model stamps refuses search unless it allows them.
 - Search indexes (Flat or HNSW) live in memory. Opening a collection loads the
   persisted snapshot when it describes the stored points exactly, and otherwise
-  rebuilds the index from them.
+  rebuilds the index from them. The HNSW snapshot is a binco graph record with
+  nodes and neighbors sorted by their encoded keys, so the same graph exports to
+  the same bytes.
 - An index snapshot is opt-in (`CollectionOptions.Index.Persist`, persisted as
   `CollectionMeta.IndexPersist`) and HNSW-only: a flat index is a copy of the
   points, so a snapshot would cost bytes and save no work. The snapshot names
