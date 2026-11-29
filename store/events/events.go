@@ -4,8 +4,9 @@
 //
 // Every stream is its own bucket under the store's root. Entries are keyed by an
 // 8-byte big-endian sequence number, so a cursor walks them in append order, and
-// each value is a framed record (CRC, timestamp, kind, key and payload) that is
-// compressed and sealed like any other tempest value when encryption is on.
+// each value is a framed record (a CRC over a binco entry record carrying the
+// timestamp, kind, key and payload) that is compressed and sealed like any
+// other tempest value when encryption is on.
 package events
 
 import (
@@ -25,7 +26,7 @@ import (
 )
 
 // FormatVersion is the on-disk event-store format this build writes and accepts.
-const FormatVersion uint64 = 1
+const FormatVersion uint64 = 2
 
 // Reserved keys inside one stream. Every metadata key starts with a NUL byte and
 // every entry key with entryPrefix, so a cursor can tell them apart without
@@ -43,8 +44,9 @@ const (
 	// modeEncrypted marks a log whose frames are sealed.
 	modeEncrypted byte = 1 << 0
 
-	// frameFixedSize is crc(4) + at(8) + kindLen(2) + keyLen(2).
-	frameFixedSize = 4 + 8 + 2 + 2
+	// frameCRCSize is the CRC prefix of every entry frame. The rest of the
+	// frame is one binco-encoded entry record.
+	frameCRCSize = 4
 )
 
 // Errors returned by the package.

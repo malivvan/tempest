@@ -6,7 +6,12 @@ import (
 	"hash/crc32"
 	"time"
 
+	"github.com/malivvan/binco"
+	"github.com/malivvan/binco/values"
+	"github.com/malivvan/binco/varint"
 	bolt "go.etcd.io/bbolt"
+
+	binco2 "github.com/malivvan/tempest/internal/binco"
 )
 
 // canaryPlaintext is sealed with the event-store key so a wrong key or a wrong
@@ -47,28 +52,75 @@ func writeUint(b *bolt.Bucket, key string, value uint64) error {
 	return b.Put([]byte(key), buf[:])
 }
 
-// encodeFrame lays out crc(4) | at(8) | kindLen(2) | kind | keyLen(2) | key |
-// payload. The CRC covers the payload, so a plaintext store still detects a torn
-// or edited frame.
+// entryFrame is the binco body of one stored entry.
+type entryFrame struct {
+	At      int64
+	Kind    string
+	Key     string
+	Payload []byte
+}
+
+// entryFrameBinco serializes one entry frame body. It is hand-written because
+// the frame is unexported and small.
+var entryFrameBinco binco.Serializer[entryFrame] = entryFrameCodec{}
+
+type entryFrameCodec struct{}
+
+func (entryFrameCodec) Size(v entryFrame) int {
+	return varint.Int64.Size(v.At) + values.String.Size(v.Kind) + values.String.Size(v.Key) +
+		values.ByteSlice.Size(v.Payload)
+}
+
+func (entryFrameCodec) Marshal(v entryFrame, bs []byte) int {
+	n := varint.Int64.Marshal(v.At, bs)
+	n += values.String.Marshal(v.Kind, bs[n:])
+	n += values.String.Marshal(v.Key, bs[n:])
+	n += values.ByteSlice.Marshal(v.Payload, bs[n:])
+	return n
+}
+
+func (entryFrameCodec) Unmarshal(bs []byte) (v entryFrame, n int, err error) {
+	var n1 int
+	if v.At, n1, err = varint.Int64.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	if v.Kind, n1, err = values.String.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	if v.Key, n1, err = values.String.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	if v.Payload, n1, err = values.ByteSlice.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	return v, n, nil
+}
+
+func (c entryFrameCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
+
+// encodeFrame lays out crc(4) | binco(entryFrame). The CRC covers the encoded
+// body, so a plaintext store still detects a torn or edited frame.
 func encodeFrame(at time.Time, kind, key string, payload []byte) []byte {
-	if len(kind) > 0xffff {
-		kind = kind[:0xffff]
+	body, err := binco2.Encode(entryFrameBinco, entryFrame{
+		At:      at.UnixNano(),
+		Kind:    kind,
+		Key:     key,
+		Payload: payload,
+	})
+	if err != nil {
+		// binco.Encode cannot fail for this codec; a panic here is a bug.
+		panic(err)
 	}
-	if len(key) > 0xffff {
-		key = key[:0xffff]
-	}
-	buf := make([]byte, frameFixedSize+len(kind)+len(key)+len(payload))
-	binary.BigEndian.PutUint32(buf[0:], crc32.ChecksumIEEE(payload))
-	binary.BigEndian.PutUint64(buf[4:], uint64(at.UnixNano()))
-	binary.BigEndian.PutUint16(buf[12:], uint16(len(kind)))
-	off := 14
-	copy(buf[off:], kind)
-	off += len(kind)
-	binary.BigEndian.PutUint16(buf[off:], uint16(len(key)))
-	off += 2
-	copy(buf[off:], key)
-	off += len(key)
-	copy(buf[off:], payload)
+	buf := make([]byte, frameCRCSize+len(body))
+	binary.BigEndian.PutUint32(buf[:frameCRCSize], crc32.ChecksumIEEE(body))
+	copy(buf[frameCRCSize:], body)
 	return buf
 }
 
@@ -78,35 +130,24 @@ func (s *Store) decodeEntry(seq uint64, raw []byte) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	if len(plain) < frameFixedSize {
+	if len(plain) < frameCRCSize {
 		return Entry{}, fmt.Errorf("%w: sequence %d is truncated", ErrCorrupt, seq)
 	}
-	want := binary.BigEndian.Uint32(plain[0:])
-	at := int64(binary.BigEndian.Uint64(plain[4:]))
-	kindLen := int(binary.BigEndian.Uint16(plain[12:]))
-	off := 14
-	if off+kindLen+2 > len(plain) {
-		return Entry{}, fmt.Errorf("%w: sequence %d has a bad header", ErrCorrupt, seq)
-	}
-	kind := string(plain[off : off+kindLen])
-	off += kindLen
-	keyLen := int(binary.BigEndian.Uint16(plain[off:]))
-	off += 2
-	if off+keyLen > len(plain) {
-		return Entry{}, fmt.Errorf("%w: sequence %d has a bad header", ErrCorrupt, seq)
-	}
-	key := string(plain[off : off+keyLen])
-	off += keyLen
-	payload := plain[off:]
-	if got := crc32.ChecksumIEEE(payload); got != want {
+	want := binary.BigEndian.Uint32(plain[:frameCRCSize])
+	body := plain[frameCRCSize:]
+	if got := crc32.ChecksumIEEE(body); got != want {
 		return Entry{}, fmt.Errorf("%w: sequence %d checksum %#x, want %#x", ErrCorrupt, seq, got, want)
+	}
+	frame, err := binco2.Decode(entryFrameBinco, body)
+	if err != nil {
+		return Entry{}, fmt.Errorf("%w: sequence %d: %v", ErrCorrupt, seq, err)
 	}
 	return Entry{
 		Seq:     seq,
-		At:      time.Unix(0, at).UTC(),
-		Kind:    kind,
-		Key:     key,
-		Payload: append([]byte(nil), payload...),
+		At:      time.Unix(0, frame.At).UTC(),
+		Kind:    frame.Kind,
+		Key:     frame.Key,
+		Payload: frame.Payload,
 	}, nil
 }
 

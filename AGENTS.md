@@ -453,12 +453,12 @@ Inside the configured root (`internal.EVENTS`), one bucket per named stream:
 
 ```text
 <stream>/
-  \x00version                 8-byte format revision (1, plaintext)
+  \x00version                 8-byte format revision (2, plaintext)
   \x00mode                    encryption-mode bits (1 byte, plaintext)
   \x00canary                  sealed canary (encrypted stores only)
   \x00next                    8-byte next sequence
   \x00trimmed                 8-byte trimmed watermark
-  \x01<8-byte seq>            entry frame: crc(4) | at(8) | kind | key | payload
+  \x01<8-byte seq>            entry frame: crc(4) | binco(at, kind, key, payload)
 ```
 
 - Every metadata key starts with a NUL byte and every entry key with `0x01`, so a
