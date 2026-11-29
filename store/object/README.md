@@ -38,9 +38,10 @@ that overlap the requested byte range, and `Get` joins the chunks.
 `SetMetadata` updates those without rewriting content, `Stat`/`List` return
 them, and `ListWithOptions` filters by exact metadata pairs.
 
-A chunked object upgrades the store to format 2, which an older build refuses
-rather than reading as an empty blob. The first `PutStream` in a store writes
-that version; whole-object `Put` remains format 1.
+Chunked and whole-object content share the single object-store format, so a
+reader never mistakes a chunked object for an empty one. There is no separate
+version to enable: `PutStream` uses `__chunks__` and `Put` writes the record
+directly.
 
 ```go
 info, err := store.PutStream(ctx, "media", "clip.mp4", r, size, object.ObjectMeta{
@@ -180,22 +181,24 @@ under `__blobs__`, counts under `__blobs_refs__`, and a record keeps only
 one transaction. The mode byte records dedup, so a store must be reopened with
 the same setting or `Open` fails with `ErrWrongMode`.
 
-## Migrating file-backed blobs
+## File-backed blobs
 
-The previous `blob` package stored objects as files in a named `fstree` file
-system. Those bytes are untouched and remain readable through `fstree`. To copy
-a bucket into the independent store explicitly:
+File-backed blobs live in a named `fstree` file system, and object-store buckets
+live in the object store; there is no layout migration between them and no old
+data is reinterpreted. To move a bucket, copy it:
 
 ```go
-fsys, err := store.Fstree(nil).Open("objects")
+fsys, err := store.Fstree().Open("objects")
 if err != nil {
     return err
 }
-err = store.Objects(nil).MigrateFromFile(ctx, fsys, "tenant-a")
+data, err := fsys.ReadFile("/tenant-a/a.bin")
+if err != nil {
+    return err
+}
+_, err = store.Objects().Put(ctx, "tenant-a", "a.bin", bytes.NewReader(data), int64(len(data)), "")
 ```
 
-The copy is idempotent. Nothing is deleted from the fstree store, and no old data
-is silently interpreted as the new layout. The snapshot adapter
-(`backup/blobstore`) accepts the independent `*object.Store`; a snapshot
-taken over a file-backed bucket can be migrated the same way before it is used
-with the new store.
+The snapshot adapter (`backup/blobstore`) accepts the independent
+`*object.Store`, so a snapshot taken over a file-backed bucket can be copied the
+same way before it is used with the object store.

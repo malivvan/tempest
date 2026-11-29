@@ -9,12 +9,22 @@ import (
 	"time"
 
 	bolt "go.etcd.io/bbolt"
-
-	"github.com/malivvan/tempest/store/record"
 )
 
 // newTestGraph opens a graph on a fresh tempest file with a controllable clock.
 func newTestGraph(t *testing.T) (*Graph, *clock) {
+	t.Helper()
+	store, c := newTestStore(t)
+	g, err := store.Open("test", WithClock(c.Now))
+	if err != nil {
+		t.Fatalf("open graph: %v", err)
+	}
+	return g, c
+}
+
+// newTestStore opens a graph store on a fresh tempest file with a controllable
+// clock, for tests that need more than one graph in one store.
+func newTestStore(t *testing.T) (*Store, *clock) {
 	t.Helper()
 	c := &clock{at: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
 	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "graph.db"), 0o600, nil)
@@ -22,11 +32,12 @@ func newTestGraph(t *testing.T) (*Graph, *clock) {
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(func() { _ = bdb.Close() })
-	store, err := record.Open(context.Background(), bdb, record.Config{Root: [][]byte{[]byte(internal.RECORD)}})
+	store, err := Open(context.Background(), bdb, Config{Root: [][]byte{[]byte(internal.GRAPHS)}})
 	if err != nil {
-		t.Fatalf("open record store: %v", err)
+		t.Fatalf("open graph store: %v", err)
 	}
-	return New(store, WithClock(c.Now)), c
+	t.Cleanup(func() { _ = store.Close() })
+	return store, c
 }
 
 // clock is a clock the tests move by hand.
@@ -307,11 +318,17 @@ func TestWriteUnderAsOfIsRefused(t *testing.T) {
 	}
 }
 
-func TestPrefixesShareOneStoreWithoutMixing(t *testing.T) {
-	g, _ := newTestGraph(t)
+func TestGraphsShareOneStoreWithoutMixing(t *testing.T) {
+	store, c := newTestStore(t)
 	ctx := context.Background()
-	one := New(g.RecordStore(), WithPrefix("one"))
-	two := New(g.RecordStore(), WithPrefix("two"))
+	one, err := store.Open("one", WithClock(c.Now))
+	if err != nil {
+		t.Fatalf("open one: %v", err)
+	}
+	two, err := store.Open("two", WithClock(c.Now))
+	if err != nil {
+		t.Fatalf("open two: %v", err)
+	}
 	if err := one.UpsertNode(ctx, node("a", "person")); err != nil {
 		t.Fatalf("one: %v", err)
 	}

@@ -118,8 +118,12 @@ func TestVocabulary(t *testing.T) {
 }
 
 func TestDocumentRoundTrip(t *testing.T) {
-	g, _ := newTestGraph(t)
+	store, c := newTestStore(t)
 	ctx := context.Background()
+	g, err := store.Open("source", WithClock(c.Now))
+	if err != nil {
+		t.Fatalf("open source: %v", err)
+	}
 	for _, n := range []*Node{node("a", "person"), node("b", "city")} {
 		if err := g.UpsertNode(ctx, n); err != nil {
 			t.Fatalf("upsert: %v", err)
@@ -132,7 +136,10 @@ func TestDocumentRoundTrip(t *testing.T) {
 	if err := g.ExportJSON(ctx, &buf); err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	other := New(g.RecordStore(), WithPrefix("copy"))
+	other, err := store.Open("copy", WithClock(c.Now))
+	if err != nil {
+		t.Fatalf("open copy: %v", err)
+	}
 	result, err := other.ImportJSON(ctx, &buf)
 	if err != nil {
 		t.Fatalf("import: %v", err)

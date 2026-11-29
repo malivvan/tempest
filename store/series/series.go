@@ -707,7 +707,7 @@ func (se *Series) Count(ctx context.Context) (int, error) {
 		if se.store.blockDuration() > 0 {
 			var blockErr error
 			count, blockErr = se.store.countBlocks(ctx, bucket)
-			// Legacy or crash-recovered series: persist the count once so
+			// Crash-recovered series: persist the count once so
 			// subsequent calls do not decrypt every block again.
 			persist = blockErr == nil && count > 0
 			return blockErr

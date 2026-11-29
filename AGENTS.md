@@ -16,7 +16,7 @@ separate `docs/` tree.
 | `.../store/series` | Named time series with ordered scans, aggregation, labels and retention. |
 | `.../store/vector` | Vector collections with Flat/HNSW indexes, payload filters and quantization. |
 | `.../store/search` | Full-text indexes: BM25 ranking, word and CJK tokenizers, posting lists and corpus statistics. |
-| `.../store/graphs` | Bitemporal property-graph store and the reusable graph core: `Store` keeps node/edge records and closed versions in its own root bucket, while `Graph` (also runnable over `record` for the legacy layout) provides adjacency, traversal, counts, history/as-of/diff/purge, schema validation, PPR/community/degree/weighted-path analytics and JSON interchange. |
+| `.../store/graphs` | Bitemporal property-graph store and the reusable graph core: `Store` keeps node/edge records and closed versions in its own root bucket, while `Graph` provides adjacency, traversal, counts, history/as-of/diff/purge, schema validation, PPR/community/degree/weighted-path analytics and JSON interchange. |
 | `.../store/system` | The plaintext header (store secret, optional Argon2id settings, canary, previous ledger identities), the rotation checkpoint, the per-store flag vocabulary and the derivation of every per-store key from the store seed. |
 | `.../store` | Process-wide database manager: resolves a directory, reads or creates the password file (published atomically by link, `O_EXCL` fallback, mode 0600, never logged), and opens one handle. It sits next to the sub-store packages it opens. |
 | `.../store/vector/hnsw` | The vendored HNSW graph implementation used by `vector`. |
@@ -229,10 +229,9 @@ chunks/       optional independently sealed content chunks
   the children, big-endian, decoded with every length checked against the input
   (`encodeInode`/`decodeInode` in `store/fstree/inode.go`). Directory inodes carry
   no children in the blob because entries live in `dirents`. A new filesystem
-  writes `state/inode_format = "bin1"`, and opening a filesystem with a version
-  but no such marker is refused with `ErrIncompatibleVersion`: it was written with
-  the older gob encoding, which this build no longer reads (see
-  [GOB.md](GOB.md)). The inode layout is an independent axis from
+  writes `state/inode_format = "bin1"`, and opening a filesystem without that
+  marker is refused with `ErrIncompatibleVersion` rather than being decoded with
+  the wrong codec. The inode layout is an independent axis from
   `fstree.FormatVersion`, the same way `state/contentTargets` and
   `state/contentGen` are.
 - `state/contentTargets` holds the credential-free content layout when a
@@ -312,9 +311,9 @@ __collections_meta__/         collection metadata records
   parameters, quantization mode, format version and schema fingerprints. A
   reordered or incompatible binary codec is rejected on load instead of
   silently reinterpreting old blobs.
-- Point expiry lives in the reserved payload key `__expires_at__` and upgrades
-  the collection to format 2. Version 1 collections still open; an older build
-  refuses 2.
+- Point expiry lives in the reserved payload key `__expires_at__`. It is part of
+  the single collection format, so a collection with expired points and one
+  without share the same layout.
 - `CollectionMeta.Model` and `AllowMixedModels` record embedding provenance; a
   re-embedded point carries `payload["__model__"]`. A collection with mixed
   model stamps refuses search unless it allows them.
@@ -352,7 +351,7 @@ Inside the configured root:
 
 ```text
 <index>/
-  __version__                8-byte format revision (1 to 5)
+  __version__                8-byte format revision (1)
   __mode__                   plaintext encryption-mode bits
   __meta__                   document count, total length, K1/B, tokenizer,
                              analyzer name, text-retention and position flags
@@ -360,8 +359,8 @@ Inside the configured root:
                              positions with Config.Positions and the text with
                              Config.StoreText
   terms/<term>               posting list (term keys may be deterministically encrypted)
-__expiry__/at/<time><id>   expiry sweep index (format 2)
-__expiry__/byid/<id>       per-document expiry lookup (format 2)
+__expiry__/at/<time><id>   expiry sweep index
+__expiry__/byid/<id>       per-document expiry lookup
 ```
 
 - Values (documents, posting lists and metadata) are sealed when value
@@ -372,11 +371,12 @@ __expiry__/byid/<id>       per-document expiry lookup (format 2)
   persisted and checked on reopen; a mismatch is `ErrInvalidConfig`. Only a
   non-default analyzer name is written, so a default index keeps its format 1
   metadata byte for byte.
-- Expiry metadata upgrades an index to format 2, a non-default analyzer or
-  retained document text to format 3, ownership scope to format 4 and term
-  positions to format 5. Older indexes still open; an older build refuses a
-  newer revision, so it cannot serve expired documents unfiltered, score terms a
-  different analyzer produced, or answer a phrase query it cannot locate.
+- Expiry metadata, the analyzer name, retained document text, ownership scope and
+  term positions are all part of the single index format. The persisted revision
+  is `1`: an index written by another revision is refused with
+  `ErrIncompatibleVersion`, so a build never serves expired documents unfiltered,
+  scores terms a different analyzer produced, or answers a phrase query it cannot
+  locate.
 - `Index.Reindex` re-analyzes the retained text and rewrites every posting list
   in one transaction; it is the migration path after `AllowAnalyzerChange` and
   returns `ErrTextUnavailable` for an index created without `Config.StoreText`.
@@ -398,7 +398,7 @@ __expiry__/byid/<id>       per-document expiry lookup (format 2)
   consecutive and in order. Without positions the query fails with
   `ErrPositionsUnavailable` instead of matching on terms alone; enabling
   `Positions` later covers documents written afterwards and `Reindex` (which
-  needs `StoreText`) backfills the rest. Positions are part of format 5.
+  needs `StoreText`) backfills the rest.
 - Snippets are byte ranges of the indexed text (`text[Start:End] == Text`), so a
   caller highlights the original document. They need `Config.StoreText`
   (`ErrTextUnavailable`) and a tokenizer that reports byte offsets through the
@@ -445,9 +445,6 @@ Inside the configured root, one bucket per graph:
 - Property indexes are part of the single graph-store v1. An encrypted graph
   refuses index creation with `ErrIndexEncrypted`: index keys would hold
   property values in the clear, which the sealed records deliberately hide.
-- `MigrateFromRecord` copies a graph from the legacy record-backed layout,
-  including closed versions, into the independent store. The legacy layout has no
-  index buckets, so its graphs report `ErrIndexUnsupported`.
 
 ### events layout
 
@@ -523,7 +520,7 @@ Inside the configured root, one bucket per logical object bucket:
 ```text
 <bucket>/
   <key>                         sealed object record (content/metadata, size, SHA-256)
-__chunks__/<sha256>             sealed chunk content for PutStream objects (format 2)
+__chunks__/<sha256>             sealed chunk content for PutStream objects
 __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
 ```
 
@@ -531,8 +528,8 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
   previous content unchanged. `PutStream` chunks a reader in 1 MiB pieces and
   commits the object record last, so a failed stream also leaves the previous
   object. Keys are flat slash-separated names and a `..` segment is rejected.
-- A chunked object upgrades the store to format 2. Version 1 still opens; an
-  older build refuses 2 instead of reading a chunked object as empty.
+- Chunked and whole-object content share the single object-store format, so a
+  reader never mistakes a chunked object for an empty one.
 - Records are sealed when value encryption is enabled; keys stay readable.
 - Outsourced content is sealed before it reaches a target, in a self-describing
   envelope `CENC | version(1) | nonce || ciphertext || tag`. Like `ZCMP`, the
@@ -562,8 +559,9 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
   outsourced store; `Put`, `Get`, `GetRange` and `Delete` all work against the
   targets. Outsourcing is rejected together with dedup, and with ownership scope
   for now.
-- The store keeps its own format version, mode marker and canary. Existing
-  file-backed blobs remain in `fstree`; `MigrateFromFile` copies a bucket.
+- The store keeps its own format version, mode marker and canary. File-backed
+  blobs live in `fstree`; moving one into the object store is a copy the caller
+  performs with `Put`.
 
 ### Content targets (fstree and object)
 

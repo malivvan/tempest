@@ -18,7 +18,7 @@ as one or a few reviewable commits.
 | 7. Recovery and re-sealing | done |
 | 8. Tests | done (hermetic, through the TPM seam) |
 | 9. Docs | done |
-| 10. Single-version cleanup | pending |
+| 10. Single-version cleanup | done |
 
 ## Goal
 

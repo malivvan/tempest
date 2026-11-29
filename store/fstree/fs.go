@@ -198,6 +198,14 @@ func initFS(db *bolt.DB, bound *bolt.Tx, forceReadOnly bool, bucketpath string, 
 		}
 		b := newFsBucket(bb)
 		b.enc = enc
+		if b.state.Get([]byte(formatVersionKey)) == nil && b.state.Stats().KeyN == 0 {
+			// A fresh filesystem records its format as it is created.
+			var buf [8]byte
+			binary.BigEndian.PutUint64(buf[:], FormatVersion)
+			if err := b.state.Put([]byte(formatVersionKey), buf[:]); err != nil {
+				return err
+			}
+		}
 		if err := checkFormatVersion(b); err != nil {
 			return err
 		}
@@ -303,14 +311,13 @@ func (fs *FS) SetContentFS(contentFS ContentFS) {
 	fs.contentFS = contentFS
 }
 
-// checkFormatVersion validates the persisted format revision, writing the
-// current one for a filesystem created before the marker existed.
+// checkFormatVersion validates the persisted format revision. There is one
+// format, so a filesystem without the marker is not ours: it fails closed
+// instead of being rewritten in place.
 func checkFormatVersion(b *fsBucket) error {
 	raw := b.state.Get([]byte(formatVersionKey))
 	if raw == nil {
-		var buf [8]byte
-		binary.BigEndian.PutUint64(buf[:], FormatVersion)
-		return b.state.Put([]byte(formatVersionKey), buf[:])
+		return fmt.Errorf("%w: filesystem has no format marker", ErrIncompatibleVersion)
 	}
 	if len(raw) != 8 {
 		return fmt.Errorf("%w: malformed version marker", ErrIncompatibleVersion)

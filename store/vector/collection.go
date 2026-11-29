@@ -233,8 +233,13 @@ func (s *Store) newCollection(opts CollectionOptions) (*Collection, error) {
 			if existing.SchemaFingerprint != "" && existing.SchemaFingerprint != StoredPointSchemaFingerprint {
 				return nil, fmt.Errorf("%w: collection %q uses an incompatible point schema", ErrInvalidConfig, name)
 			}
-			if existing.FormatVersion > 0 {
-				formatVersion = existing.FormatVersion
+			switch existing.FormatVersion {
+			case 0, CollectionFormatVersion:
+				// 0 means the collection holds no points yet, so no version has
+				// been stamped.
+			default:
+				return nil, fmt.Errorf("%w: collection %q has format version %d, this build supports %d",
+					ErrInvalidConfig, name, existing.FormatVersion, CollectionFormatVersion)
 			}
 			if existing.Scope != opts.Scope {
 				return nil, fmt.Errorf("%w: collection %q was created with Scope=%t", ErrInvalidConfig, name, existing.Scope)

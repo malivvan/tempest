@@ -19,26 +19,6 @@ err = g.UpsertEdge(ctx, &graphs.Edge{ID: "e1", From: "alice", To: "bob", Type: "
 neighbors, err := g.Neighbors(ctx, "alice", graphs.TraversalOptions{MaxDepth: 2})
 ```
 
-The core over a record store, which is what the legacy layout uses:
-
-```go
-records, err := record.Open(ctx, bdb, record.Config{})
-g := graphs.New(records)
-
-_ = g.UpsertNode(ctx, &graphs.Node{
-    ID: "leo", Type: "person",
-    Properties: map[string]any{"name": "Leo"},
-})
-_ = g.UpsertNode(ctx, &graphs.Node{ID: "beijing", Type: "city"})
-_ = g.UpsertEdge(ctx, &graphs.Edge{ID: "lives", From: "leo", To: "beijing", Type: "lives_in"})
-
-node, _ := g.GetNode(ctx, "leo")
-edges, _ := g.GetEdges(ctx, "leo", "out")
-
-// What did this store believe a year ago?
-old, _ := g.GetNode(graphs.AsOf(ctx, time.Now().Add(-365*24*time.Hour)), "leo")
-```
-
 ## What the core owns
 
 | Concern | API |
@@ -162,20 +142,6 @@ Earlier graph builds stored records in the record store's buckets
 `tempestEdgeVersion`). That layout is still readable through the legacy
 constructor:
 
-```go
-legacy := graphs.New(recordStore, graphs.WithPrefix("old"))
-```
-
-It is never reinterpreted in place. To move a graph, including its closed
-version history, into the independent store:
-
-```go
-err := store.Graphs(nil).MigrateFromRecord(ctx, "social", recordStore, "old")
-```
-
-`MigrateFromRecord` copies live records and every closed version in one write
-transaction and is idempotent. The legacy data is left untouched.
-
 ## Encryption, ledger and backups
 
 - Value encryption follows `Config.EncryptValues`; the root store enables it
@@ -196,7 +162,7 @@ transaction and is idempotent. The legacy data is left untouched.
   other graphs stay readable meanwhile.
 - Logical export (`tempest.Export`) carries the live graph only: nodes and
   edges, not the closed bitemporal version history. Use `Copy` or
-  `MigrateFromRecord` for in-process history migration.
+  `Copy` for in-process history migration.
 
 ## Compression
 
@@ -235,8 +201,7 @@ adults, err := g.RangeNodesByProperty(ctx, "age", 18, 65, graphs.FindOptions{Lim
 - Without a declaration the same calls fall back to a scan and return the same
   nodes, so an index is a performance choice, not a semantic one.
 - An encrypted graph refuses index creation with `ErrIndexEncrypted`: index keys
-  would hold property values in the clear. The legacy record-backed layout
-  (opened with `New`) has no index buckets and returns `ErrIndexUnsupported`.
+  would hold property values in the clear.
 - `PropertyIndexes` lists the declarations and `DropPropertyIndex(ctx, key,
   kind)` removes one with all its entries.
 

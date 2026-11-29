@@ -125,7 +125,7 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 		records int64
 		header  bool
 
-		// section framing of a version 2 container: the open section's name,
+		// section framing of the container: the open section's name,
 		// its record hash and its record count, checked against section.end.
 		section        string
 		sectionHash    hash.Hash

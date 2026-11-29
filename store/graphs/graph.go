@@ -9,8 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	hdb "github.com/malivvan/tempest/store/record"
 )
 
 var (
@@ -258,19 +256,9 @@ func WithValues(codec ValueCodec) Option {
 	}
 }
 
-// WithPrefix namespaces the graph below a bucket path, so several independent
-// graphs can share one store.
-func WithPrefix(parts ...string) Option {
-	return func(g *Graph) {
-		g.prefix = append([]string(nil), parts...)
-	}
-}
-
 // Graph is a property graph over one graph storage.
 type Graph struct {
-	db      *hdb.Store // legacy record-backed store, nil for an independent graph
 	storage Storage
-	prefix  []string
 	now     func() time.Time
 	values  ValueCodec
 	// versionSeq keeps two versions recorded in the same nanosecond distinct.
@@ -280,22 +268,6 @@ type Graph struct {
 	schemaMu     sync.RWMutex
 	schema       *Schema
 	schemaLoaded bool
-}
-
-// New creates a graph on the legacy record-backed layout. It keeps a file
-// written by earlier builds readable. New graphs should use store/graphs and
-// NewStorage, which do not depend on the record store's buckets or codec.
-func New(db *hdb.Store, opts ...Option) *Graph {
-	g := &Graph{
-		db:     db,
-		now:    func() time.Time { return time.Now().UTC() },
-		values: JSONValues{},
-	}
-	for _, opt := range opts {
-		opt(g)
-	}
-	g.storage = newRecordStorage(db, g.prefix)
-	return g
 }
 
 // NewStorage creates a graph over an independent Storage implementation.
@@ -310,10 +282,6 @@ func NewStorage(storage Storage, opts ...Option) *Graph {
 	}
 	return g
 }
-
-// DB returns the legacy record store the graph is built on, or nil for an
-// independent graph.
-func (g *Graph) RecordStore() *hdb.Store { return g.db }
 
 // Storage returns the graph's persistence backend.
 func (g *Graph) Storage() Storage { return g.storage }

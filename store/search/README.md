@@ -76,7 +76,7 @@ idx, err := store.Search(nil).Open("articles", search.Config{
   value when value encryption is enabled) and exported. An index without it
   returns `search.ErrTextUnavailable` from `Reindex` and writes nothing; an index
   created with it keeps retaining text.
-- A non-default analyzer or retained text writes format 3, so an older build
+- The analyzer name and retained text are part of the single index format, so a build
   refuses the index instead of returning wrong results. A default (zero)
   `Config` still writes format 1 and byte-identical metadata.
 
@@ -206,8 +206,8 @@ hits, err := idx.Search(bob, "plan", 10) // only bob's own and shared documents
 restored through `Docs`/`RestoreIndex`, because `DocEntry` carries
 `ExpiresAt`.
 
-The first expiry write upgrades the index to format 2 and creates the
-`__expiry__` indexes. Version 1 indexes still open; an older build refuses
+Expiry creates the `__expiry__` indexes on the first expiring write. There is
+one index revision; an index written by another revision is refused, so it never
 version 2, so it cannot serve expired documents with no filter. `Count` and
 `Meta` keep counting expired documents until a sweep, because only the sweep
 decodes every document.
@@ -276,8 +276,8 @@ fts/                          root configured by the root package
     __version__               8-byte format revision
     __mode__                  plaintext encryption-mode bits
     __meta__                  document count, total length, K1/B, tokenizer,
-                              analyzer name, text retention (format 3) and
-                              position storage (format 5)
+                              analyzer name, text retention and position
+                              storage
     docs/<id>                 length and term frequencies (plus term positions
                               with Config.Positions, plus the text with
                               Config.StoreText)

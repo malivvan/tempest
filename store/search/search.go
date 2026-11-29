@@ -107,16 +107,14 @@ type Config struct {
 	Scope bool
 
 	// StoreText keeps the analyzed document text in the index so Reindex can
-	// rebuild it after an analyzer change. It upgrades the index to format 3
-	// and stores the text like any other value (sealed when value encryption is
-	// enabled), so it is off by default. An index that was created with it
-	// keeps retaining text.
+	// rebuild it after an analyzer change. It stores the text like any other
+	// value (sealed when value encryption is enabled), so it is off by default.
+	// An index that was created with it keeps retaining text.
 	StoreText bool
 
 	// Positions stores the token ordinal of every term occurrence in each
-	// document, which is what makes phrase queries possible. It upgrades the
-	// index to format 5 and costs one integer list per distinct term per
-	// document, so it is off by default. An index that stored positions keeps
+	// document, which is what makes phrase queries possible. It costs one
+	// integer list per distinct term per document, so it is off by default. An index that stored positions keeps
 	// storing them. Setting it on an index written without positions enables
 	// them for every document written from then on; run Reindex to backfill the
 	// existing ones (Reindex needs StoreText).

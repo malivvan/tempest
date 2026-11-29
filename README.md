@@ -540,8 +540,8 @@ defaults, required fields, enums, and contiguous `TypeStep` chains applied by
 
 The same TTL shape exists on the other stores: `Collection.SetExpiry` on
 vectors and `Index.UpsertWithExpiry` on full-text documents hide expired entries
-from reads and expose a bounded sweep. Both upgrade the store to format 2 on
-first use, which an older build refuses.
+from reads and expose a bounded sweep. Expiry is part of each store's single
+on-disk format, so there is no version to enable or migrate.
 
 ### Transactions
 
@@ -1170,10 +1170,9 @@ idx, err := snap.Create(ctx, backup.KindManual, "") // capture
 err = snap.Restore(ctx, idx.ID)                      // roll back
 ```
 
-Data written by the previous file-backed blob implementation is not abandoned:
-it remains in the fstree store, and `object.Store.MigrateFromFile` copies a bucket
-into the independent store explicitly. See
-[store/object/README.md](store/object/README.md) and
+File-backed blobs stay in the fstree store and object-store buckets stay in the
+object store; nothing is reinterpreted, and moving a bucket is a copy the caller
+performs. See [store/object/README.md](store/object/README.md) and
 [backup/README.md](backup/README.md).
 
 ## Utilities
@@ -1943,8 +1942,7 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
   index with `ImportOptions.SearchTokenizer`, or it fails with
   `ErrInvalidConfig`.
 - Graph export is **live-only**: nodes and edges are carried, not the closed
-  bitemporal version history. In-process history migration between layouts stays
-  available through `graphs.Copy` and `Store.MigrateFromRecord`.
+  bitemporal version history. `graphs.Copy` keeps the full history in-process.
 - `ImportOptions.DryRun` validates the whole stream without writing, and accepts
   a nil destination. Because the checksum is verified at the footer, run a dry
   run first on untrusted input: earlier records can be applied before a later

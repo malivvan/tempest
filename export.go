@@ -151,7 +151,7 @@ type ExportSummary struct {
 	Checksum string
 }
 
-// exportSection is one completed section of a version 2 container: its name,
+// exportSection is one completed section of the container: its name,
 // the number of records it carried and the SHA-256 of those record lines. A
 // resumed export skips a section whose manifest entry is present, and an import
 // verifies each section before its records are applied.
