@@ -26,8 +26,8 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/codec/msgp"
+	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
 	bolt "go.etcd.io/bbolt"
 )
@@ -195,7 +195,7 @@ type JobResult struct {
 // encState is the immutable value codec and keychain of the registry.
 type encState struct {
 	kc   *crypto.Keychain
-	comp *zstd.Codec
+	comp *compress.Codec
 }
 
 // encrypted reports whether a real cipher is configured.
@@ -292,10 +292,10 @@ func newEncState(cfg Config) (*encState, error) {
 			return nil, err
 		}
 	}
-	var comp *zstd.Codec
+	var comp *compress.Codec
 	if cfg.Compress {
 		var err error
-		comp, err = zstd.NewCodec(zstd.Config{
+		comp, err = compress.NewCodec(compress.Config{
 			Level:   cfg.CompressLevel,
 			MinSize: cfg.MinCompress,
 		})

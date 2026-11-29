@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/malivvan/tempest/internal/zstd"
+	"github.com/malivvan/tempest/internal/compress"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -200,7 +200,7 @@ func (s *Store) contentRewrite(rekeys []contentRekey) map[contentRecordKey]strin
 // passed through the store's compression envelope, so the rotation keeps the
 // on-disk shape of a compressed record.
 func patchContent(plain []byte, content string, old *encState) ([]byte, error) {
-	raw, err := zstd.Decode(nil, plain)
+	raw, err := compress.Decode(nil, plain)
 	if err != nil {
 		return nil, err
 	}

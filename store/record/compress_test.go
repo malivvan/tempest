@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/internal/zstd"
+	"github.com/malivvan/tempest/internal/compress"
 )
 
 type compressDoc struct {
@@ -104,7 +104,7 @@ func TestRecordCompressPlaintextStore(t *testing.T) {
 	raw, err := MsgpCodec.Marshal(compressDoc{Content: compressPayload()})
 	require.NoError(t, err)
 	for _, value := range records {
-		require.True(t, bytes.HasPrefix(value, []byte(zstd.Magic)), "expected a ZCMP envelope")
+		require.True(t, bytes.HasPrefix(value, []byte(compress.Magic)), "expected a ZCMP envelope")
 		require.Less(t, len(value), len(raw))
 	}
 }

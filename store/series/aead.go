@@ -5,8 +5,8 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
@@ -134,7 +134,7 @@ type encState struct {
 	blockDur  int64
 	siv       *crypto.SIVNameCipher
 	sivInfo   string
-	comp      *zstd.Codec
+	comp      *compress.Codec
 }
 
 // encrypted reports whether a real cipher is configured. A state can exist for
@@ -160,13 +160,13 @@ func (e *encState) seal(plain []byte) ([]byte, error) {
 // and decodes a compressed envelope when present.
 func (e *encState) open(raw []byte) ([]byte, error) {
 	if !e.encrypted() {
-		return zstd.Decode(nil, raw)
+		return compress.Decode(nil, raw)
 	}
 	plain, err := e.kc.Open(raw)
 	if err != nil {
 		return nil, err
 	}
-	return zstd.Decode(nil, plain)
+	return compress.Decode(nil, plain)
 }
 
 func resolveConfig(cfg Config) (*encState, error) {
@@ -178,7 +178,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 	}
 	state := &encState{}
 	if cfg.Compress {
-		codec, err := zstd.NewCodec(zstd.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
+		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
 		if err != nil {
 			return nil, err
 		}

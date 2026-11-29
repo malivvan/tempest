@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/zstd"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
@@ -175,7 +175,7 @@ type encState struct {
 
 	// comp compresses values before sealing and is nil when compression is off.
 	// It is immutable and shared across rotation states.
-	comp *zstd.Codec
+	comp *compress.Codec
 }
 
 // encrypted reports whether a real cipher is configured. A state can exist for
@@ -219,13 +219,13 @@ func (e *encState) sealValues(plain []byte) ([]byte, error) {
 // decoded even when this store was opened with compression disabled.
 func (e *encState) openValues(raw []byte) ([]byte, error) {
 	if e == nil || !e.encValues || !e.encrypted() {
-		return zstd.Decode(nil, raw)
+		return compress.Decode(nil, raw)
 	}
 	plain, err := e.open(raw)
 	if err != nil {
 		return nil, err
 	}
-	return zstd.Decode(nil, plain)
+	return compress.Decode(nil, plain)
 }
 
 // sealMetadata seals a metadata blob when EncryptMetadata is enabled.
@@ -483,7 +483,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 	state := &encState{}
 
 	if cfg.Compress {
-		codec, err := zstd.NewCodec(zstd.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
+		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
 		if err != nil {
 			return nil, err
 		}

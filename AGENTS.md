@@ -29,7 +29,7 @@ separate `docs/` tree.
 | `.../store/queues` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. The scheduler can be queue-backed (`Scheduler.Queue`), which makes the schedule durable and lets several processes run each interval exactly once. |
-| `.../internal/zstd` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
+| `.../internal/compress` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
 | `.../codec/msgp` | The MessagePack codec: the vendored reflection encoder with tempest's deterministic profile (sorted map keys, `msgp`/`json` struct tags). Public on purpose, so another project can encode with the same rules. |
 | `.../blobutil` | The whole-object file-system abstraction behind fstree, its snapshots/walk helpers and the remote content targets, including the optional-capability interfaces a backend may implement. Public on purpose, so a caller implementing a content backend builds against the same types. |
 | `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, the Zstandard codec (`zstd`), shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, the SLIP-0010/0021 derivations and CPU feature detection. Not public API. |
@@ -42,7 +42,7 @@ not a required layer: each store can be opened directly with a caller-owned
 is opened over the shared handle. Any other package goes flat at the repository
 root when it is part of the public API (`codec/msgp` for the codec, `blobutil`
 for the file-system abstraction), or under `internal/` when it is not
-(`internal`, `internal/zstd`, and `internal/crypto` with its `slip10`, `slip21`
+(`internal`, `internal/compress`, and `internal/crypto` with its `slip10`, `slip21`
 and `blake2b` sub-packages). Do not nest a helper inside `store/` again.
 
 ## Architecture
@@ -629,20 +629,20 @@ manifest sidecar.
 ### Compression and deduplication
 
 Every sub-store can compress the values it writes. The codec lives in
-`internal/zstd` and is shared by all stores.
+`internal/compress` and is shared by all stores.
 
 - **Envelope.** A compressed value is `ZCMP` magic, version 1, mode `0x01` (zstd),
   two reserved bytes, the big-endian original length and a zstd frame, in a
-  16-byte header. Values that do not shrink are stored raw. `zstd.Decode`
+  16-byte header. Values that do not shrink are stored raw. `compress.Decode`
   passes a value through unless the magic is present, so the read path never
   depends on the reader's configuration. An unsupported version/mode or decoded
-  length mismatch fails with `zstd.ErrUnsupportedVersion`/`ErrCorrupt`.
+  length mismatch fails with `compress.ErrUnsupportedVersion`/`ErrCorrupt`.
 - **Order.** Writers run `marshal → compress → seal`; readers run
   `open → decompress → unmarshal`. Never compress ciphertext. Keys, index
   values, deterministic SIV names, auto-increment counters, metadata markers and
   the canaries are never compressed.
 - **Where the codec lives.** Each store's `encState` carries an immutable
-  `*zstd.Codec` (nil when compression is off). A state may exist for
+  `*compress.Codec` (nil when compression is off). A state may exist for
   compression alone, so every `seal`/`open` helper checks `e.encrypted()`
   (`kc != nil`) rather than `e != nil`; marker/canary logic uses the same
   predicate. Rotation copies the codec into the next state.
