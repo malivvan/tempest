@@ -35,14 +35,14 @@ func openTraceed(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bdb.Close() })
 
-	rec := ledger.NewRecorder(bdb, map[string]ed25519.PrivateKey{ledger.StoreRecord: priv})
+	rec := ledger.NewRecorder(bdb, priv, "test", "default")
 	st, err := Open(context.Background(), bdb, Config{Trace: rec})
 	require.NoError(t, err)
 	return st, bdb, pub
 }
 
 func TestTraceRecordsStructWrites(t *testing.T) {
-	st, bdb, pub := openTraceed(t)
+	st, bdb, _ := openTraceed(t)
 	ctx := context.Background()
 
 	u := traceUser{ID: "u1", Name: "alice"}
@@ -52,20 +52,20 @@ func TestTraceRecordsStructWrites(t *testing.T) {
 	require.NoError(t, st.UpdateField(ctx, &u, "Name", "carol"))
 	require.NoError(t, st.DeleteStruct(ctx, &u))
 
-	res, err := ledger.Verify(bdb, map[string]ed25519.PublicKey{ledger.StoreRecord: pub})
+	res, err := ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, uint64(4), res.Count)
 }
 
 func TestTraceRecordsKeyValueWrites(t *testing.T) {
-	st, bdb, pub := openTraceed(t)
+	st, bdb, _ := openTraceed(t)
 	ctx := context.Background()
 
 	require.NoError(t, st.Set(ctx, "cfg", "k", "v"))
 	require.NoError(t, st.SetBytes(ctx, "cfg", "raw", []byte("bytes")))
 	require.NoError(t, st.Delete(ctx, "cfg", "k"))
 
-	res, err := ledger.Verify(bdb, map[string]ed25519.PublicKey{ledger.StoreRecord: pub})
+	res, err := ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), res.Count)
 }
@@ -81,12 +81,12 @@ func TestTraceDisabledRecordsNothing(t *testing.T) {
 	u := traceUser{ID: "u1", Name: "alice"}
 	require.NoError(t, st.Save(context.Background(), &u))
 
-	_, err = ledger.Verify(bdb, map[string]ed25519.PublicKey{ledger.StoreRecord: nil})
+	_, err = ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return false })
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 
 func TestTraceDigestMatchesPayload(t *testing.T) {
-	st, bdb, pub := openTraceed(t)
+	st, bdb, _ := openTraceed(t)
 	ctx := context.Background()
 
 	u := traceUser{ID: "u1", Name: "alice"}
@@ -107,7 +107,6 @@ func TestTraceDigestMatchesPayload(t *testing.T) {
 	raw, err := st.Node.Codec().Marshal(&u)
 	require.NoError(t, err)
 	require.Equal(t, digestOf(raw), ev.Digest)
-	_ = pub
 }
 
 // Rule: Set and SetBytes are distinguishable in the trace log even though

@@ -106,6 +106,10 @@ type Account struct {
 	Identity   ed25519.PublicKey
 	Origins    []OriginRule
 	Wrapped    []byte
+	// PreviousIdentities holds the identities this account used before its
+	// current password. The ledger keeps the identity each event was signed
+	// with, so an old event stays verifiable after a password change.
+	PreviousIdentities [][]byte
 }
 
 // KDFParams groups the Argon2id cost settings of an account.
@@ -521,6 +525,7 @@ type accountHead struct {
 	KDFThreads uint8        `json:"kdf_threads"`
 	Identity   []byte       `json:"identity"`
 	Origins    []OriginRule `json:"origins,omitempty"`
+	Previous   [][]byte     `json:"previous_identities,omitempty"`
 }
 
 // accountBody is the sealed part of an account record.
@@ -542,6 +547,7 @@ func putAccountRecord(b *bolt.Bucket, rec Account) error {
 		KDFThreads: rec.KDFThreads,
 		Identity:   rec.Identity,
 		Origins:    rec.Origins,
+		Previous:   rec.PreviousIdentities,
 	})
 	if err != nil {
 		return fmt.Errorf("tempest: encode account head: %w", err)
@@ -598,9 +604,10 @@ func decodeAccountRecord(username string, raw []byte) (Account, error) {
 		KDFTime:    head.KDFTime,
 		KDFMemory:  head.KDFMemory,
 		KDFThreads: head.KDFThreads,
-		Identity:   head.Identity,
-		Origins:    head.Origins,
-		Wrapped:    body.Wrapped,
+		Identity:           head.Identity,
+		Origins:            head.Origins,
+		Wrapped:            body.Wrapped,
+		PreviousIdentities: head.Previous,
 	}
 	if err := validateAccount(rec); err != nil {
 		return Account{}, fmt.Errorf("%w: %s: %v", ErrCorruptStore, username, err)

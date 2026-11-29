@@ -26,7 +26,7 @@ func openTraceedStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	rec := ledger.NewRecorder(db, map[string]ed25519.PrivateKey{ledger.StoreFSTree: priv})
+	rec := ledger.NewRecorder(db, priv, "test", "default")
 	store, err := Open(context.Background(), db, Config{Root: [][]byte{[]byte(internal.FSTREE)}, Trace: rec})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -34,7 +34,7 @@ func openTraceedStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 }
 
 func TestTraceRecordsFSWrites(t *testing.T) {
-	store, db, pub := openTraceedStore(t)
+	store, db, _ := openTraceedStore(t)
 	fsys, err := store.Open("fs")
 	require.NoError(t, err)
 
@@ -49,7 +49,7 @@ func TestTraceRecordsFSWrites(t *testing.T) {
 	require.NoError(t, fsys.RemoveAll("/dir"))
 	require.NoError(t, store.DeleteFS("fs"))
 
-	res, err := ledger.Verify(db, map[string]ed25519.PublicKey{ledger.StoreFSTree: pub})
+	res, err := ledger.Verify(db, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, uint64(11), res.Count)
 }
@@ -60,7 +60,7 @@ func TestTraceDisabledRecordsNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, fsys.Mkdir("/dir", 0o755))
 
-	_, err = ledger.Verify(db, map[string]ed25519.PublicKey{ledger.StoreFSTree: nil})
+	_, err = ledger.Verify(db, func(ed25519.PublicKey, string) bool { return false })
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 
@@ -82,14 +82,14 @@ func writeFile(t *testing.T, fsys *FS, name, content string) error {
 // Rule: Copy records one trace event under the destination name. Content and
 // inode writes are part of the copy and must not be invisible.
 func TestTraceRecordsCopy(t *testing.T) {
-	store, db, pub := openTraceedStore(t)
+	store, db, _ := openTraceedStore(t)
 	fsys, err := store.Open("fs")
 	require.NoError(t, err)
 
 	require.NoError(t, writeFile(t, fsys, "/src.txt", "hello"))
 	require.NoError(t, fsys.Copy("/src.txt", "/dst.txt"))
 
-	res, err := ledger.Verify(db, map[string]ed25519.PublicKey{ledger.StoreFSTree: pub})
+	res, err := ledger.Verify(db, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), res.Count, "write, close and copy must be recorded")
 

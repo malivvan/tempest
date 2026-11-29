@@ -1,10 +1,12 @@
 // Package ledger provides a tamper-evident, append-only trace log for tempest.
 //
 // A Recorder appends signed, hash-linked events to a bbolt database: each event
-// carries the store, operation, entity and a SHA-256 digest of the written
-// payload, is signed with an Ed25519 key derived from the store's key material
-// (see DeriveKey), and links to its predecessor with a hash chain. Verify
-// replays the chain and rejects forged or reordered events.
+// carries the account, its identity, the schema and store, the operation, the
+// entity and a SHA-256 digest of the written payload. It is signed with the
+// account's Ed25519 identity key and links to its predecessor with a hash
+// chain. Verify replays the chain, checks every signature against the identity
+// it names and asks an authorizer whether that identity may write the event's
+// schema, so write permission is a cryptographic check.
 //
 // Events are serialised with the deterministic JSON encoder in this package:
 // object keys sorted at every depth, no insignificant whitespace, numbers
@@ -89,14 +91,22 @@ func (f SinkFunc) Record(e Entry) error { return f(e) }
 
 // Event is the signed, hash-linked unit persisted to disk.
 type Event struct {
-	Seq      uint64 `json:"seq"`
-	Store    string `json:"store"`
-	Op       string `json:"op"`
-	Entity   string `json:"entity"`
-	Digest   []byte `json:"digest,omitempty"`
-	At       int64  `json:"at"`
-	PrevHash []byte `json:"prev"`
+	Seq      uint64            `json:"seq"`
+	Account  string            `json:"account"`
+	Identity ed25519.PublicKey `json:"identity"`
+	Schema   string            `json:"schema"`
+	Store    string            `json:"store"`
+	Op       string            `json:"op"`
+	Entity   string            `json:"entity"`
+	Digest   []byte            `json:"digest,omitempty"`
+	At       int64             `json:"at"`
+	PrevHash []byte            `json:"prev"`
 }
+
+// Authorizer decides whether an identity may write a schema. Verify calls it
+// for every event before it checks the signature, so a grant revoked on disk
+// makes the trail unverifiable for that identity.
+type Authorizer func(identity ed25519.PublicKey, schema string) bool
 
 // Result reports the outcome of a verification.
 type Result struct {
@@ -108,28 +118,30 @@ type Result struct {
 
 // Recorder appends signed, hash-linked events to a bbolt database.
 type Recorder struct {
-	b    *bolt.DB
-	keys map[string]ed25519.PrivateKey
-	now  func() time.Time
+	b        *bolt.DB
+	identity ed25519.PrivateKey
+	account  string
+	schema   string
+	now      func() time.Time
 	// nowMu guards now: a replicated FSM pins it while applying a command, and
 	// Record may run concurrently from other goroutines.
 	nowMu sync.RWMutex
 }
 
-// NewRecorder returns a Recorder writing to b, signing events with the private
-// key selected by entry.Store. It is safe for concurrent use.
-func NewRecorder(b *bolt.DB, keys map[string]ed25519.PrivateKey) *Recorder {
-	return &Recorder{b: b, keys: keys, now: time.Now}
+// NewRecorder returns a Recorder writing to b, signing every event with the
+// account identity key and stamping the account and schema. It is safe for
+// concurrent use.
+func NewRecorder(b *bolt.DB, identity ed25519.PrivateKey, account, schema string) *Recorder {
+	return &Recorder{b: b, identity: append(ed25519.PrivateKey(nil), identity...), account: account, schema: schema, now: time.Now}
 }
 
 // Record appends one signed event to the log.
 func (r *Recorder) Record(entry Entry) error {
-	key, ok := r.keys[entry.Store]
-	if !ok {
-		return fmt.Errorf("trace: no key for store %q", entry.Store)
+	if len(r.identity) != ed25519.PrivateKeySize {
+		return fmt.Errorf("trace: recorder has no identity key")
 	}
 	return r.b.Update(func(tx *bolt.Tx) error {
-		return r.recordTx(tx, key, entry)
+		return r.recordTx(tx, entry)
 	})
 }
 
@@ -170,7 +182,7 @@ func (r *Recorder) clock() time.Time {
 	return r.now()
 }
 
-func (r *Recorder) recordTx(tx *bolt.Tx, key ed25519.PrivateKey, entry Entry) error {
+func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
 	root, err := tx.CreateBucketIfNotExists([]byte(traceBucket))
 	if err != nil {
 		return err
@@ -186,8 +198,15 @@ func (r *Recorder) recordTx(tx *bolt.Tx, key ed25519.PrivateKey, entry Entry) er
 		at = r.clock()
 	}
 
+	identityPub, ok := r.identity.Public().(ed25519.PublicKey)
+	if !ok {
+		return fmt.Errorf("trace: recorder identity has no public key")
+	}
 	ev := Event{
 		Seq:      count,
+		Account:  r.account,
+		Identity: identityPub,
+		Schema:   r.schema,
 		Store:    entry.Store,
 		Op:       entry.Op,
 		Entity:   entry.Entity,
@@ -206,7 +225,7 @@ func (r *Recorder) recordTx(tx *bolt.Tx, key ed25519.PrivateKey, entry Entry) er
 	if err != nil {
 		return fmt.Errorf("trace: encode event: %w", err)
 	}
-	sig := ed25519.Sign(key, encoded)
+	sig := ed25519.Sign(r.identity, encoded)
 
 	events, err := root.CreateBucketIfNotExists([]byte(eventsBucket))
 	if err != nil {
@@ -221,8 +240,10 @@ func (r *Recorder) recordTx(tx *bolt.Tx, key ed25519.PrivateKey, entry Entry) er
 }
 
 // Verify replays the trace log in b and checks that every event has a valid
-// signature and links to its predecessor. It returns the event count and tip.
-func Verify(b *bolt.DB, keys map[string]ed25519.PublicKey) (Result, error) {
+// signature from the identity it names, that the identity may write the event's
+// schema, and that the event links to its predecessor. It returns the event
+// count and tip.
+func Verify(b *bolt.DB, authorize Authorizer) (Result, error) {
 	var res Result
 	err := b.View(func(tx *bolt.Tx) error {
 		root := tx.Bucket([]byte(traceBucket))
@@ -261,11 +282,13 @@ func Verify(b *bolt.DB, keys map[string]ed25519.PublicKey) (Result, error) {
 			if ev.Seq != count {
 				return fmt.Errorf("trace: non-monotonic sequence: got %d want %d", ev.Seq, count)
 			}
-			pub, ok := keys[ev.Store]
-			if !ok {
-				return fmt.Errorf("trace: no public key for store %q", ev.Store)
+			if len(ev.Identity) != ed25519.PublicKeySize {
+				return fmt.Errorf("trace: event %d names no identity", ev.Seq)
 			}
-			if !ed25519.Verify(pub, encoded, sig) {
+			if authorize == nil || !authorize(ev.Identity, ev.Schema) {
+				return fmt.Errorf("trace: identity is not authorized for schema %q", ev.Schema)
+			}
+			if !ed25519.Verify(ev.Identity, encoded, sig) {
 				return fmt.Errorf("trace: bad signature on event %d", ev.Seq)
 			}
 			if !bytes.Equal(ev.PrevHash, prev) {

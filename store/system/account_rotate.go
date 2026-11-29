@@ -130,15 +130,26 @@ func RotateAccount(bdb *bolt.DB, username, currentPassword, newPassword string) 
 	if err != nil {
 		return err
 	}
+	previous := append([][]byte(nil), account.PreviousIdentities...)
+	already := false
+	for _, id := range previous {
+		if bytes.Equal(id, account.Identity) {
+			already = true
+		}
+	}
+	if !already {
+		previous = append(previous, append([]byte(nil), account.Identity...))
+	}
 	next := Account{
-		Username:   username,
-		Salt:       salt,
-		KDFTime:    account.KDFTime,
-		KDFMemory:  account.KDFMemory,
-		KDFThreads: account.KDFThreads,
-		Identity:   nextIdentityPub,
-		Origins:    account.Origins,
-		Wrapped:    wrapped,
+		Username:           username,
+		Salt:               salt,
+		KDFTime:            account.KDFTime,
+		KDFMemory:          account.KDFMemory,
+		KDFThreads:         account.KDFThreads,
+		Identity:           nextIdentityPub,
+		Origins:            account.Origins,
+		Wrapped:            wrapped,
+		PreviousIdentities: previous,
 	}
 
 	return bdb.Update(func(tx *bolt.Tx) error {

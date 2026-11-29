@@ -14,21 +14,21 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-func ledgerFixture(t *testing.T) (*bolt.DB, *Recorder, map[string]ed25519.PublicKey, [3]time.Time) {
+func ledgerFixture(t *testing.T) (*bolt.DB, *Recorder, ed25519.PublicKey, [3]time.Time) {
 	t.Helper()
 	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "trace.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bdb.Close() })
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	rec := NewRecorder(bdb, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(bdb, priv, "test", "default")
 	t0 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
 	t1 := t0.Add(time.Hour)
 	t2 := t1.Add(time.Hour)
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "put", Entity: "a", At: t0}))
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "put", Entity: "b", At: t1}))
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "delete", Entity: "a", At: t2}))
-	return bdb, rec, map[string]ed25519.PublicKey{StoreRecord: pub}, [3]time.Time{t0, t1, t2}
+	return bdb, rec, pub, [3]time.Time{t0, t1, t2}
 }
 
 func TestQueryEventsFilters(t *testing.T) {
@@ -75,7 +75,7 @@ func TestPruneKeepsVerifiableTail(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, removed)
 
-	result, err := Verify(bdb, pub)
+	result, err := Verify(bdb, func(id ed25519.PublicKey, schema string) bool { return bytes.Equal(id, pub) })
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), result.Count)
 
@@ -87,7 +87,7 @@ func TestPruneKeepsVerifiableTail(t *testing.T) {
 	// New events continue the chain from the retained tail.
 	t3 := times[2].Add(time.Hour)
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "put", Entity: "c", At: t3}))
-	_, err = Verify(bdb, pub)
+	_, err = Verify(bdb, func(id ed25519.PublicKey, schema string) bool { return bytes.Equal(id, pub) })
 	require.NoError(t, err)
 
 	head, tip, err := rec.Head()
@@ -103,7 +103,7 @@ func TestPruneAllAndRetention(t *testing.T) {
 	removed, err := rec.Prune(ctx, times[2].Add(time.Second))
 	require.NoError(t, err)
 	require.Equal(t, 3, removed)
-	result, err := Verify(bdb, pub)
+	result, err := Verify(bdb, func(id ed25519.PublicKey, schema string) bool { return bytes.Equal(id, pub) })
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), result.Count)
 
@@ -118,7 +118,7 @@ func TestPruneAllAndRetention(t *testing.T) {
 	n, err := rec.ApplyRetention(ctx, times[2].Add(10*time.Hour), Retention{MaxCount: 1})
 	require.NoError(t, err)
 	require.Positive(t, n)
-	result, err = Verify(bdb, pub)
+	result, err = Verify(bdb, func(id ed25519.PublicKey, schema string) bool { return bytes.Equal(id, pub) })
 	require.NoError(t, err)
 	require.Equal(t, uint64(6), result.Count)
 

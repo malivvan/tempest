@@ -26,14 +26,14 @@ func openTraceedStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	rec := ledger.NewRecorder(db, map[string]ed25519.PrivateKey{ledger.StoreSeries: priv})
+	rec := ledger.NewRecorder(db, priv, "test", "default")
 	store, err := openStore(context.Background(), db, []byte(internal.SERIES), Config{Trace: rec})
 	require.NoError(t, err)
 	return store, db, pub
 }
 
 func TestTraceRecordsSeriesWrites(t *testing.T) {
-	store, db, pub := openTraceedStore(t)
+	store, db, _ := openTraceedStore(t)
 	ctx := context.Background()
 	se := store.Series("cpu")
 
@@ -45,7 +45,7 @@ func TestTraceRecordsSeriesWrites(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.DeleteSeries(ctx, "cpu"))
 
-	res, err := ledger.Verify(db, map[string]ed25519.PublicKey{ledger.StoreSeries: pub})
+	res, err := ledger.Verify(db, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, uint64(6), res.Count)
 }
@@ -54,7 +54,7 @@ func TestTraceDisabledRecordsNothing(t *testing.T) {
 	store, db := openTestStore(t, []byte(internal.SERIES))
 	require.NoError(t, store.Series("cpu").Insert(context.Background(), Point{Timestamp: 1, Value: 1}))
 
-	_, err := ledger.Verify(db, map[string]ed25519.PublicKey{ledger.StoreSeries: nil})
+	_, err := ledger.Verify(db, func(ed25519.PublicKey, string) bool { return false })
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 

@@ -26,14 +26,14 @@ func openTraceedStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bdb.Close() })
 
-	rec := ledger.NewRecorder(bdb, map[string]ed25519.PrivateKey{ledger.StoreVector: priv})
+	rec := ledger.NewRecorder(bdb, priv, "test", "default")
 	store, err := openStore(context.Background(), bdb, []byte(internal.VECTOR), Config{Trace: rec})
 	require.NoError(t, err)
 	return store, bdb, pub
 }
 
 func TestTraceRecordsCollectionWrites(t *testing.T) {
-	store, bdb, pub := openTraceedStore(t)
+	store, bdb, _ := openTraceedStore(t)
 
 	col, err := store.NewCollection("docs", 3, Cosine, false)
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestTraceRecordsCollectionWrites(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.DropCollection("docs"))
 
-	res, err := ledger.Verify(bdb, map[string]ed25519.PublicKey{ledger.StoreVector: pub})
+	res, err := ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	// create_collection (EnsureCollection) + save_collection_meta + upsert +
 	// delete + drop_collection.
@@ -57,7 +57,7 @@ func TestTraceDisabledRecordsNothing(t *testing.T) {
 	require.NoError(t, col.Upsert([]PointStruct{{ID: "a", Vector: []float32{1, 2, 3}}}))
 	require.NoError(t, col.Flush())
 
-	_, err = ledger.Verify(store.db, map[string]ed25519.PublicKey{ledger.StoreVector: nil})
+	_, err = ledger.Verify(store.db, func(ed25519.PublicKey, string) bool { return false })
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 

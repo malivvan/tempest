@@ -171,10 +171,6 @@ type Store struct {
 	trace *ledger.Recorder
 	// traceFlags remembers which stores are enabled, for verification.
 	traceFlags uint16
-	// tracePubs holds the public keys matching the recorder's private keys, so
-	// VerifyTrace can check the chain without re-deriving from the seed.
-	tracePubs tracePublicKeys
-
 	// retrievalMu guards the optional retrieval-event sink.
 	retrievalMu   sync.RWMutex
 	retrievalSink func(RetrievalEvent)
@@ -642,18 +638,6 @@ func (f traceForwarder) Record(entry ledger.Entry) error {
 	return recorder.Record(entry)
 }
 
-// tracePublicKeys holds the per-store Ed25519 public keys used to verify the
-// trace log.
-type tracePublicKeys struct {
-	traceRecord ed25519.PublicKey
-	traceFSTree ed25519.PublicKey
-	traceSeries ed25519.PublicKey
-	traceVector ed25519.PublicKey
-	traceGraphs ed25519.PublicKey
-	traceObject ed25519.PublicKey
-	traceSearch ed25519.PublicKey
-}
-
 // Open opens (or creates) a Store at path.
 //
 // A database with no header is bootstrapped: the username (Username, or
@@ -821,36 +805,15 @@ func (o *Options) validateForOpen() error {
 	return o.validateTraceFlags()
 }
 
-// initTrace builds the trace recorder from the schema's per-store signing keys.
+// initTrace builds the trace recorder. Every event is signed with the account
+// identity and stamped with the account and schema names.
 func (s *Store) initTrace(options *Options, schema *Schema) {
 	flags := options.traceFlags()
-	if flags == TraceNone {
+	if flags == TraceNone || s.session == nil {
 		return
 	}
-	recKeys := make(map[string]ed25519.PrivateKey, 7)
-	add := func(flag uint16, ledgerStore, storeName string) {
-		if system.HasFlag(flags, flag) {
-			recKeys[ledgerStore] = schema.SigningKey(storeName)
-		}
-	}
-	add(TraceRecord, ledger.StoreRecord, internal.RECORD)
-	add(TraceFSTree, ledger.StoreFSTree, internal.FSTREE)
-	add(TraceSeries, ledger.StoreSeries, internal.SERIES)
-	add(TraceVector, ledger.StoreVector, internal.VECTOR)
-	add(TraceGraphs, ledger.StoreGraphs, internal.GRAPHS)
-	add(TraceObject, ledger.StoreObject, internal.OBJECT)
-	add(TraceSearch, ledger.StoreSearch, internal.SEARCH)
-	s.trace = ledger.NewRecorder(s.bs, recKeys)
+	s.trace = ledger.NewRecorder(s.bs, s.session.IdentityKey(), s.username, schema.Name)
 	s.traceFlags = flags
-	s.tracePubs = tracePublicKeys{
-		traceRecord: publicOf(schema.SigningKey(internal.RECORD)),
-		traceFSTree: publicOf(schema.SigningKey(internal.FSTREE)),
-		traceSeries: publicOf(schema.SigningKey(internal.SERIES)),
-		traceVector: publicOf(schema.SigningKey(internal.VECTOR)),
-		traceGraphs: publicOf(schema.SigningKey(internal.GRAPHS)),
-		traceObject: publicOf(schema.SigningKey(internal.OBJECT)),
-		traceSearch: publicOf(schema.SigningKey(internal.SEARCH)),
-	}
 }
 
 // traceSink is a forwarder, not a snapshot: a rotation may swap s.trace for a
@@ -1341,9 +1304,10 @@ func (s *Store) Trace() *ledger.Recorder {
 }
 
 // VerifyTrace replays the trace log and checks every signature and chain
-// link. It returns the event count and chain tip. Keys are derived from the
-// store password, so a store opened with a different password fails
-// verification. It returns trace.ErrNoLog when no trail exists.
+// link. Each event names the account identity that signed it; the authorizer
+// built from the account registry and its grants decides whether that identity
+// may write the event's schema, so the check includes write permission.
+// It returns trace.ErrNoLog when no trail exists.
 func (s *Store) VerifyTrace() (ledger.Result, error) {
 	if s == nil {
 		return ledger.Result{}, ErrClosed
@@ -1353,29 +1317,38 @@ func (s *Store) VerifyTrace() (ledger.Result, error) {
 	if s.bs == nil {
 		return ledger.Result{}, ErrClosed
 	}
-	keys := make(map[string]ed25519.PublicKey, 4)
-	if system.HasFlag(s.traceFlags, TraceRecord) {
-		keys[ledger.StoreRecord] = s.tracePubs.traceRecord
+	return ledger.Verify(s.bs, s.traceAuthorizerLocked())
+}
+
+// traceAuthorizerLocked builds the identity-to-grants lookup. The caller holds
+// s.mu for reading. Historical identities are included, so events signed
+// before a password change still verify against the account's current grants.
+func (s *Store) traceAuthorizerLocked() ledger.Authorizer {
+	byIdentity := make(map[string][]system.Grant)
+	if names, err := system.ListAccounts(s.bs); err == nil {
+		for _, name := range names {
+			account, found, err := system.LoadAccount(s.bs, name)
+			if err != nil || !found {
+				continue
+			}
+			grants, _, err := system.LoadGrants(s.bs, s.master, name)
+			if err != nil {
+				continue
+			}
+			byIdentity[string(account.Identity)] = grants.Grants
+			for _, previous := range account.PreviousIdentities {
+				byIdentity[string(previous)] = grants.Grants
+			}
+		}
 	}
-	if system.HasFlag(s.traceFlags, TraceFSTree) {
-		keys[ledger.StoreFSTree] = s.tracePubs.traceFSTree
+	return func(identity ed25519.PublicKey, schema string) bool {
+		for _, grant := range byIdentity[string(identity)] {
+			if grant.Schema == schema && grant.Write {
+				return true
+			}
+		}
+		return false
 	}
-	if system.HasFlag(s.traceFlags, TraceSeries) {
-		keys[ledger.StoreSeries] = s.tracePubs.traceSeries
-	}
-	if system.HasFlag(s.traceFlags, TraceVector) {
-		keys[ledger.StoreVector] = s.tracePubs.traceVector
-	}
-	if system.HasFlag(s.traceFlags, TraceGraphs) {
-		keys[ledger.StoreGraphs] = s.tracePubs.traceGraphs
-	}
-	if system.HasFlag(s.traceFlags, TraceObject) {
-		keys[ledger.StoreObject] = s.tracePubs.traceObject
-	}
-	if system.HasFlag(s.traceFlags, TraceSearch) {
-		keys[ledger.StoreSearch] = s.tracePubs.traceSearch
-	}
-	return ledger.Verify(s.bs, keys)
 }
 
 // withDB runs fn with the open database while holding the read lock. The lock

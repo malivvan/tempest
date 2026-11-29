@@ -595,6 +595,17 @@ The root no longer opens each sub-store once with fixed keys. Instead:
 
 ## 9. Phase 5 — ledger: per-account identity signing
 
+**Status:** done. `ledger.Event` carries `Account`, `Identity` and `Schema`;
+`Recorder` signs every event with the authenticated account identity and stamps
+the account and schema. `Verify` takes an `Authorizer` (identity, schema) that
+checks the event's identity may write its schema, then verifies the signature
+against that identity. `Store.VerifyTrace` builds the authorizer from the
+account registry and its verified grants, including the identities an account
+used before a password change (`Account.PreviousIdentities`), so history stays
+verifiable without rewriting it. `ReSign` and the per-store trace key
+derivation are gone. Signatures are per account, so independent databases (for
+example cluster replicas) record different chain tips by design.
+
 ### 9.1 Sign with the account identity
 
 `store/ledger/trace.go`:

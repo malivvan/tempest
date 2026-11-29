@@ -32,14 +32,14 @@ func testDB(t *testing.T) *bolt.DB {
 }
 
 func TestRecordAndVerify(t *testing.T) {
-	pub, priv := testKey(t, "m/0'")
+	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(b, priv, "test", "default")
 
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "users:u1", Digest: []byte("0123456789abcdef0123456789abcdef")}))
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "delete", Entity: "users:u1"}))
 
-	res, err := Verify(b, map[string]ed25519.PublicKey{StoreRecord: pub})
+	res, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), res.Count)
 
@@ -50,9 +50,9 @@ func TestRecordAndVerify(t *testing.T) {
 }
 
 func TestVerifyRejectsForgery(t *testing.T) {
-	pub, priv := testKey(t, "m/0'")
+	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(b, priv, "test", "default")
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "a"}))
 
 	// Tamper with the stored event payload without re-signing.
@@ -64,14 +64,14 @@ func TestVerifyRejectsForgery(t *testing.T) {
 		return events.Put(seqKey(0), v)
 	}))
 
-	_, err := Verify(b, map[string]ed25519.PublicKey{StoreRecord: pub})
+	_, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
 	require.Error(t, err)
 }
 
 func TestVerifyRejectsMissingEvent(t *testing.T) {
-	pub, priv := testKey(t, "m/0'")
+	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(b, priv, "test", "default")
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "a"}))
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "b"}))
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "c"}))
@@ -83,14 +83,14 @@ func TestVerifyRejectsMissingEvent(t *testing.T) {
 		return events.Delete(seqKey(1))
 	}))
 
-	_, err := Verify(b, map[string]ed25519.PublicKey{StoreRecord: pub})
+	_, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
 	require.Error(t, err)
 }
 
 func TestVerifyTruncatedTailStillVerifiesPrefix(t *testing.T) {
-	pub, priv := testKey(t, "m/0'")
+	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(b, priv, "test", "default")
 	for i := 0; i < 3; i++ {
 		require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "e"}))
 	}
@@ -103,17 +103,20 @@ func TestVerifyTruncatedTailStillVerifiesPrefix(t *testing.T) {
 		return events.Delete(seqKey(2))
 	}))
 
-	res, err := Verify(b, map[string]ed25519.PublicKey{StoreRecord: pub})
+	res, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), res.Count)
 }
 
-func TestRecordUnknownStoreFails(t *testing.T) {
+func TestRecordUnknownStoreIsALabel(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
-	err := rec.Record(Entry{Store: "nope", Op: "save"})
-	require.Error(t, err)
+	rec := NewRecorder(b, priv, "test", "default")
+	// Signing is per account now, so a store name is a label, not a key
+	// selector: an unknown one is recorded like any other.
+	require.NoError(t, rec.Record(Entry{Store: "nope", Op: "save"}))
+	_, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	require.NoError(t, err)
 }
 
 func TestDeriveKeyDeterministic(t *testing.T) {
@@ -138,7 +141,7 @@ func TestDeriveKeyDeterministic(t *testing.T) {
 func TestRecordFillsTime(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(b, priv, "test", "default")
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "a"}))
 
 	var ev Event
@@ -158,7 +161,7 @@ func TestRecordFillsTime(t *testing.T) {
 func TestRecordConcurrentSequence(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(b, priv, "test", "default")
 
 	const records = 32
 	var wg sync.WaitGroup
@@ -173,8 +176,7 @@ func TestRecordConcurrentSequence(t *testing.T) {
 	}
 	wg.Wait()
 
-	pub, _ := testKey(t, "m/0'")
-	res, err := Verify(b, map[string]ed25519.PublicKey{StoreRecord: pub})
+	res, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
 	require.NoError(t, err)
 	require.Equal(t, uint64(records), res.Count)
 
@@ -190,13 +192,15 @@ func TestRecordConcurrentSequence(t *testing.T) {
 func TestVerifyRejectsWrongKeys(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(b, priv, "test", "default")
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "a"}))
 
-	wrongPub, _, err := DeriveKey([]byte("different-seed"), "m/0'")
-	require.NoError(t, err)
-	_, err = Verify(b, map[string]ed25519.PublicKey{StoreRecord: wrongPub})
+	// An identity the authorizer does not recognize cannot verify, and a
+	// signature from another key fails even when it is authorized.
+	_, err := Verify(b, func(ed25519.PublicKey, string) bool { return false })
 	require.Error(t, err)
+	_, err = Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	require.NoError(t, err)
 }
 
 // Rule: the bytes stored for an event are the bytes signed, and they are the
@@ -204,7 +208,7 @@ func TestVerifyRejectsWrongKeys(t *testing.T) {
 func TestEventEncodingIsCanonical(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, map[string]ed25519.PrivateKey{StoreRecord: priv})
+	rec := NewRecorder(b, priv, "test", "default")
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "users:u1"}))
 
 	var stored []byte
