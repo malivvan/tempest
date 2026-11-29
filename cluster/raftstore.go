@@ -1,15 +1,19 @@
 package cluster
 
 import (
-	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"time"
 
-	"github.com/hashicorp/go-msgpack/v2/codec"
 	"github.com/hashicorp/raft"
+	"github.com/malivvan/binco/values"
+	"github.com/malivvan/binco/varint"
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 // The bolt-backed raft log store and stable store.
@@ -18,8 +22,9 @@ import (
 // bbolt file next to the replica. This implementation replaces the
 // github.com/hashicorp/raft-boltdb/v2 dependency: it keeps the same on-disk
 // layout (the "logs" and "conf" buckets, log entries keyed by the 8-byte
-// big-endian index and msgpack encoded), so a raft.db written by that library
-// stays readable, and it satisfies raft.LogStore and raft.StableStore.
+// big-endian index), but log entries are encoded with binco. A raft.db written
+// by raft-boltdb is not readable and must be re-created; it satisfies
+// raft.LogStore and raft.StableStore.
 const raftDBFileMode os.FileMode = 0o600
 
 var (
@@ -222,23 +227,101 @@ func raftIndexKey(u uint64) []byte {
 
 // encodeRaftLog serializes a log entry for storage.
 func encodeRaftLog(log *raft.Log) ([]byte, error) {
-	buf := bytes.NewBuffer(nil)
-	handle := codec.MsgpackHandle{}
-	if err := codec.NewEncoder(buf, &handle).Encode(log); err != nil {
-		return nil, fmt.Errorf("cluster: encode raft log %d: %w", log.Index, err)
-	}
-	return buf.Bytes(), nil
+	return binco.Encode(raftLogBinco, *log)
 }
 
-// decodeRaftLog parses a stored log entry. Decoding accepts both the builtin
-// timestamp encoding and the older extension-based one, so a log written by
-// raft-boltdb stays readable.
+// decodeRaftLog parses a stored log entry.
 func decodeRaftLog(raw []byte, log *raft.Log) error {
-	handle := codec.MsgpackHandle{}
-	if err := codec.NewDecoder(bytes.NewReader(raw), &handle).Decode(log); err != nil {
-		return fmt.Errorf("cluster: decode raft log: %w", err)
+	if log == nil {
+		return fmt.Errorf("cluster: decode raft log: nil destination")
 	}
+	decoded, err := binco.Decode(raftLogBinco, raw)
+	if err != nil {
+		return fmt.Errorf("%w: decode raft log: %v", ErrRaftLogFormat, err)
+	}
+	*log = decoded
 	return nil
+}
+
+// ErrRaftLogFormat reports a raft log entry that is not in this build's binco
+// format. A raft.db written by an earlier (msgpack) build fails closed.
+var ErrRaftLogFormat = errors.New("cluster: unsupported raft log format")
+
+// raftLogBinco serializes a raft.Log. It is hand-written because raft.Log is a
+// foreign type, and it preserves the zero AppendedAt that raft leaves unset.
+var raftLogBinco = raftLogCodec{}
+
+type raftLogCodec struct{}
+
+// raftZeroTime is the sentinel for time.Time{} in a log entry.
+const raftZeroTime = math.MinInt64
+
+func encodeRaftTime(t time.Time) int64 {
+	if t.IsZero() {
+		return raftZeroTime
+	}
+	return t.UnixNano()
+}
+
+func decodeRaftTime(n int64) time.Time {
+	if n == raftZeroTime {
+		return time.Time{}
+	}
+	return time.Unix(0, n).UTC()
+}
+
+func (raftLogCodec) Size(v raft.Log) int {
+	return varint.Uint64.Size(v.Index) + varint.Uint64.Size(v.Term) + varint.Byte.Size(byte(v.Type)) +
+		values.ByteSlice.Size(v.Data) + values.ByteSlice.Size(v.Extensions) +
+		varint.Int64.Size(encodeRaftTime(v.AppendedAt))
+}
+
+func (raftLogCodec) Marshal(v raft.Log, bs []byte) int {
+	n := varint.Uint64.Marshal(v.Index, bs)
+	n += varint.Uint64.Marshal(v.Term, bs[n:])
+	n += varint.Byte.Marshal(byte(v.Type), bs[n:])
+	n += values.ByteSlice.Marshal(v.Data, bs[n:])
+	n += values.ByteSlice.Marshal(v.Extensions, bs[n:])
+	n += varint.Int64.Marshal(encodeRaftTime(v.AppendedAt), bs[n:])
+	return n
+}
+
+func (raftLogCodec) Unmarshal(bs []byte) (v raft.Log, n int, err error) {
+	var n1 int
+	if v.Index, n1, err = varint.Uint64.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	if v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	var kind byte
+	if kind, n1, err = varint.Byte.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	v.Type = raft.LogType(kind)
+	if v.Data, n1, err = values.ByteSlice.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	if v.Extensions, n1, err = values.ByteSlice.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	var appended int64
+	if appended, n1, err = varint.Int64.Unmarshal(bs[n:]); err != nil {
+		return v, n, err
+	}
+	n += n1
+	v.AppendedAt = decodeRaftTime(appended)
+	return v, n, nil
+}
+
+func (c raftLogCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
 }
 
 // The store is handed to raft as both halves of its persistent state.

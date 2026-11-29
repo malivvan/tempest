@@ -1,12 +1,10 @@
 package cluster
 
 import (
-	"bytes"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-msgpack/v2/codec"
 	"github.com/hashicorp/raft"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
@@ -149,31 +147,15 @@ func TestBoltStorePersistsAcrossReopen(t *testing.T) {
 	require.Equal(t, path, reopened.Path())
 }
 
-// TestBoltStoreReadsLegacyTimeEncoding ensures an entry written with the
-// extension-based timestamp encoding that raft-boltdb used by default still
-// decodes, so an existing raft.db stays readable.
-func TestBoltStoreReadsLegacyTimeEncoding(t *testing.T) {
+// TestBoltStoreRejectsUnknownLogFormat proves a log entry that is not in this
+// build's binco format fails closed instead of being reinterpreted.
+func TestBoltStoreRejectsUnknownLogFormat(t *testing.T) {
 	s := openTestStore(t)
-
-	appended := time.Date(2024, 1, 2, 3, 4, 5, 6, time.UTC)
-	buf := bytes.NewBuffer(nil)
-	var handle codec.MsgpackHandle
-	handle.TimeNotBuiltin = true // the extension-based encoding raft-boltdb wrote
-	require.NoError(t, codec.NewEncoder(buf, &handle).Encode(&raft.Log{
-		Index:      9,
-		Term:       2,
-		Type:       raft.LogCommand,
-		Data:       []byte("legacy"),
-		AppendedAt: appended,
-	}))
-
 	require.NoError(t, s.conn.Update(func(tx *bolt.Tx) error {
-		return tx.Bucket(raftLogsBucket).Put(raftIndexKey(9), buf.Bytes())
+		return tx.Bucket(raftLogsBucket).Put(raftIndexKey(9), []byte("not a binco raft log"))
 	}))
 
 	var got raft.Log
-	require.NoError(t, s.GetLog(9, &got))
-	require.Equal(t, uint64(9), got.Index)
-	require.Equal(t, []byte("legacy"), got.Data)
-	require.True(t, appended.Equal(got.AppendedAt))
+	err := s.GetLog(9, &got)
+	require.ErrorIs(t, err, ErrRaftLogFormat)
 }

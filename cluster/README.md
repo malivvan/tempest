@@ -65,9 +65,10 @@ and `snapshots/` for snapshots. The tempest replica lives at `StorePath`.
 
 `raft.db` is written by a bolt-backed store defined in this package
 (`raftstore.go`) rather than by `hashicorp/raft-boltdb`, so the module carries no
-extra dependency. It keeps that library's layout — the `logs` bucket keyed by
-the 8-byte big-endian raft index with the raft store's own entry encoding, and the `conf`
-bucket for the stable key/value pairs — so an existing `raft.db` stays readable.
+extra serialization dependency. The `logs` bucket is keyed by the 8-byte
+big-endian raft index and each entry is a binco-encoded `raft.Log`; the `conf`
+bucket holds the stable key/value pairs. A `raft.db` written by raft-boltdb is
+not readable: re-create the node or restore from a snapshot.
 
 ## Replicated writes
 
