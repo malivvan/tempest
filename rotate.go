@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/malivvan/tempest/internal/crypto/bip39"
 	"github.com/malivvan/tempest/store/ledger"
 	"github.com/malivvan/tempest/store/system"
 	bolt "go.etcd.io/bbolt"
@@ -40,9 +41,174 @@ type RotateOptions struct {
 	KDFMemory  uint32
 	KDFThreads uint8
 
+	// Platform selects the platform factor after the rotation. A nil value
+	// leaves it exactly as it is; Enabled adds it (generating and sealing a
+	// secret when the store has none) or removes it.
+	//
+	// Adding or removing the factor changes the seed and re-keys every store. A
+	// store that already has the factor keeps its secret unless PlatformSecret
+	// or different PCRs ask for a fresh seal, so a password change on a store
+	// opened through its recovery phrase never needs the TPM.
+	Platform *PlatformOptions
+
+	// PlatformSecret is an existing platform secret to keep and re-seal instead
+	// of generating a new one, for callers recovering from a lost TPM. It must
+	// be 32 bytes.
+	PlatformSecret []byte
+
 	// Verify runs VerifyAll on every encrypted sub-store before anything is
 	// rewritten, so a store that no longer decrypts is reported first.
 	Verify bool
+}
+
+// EnablePlatformOptions supplies the factor proof for EnablePlatform.
+type EnablePlatformOptions struct {
+	// CurrentPassword proves the caller may change the store. It is empty for a
+	// passwordless store.
+	CurrentPassword string
+
+	// Platform configures the seal. Enabled is forced on.
+	Platform PlatformOptions
+
+	// Verify runs VerifyAll on every encrypted store first.
+	Verify bool
+}
+
+// platformTarget is the resolved platform factor for a rotation: what the next
+// header carries and which secret the next seed derives from.
+type platformTarget struct {
+	enabled bool
+	secret  []byte
+	sealed  []byte
+	pcrs    []int
+}
+
+// EnablePlatform adds the platform factor to an existing store and returns its
+// recovery phrase. The phrase is the only substitute for the TPM that sealed the
+// secret, and it is returned exactly once: it cannot be read back from the store.
+func (s *Store) EnablePlatform(ctx context.Context, opts EnablePlatformOptions) (string, error) {
+	if s != nil {
+		s.mu.RLock()
+		hasPlatform := s.bs != nil && s.header.Platform
+		s.mu.RUnlock()
+		if hasPlatform {
+			return "", fmt.Errorf("%w: store already has the platform factor", ErrInvalidOptions)
+		}
+	}
+
+	var mnemonic string
+	platform := opts.Platform
+	platform.Enabled = true
+	platform.Mnemonic = func(phrase string) error {
+		mnemonic = phrase
+		return nil
+	}
+
+	newPassword := ""
+	if s != nil {
+		s.mu.RLock()
+		if s.header.Password {
+			newPassword = opts.CurrentPassword
+		}
+		s.mu.RUnlock()
+	}
+	if err := s.Rotate(ctx, RotateOptions{
+		CurrentPassword: opts.CurrentPassword,
+		NewPassword:     newPassword,
+		Platform:        &platform,
+		Verify:          opts.Verify,
+	}); err != nil {
+		return "", err
+	}
+	return mnemonic, nil
+}
+
+// resolvePlatformTarget decides what the rotated header's platform factor is.
+// The returned mnemonic is non-empty only when a new secret was generated.
+func (s *Store) resolvePlatformTarget(opts RotateOptions) (platformTarget, string, error) {
+	if len(opts.PlatformSecret) != 0 && len(opts.PlatformSecret) != system.KeySize {
+		return platformTarget{}, "", fmt.Errorf("%w: platform secret must be %d bytes", ErrInvalidOptions, system.KeySize)
+	}
+
+	// No request at all: keep whatever the store has.
+	if opts.Platform == nil && len(opts.PlatformSecret) == 0 {
+		return platformTarget{
+			enabled: s.header.Platform,
+			secret:  append([]byte(nil), s.platform...),
+			sealed:  s.header.PlatformSealed,
+			pcrs:    append([]int(nil), s.header.PlatformPCRs...),
+		}, "", nil
+	}
+	// Enabled false removes the factor.
+	if opts.Platform != nil && !opts.Platform.Enabled {
+		return platformTarget{}, "", nil
+	}
+
+	pcrs := append([]int(nil), s.header.PlatformPCRs...)
+	device := ""
+	var mnemonicFn func(string) error
+	if opts.Platform != nil {
+		pcrs = append([]int(nil), opts.Platform.PCRs...)
+		device = opts.Platform.Device
+		mnemonicFn = opts.Platform.Mnemonic
+	}
+
+	target := platformTarget{enabled: true}
+	switch {
+	case len(opts.PlatformSecret) != 0:
+		target.secret = append([]byte(nil), opts.PlatformSecret...)
+	case s.header.Platform:
+		target.secret = append([]byte(nil), s.platform...)
+	default:
+		secret, err := newPlatformSecret()
+		if err != nil {
+			return platformTarget{}, "", err
+		}
+		target.secret = secret
+	}
+	target.pcrs = pcrs
+
+	var mnemonic string
+	if !s.header.Platform || len(opts.PlatformSecret) != 0 {
+		// A secret the store did not hold yet must be recorded for its owner.
+		phrase, err := bip39.NewMnemonic(target.secret)
+		if err != nil {
+			return platformTarget{}, "", fmt.Errorf("tempest: encode platform recovery phrase: %w", err)
+		}
+		mnemonic = phrase
+		if mnemonicFn != nil {
+			if err := mnemonicFn(phrase); err != nil {
+				return platformTarget{}, "", fmt.Errorf("tempest: platform recovery phrase callback: %w", err)
+			}
+		}
+	}
+
+	// Re-seal only when the blob has to change: the store gains the factor, the
+	// caller supplied the secret, or the PCR binding differs. A password change
+	// on an existing platform store therefore never needs the TPM.
+	if !s.header.Platform || len(opts.PlatformSecret) != 0 || !samePCRs(target.pcrs, s.header.PlatformPCRs) {
+		sealed, err := sealPlatform(device, target.secret, target.pcrs)
+		if err != nil {
+			return platformTarget{}, "", fmt.Errorf("%w: %w", ErrPlatformUnavailable, err)
+		}
+		target.sealed = sealed
+	} else {
+		target.sealed = s.header.PlatformSealed
+	}
+	return target, mnemonic, nil
+}
+
+// samePCRs reports whether two PCR bindings are identical.
+func samePCRs(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Rotate changes the store password, or adds/removes one. A new password means
@@ -99,11 +265,34 @@ func (s *Store) Rotate(ctx context.Context, opts RotateOptions) error {
 		}
 	}
 
-	newHeader, newSeed, err := prepareRotatedHeader(s.header, oldSeed, opts, s.platform)
+	target, _, err := s.resolvePlatformTarget(opts)
 	if err != nil {
 		return err
 	}
+	newHeader, newSeed, err := prepareRotatedHeader(s.header, oldSeed, opts, target)
+	if err != nil {
+		wipeSecret(target.secret)
+		return err
+	}
+
+	// A platform factor that only changes its seal (new PCR binding, or a
+	// recovered secret) leaves the seed alone: one header write is the whole
+	// rotation, and no store is re-keyed.
+	if bytes.Equal(oldSeed, newSeed) {
+		if err := system.WriteHeader(s.bs, newHeader); err != nil {
+			wipeSecret(target.secret)
+			wipeSecret(newSeed)
+			return err
+		}
+		s.header = newHeader
+		wipeSecret(s.platform)
+		s.platform = target.secret
+		wipeSecret(newSeed)
+		return nil
+	}
+
 	if err := system.WritePendingRotation(s.bs, system.PendingRotation{Header: newHeader}, oldSeed, newSeed); err != nil {
+		wipeSecret(target.secret)
 		return err
 	}
 	if err := rekeyAllStores(ctx, s.bs, &s.opts, s.flags, oldSeed, newSeed); err != nil {
@@ -122,6 +311,8 @@ func (s *Store) Rotate(ctx context.Context, opts RotateOptions) error {
 	}
 	wipeSecret(s.seed)
 	s.seed = newSeed
+	wipeSecret(s.platform)
+	s.platform = target.secret
 	s.header = newHeader
 	if err := s.openSubStores(ctx, newKeys); err != nil {
 		newKeys.Wipe()
@@ -137,7 +328,7 @@ func (s *Store) Rotate(ctx context.Context, opts RotateOptions) error {
 
 // prepareRotatedHeader builds the next header and seed from the current header
 // and the requested password.
-func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions, platform []byte) (system.Header, []byte, error) {
+func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions, platform platformTarget) (system.Header, []byte, error) {
 	h := old
 	h.Password = opts.NewPassword != ""
 	switch {
@@ -165,7 +356,16 @@ func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions,
 		}
 	}
 
-	seed, err := system.DeriveStoreSeed(h.Secret[:], opts.NewPassword, h.Salt, h.KDFTime, h.KDFMemory, h.KDFThreads, platform)
+	h.Platform = platform.enabled
+	if platform.enabled {
+		h.PlatformSealed = platform.sealed
+		h.PlatformPCRs = append([]int(nil), platform.pcrs...)
+	} else {
+		h.PlatformSealed = nil
+		h.PlatformPCRs = nil
+	}
+
+	seed, err := system.DeriveStoreSeed(h.Secret[:], opts.NewPassword, h.Salt, h.KDFTime, h.KDFMemory, h.KDFThreads, platform.secret)
 	if err != nil {
 		return system.Header{}, nil, err
 	}
@@ -175,6 +375,12 @@ func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions,
 		return system.Header{}, nil, err
 	}
 	h.Canary = canary
+
+	// A seal-only change leaves the seed alone, so the ledger identity stays the
+	// same and there is nothing to keep.
+	if bytes.Equal(seed, oldSeed) {
+		return h, seed, nil
+	}
 
 	// Keep the previous ledger identity so events signed before the change stay
 	// verifiable.

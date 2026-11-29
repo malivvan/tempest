@@ -111,6 +111,15 @@ type PlatformOptions struct {
 	Mnemonic func(string) error
 }
 
+// sealPlatform and unsealPlatform are the TPM seam. Production always talks to
+// internal/tpm; the variables exist so tests can substitute an in-memory
+// stand-in and exercise every factor mode, rotation and recovery path on a
+// machine without a TPM.
+var (
+	sealPlatform   = tpm.Seal
+	unsealPlatform = tpm.Unseal
+)
+
 // Mode reports which factors the open store requires.
 type Mode struct {
 	// Password reports whether an Argon2id password is part of the seed.
@@ -191,7 +200,7 @@ func (o *Options) resolvePlatformSecret(header system.Header) ([]byte, error) {
 	if o.Platform != nil {
 		device = o.Platform.Device
 	}
-	secret, err := tpm.Unseal(device, header.PlatformSealed)
+	secret, err := unsealPlatform(device, header.PlatformSealed)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrPlatformUnavailable, err)
 	}
