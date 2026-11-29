@@ -476,16 +476,3 @@ func (s *Store) SetMetadata(ctx context.Context, bucket, key string, meta Object
 	}
 	return nil
 }
-
-// setVersion writes the on-disk object format revision.
-func (s *Store) setVersion(tx *bolt.Tx, version uint64) error {
-	root := s.rootBucket(tx)
-	if root == nil {
-		return fmt.Errorf("%w: missing root bucket", ErrWrongMode)
-	}
-	var buf [8]byte
-	for i := range buf {
-		buf[i] = byte(version >> (8 * i))
-	}
-	return root.Put([]byte(versionKey), buf[:])
-}

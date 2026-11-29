@@ -1003,15 +1003,6 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 	return out, nil
 }
 
-// publicOf returns the Ed25519 public key matching priv. A nil private key
-// yields a nil public key, so a disabled store contributes nothing to verify.
-func publicOf(priv ed25519.PrivateKey) ed25519.PublicKey {
-	if len(priv) != ed25519.PrivateKeySize {
-		return nil
-	}
-	return append(ed25519.PublicKey(nil), priv.Public().(ed25519.PublicKey)...)
-}
-
 // DefaultSchema returns the schema created at bootstrap. A closed store
 // returns nil.
 func (s *Store) DefaultSchema() *Schema {

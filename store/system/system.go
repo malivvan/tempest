@@ -154,19 +154,9 @@ var (
 	ErrInvalidOptions = errors.New("tempest: invalid options")
 )
 
-// Metadata bucket and record names. The header lives in its own top-level
-// bucket, named by the internal/bucket registry.
-var (
-	metadataBucket    = []byte(internal.SYSTEM)
-	metadataRecordKey = []byte("Metadata")
-)
-
-const (
-	canaryPlaintext = "tempest/canary/v1"
-
-	// metadataFixedSize is salt | time | flags | memory | threads | canary length.
-	metadataFixedSize = SaltSize + 4 + 2 + 4 + 1 + 4
-)
+// The system bucket holds the header and the sealed account, grant and schema
+// registries. It is named by the internal/bucket registry.
+var metadataBucket = []byte(internal.SYSTEM)
 
 // ValidateKDFParams rejects parameters that would make Argon2id panic or that
 // contain unknown encryption bits.
