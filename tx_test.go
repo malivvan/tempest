@@ -278,6 +278,7 @@ func TestWriteTransactionSerializesConcurrentWriters(t *testing.T) {
 func TestWriteTransactionTracesAfterCommit(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("tx-password")
+	opts.NoTrace = false
 	opts.Trace = TraceAll
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "tx.db"), 0o600, opts)
 	require.NoError(t, err)

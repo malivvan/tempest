@@ -23,6 +23,7 @@ func startTracedCluster(t *testing.T, n int) []*Node {
 	for i := range nodes {
 		id := raft.ServerID("node-" + string(rune('1'+i)))
 		cfg := testConfig(id, addrs[i], i == 0, t)
+		cfg.StoreOpts.NoTrace = false
 		cfg.StoreOpts.Trace = tempest.TraceAll
 		node, err := Open(context.Background(), cfg)
 		require.NoError(t, err)

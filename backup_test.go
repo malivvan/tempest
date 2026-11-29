@@ -223,6 +223,7 @@ func TestObjectStoreTraceAndBackup(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "object.db")
 	opts := testOptions("object-password")
+	opts.NoTrace = false
 	opts.Trace = TraceObject
 	store, err := Open(ctx, path, 0o600, opts)
 	require.NoError(t, err)
@@ -252,6 +253,7 @@ func TestGraphsStoreTraceAndBackup(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "graphs.db")
 	opts := testOptions("graph-password")
+	opts.NoTrace = false
 	opts.Trace = TraceGraphs
 	store, err := Open(ctx, path, 0o600, opts)
 	require.NoError(t, err)

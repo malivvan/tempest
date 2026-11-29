@@ -20,6 +20,7 @@ func openStatsStore(t *testing.T, quota Quota) *Store {
 	t.Helper()
 	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "stats.db"), 0o600, &Options{
 		Password:   "stats-password",
+		NoTrace:    true,
 		Plaintext:  true,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,

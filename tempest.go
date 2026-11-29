@@ -292,19 +292,28 @@ type Options struct {
 	KDFMemory  uint32
 	KDFThreads uint8
 
-	// Encrypt selects which components a new store encrypts. The zero value
-	// enables EncryptAll. Use Plaintext to create an unencrypted store. It is
-	// ignored when opening an existing store.
+	// Encrypt selects which components are encrypted. The zero value selects
+	// EncryptAll, which is the common configuration; a caller that needs a
+	// subset sets the bits explicitly, and Plaintext creates an unencrypted
+	// store. The selection is per open: an existing store's markers catch a
+	// mismatch instead of the choice being stored anywhere.
 	Encrypt uint16
 
-	// Plaintext creates a new store without crypto. It conflicts with a
-	// non-zero Encrypt. It is ignored when opening an existing store.
+	// Plaintext opens the store without encryption. It conflicts with a
+	// non-zero Encrypt and is the one way to select EncryptNone, because the
+	// zero-value Encrypt means "everything".
 	Plaintext bool
 
 	// Trace selects which sub-stores record a tamper-evident trace log. The
-	// zero value (TraceNone) disables it. It is a per-open runtime choice, not
-	// persisted; see the Trace* flag constants in the package docs.
+	// zero value selects TraceAll, which is the common configuration. Set
+	// NoTrace to disable tracing, or set explicit bits for a subset. The
+	// selection is a per-open runtime choice, not persisted; see the Trace*
+	// flag constants in the package docs.
 	Trace uint16
+
+	// NoTrace disables the trace log. It exists because the zero-value Trace
+	// means "trace everything", so there is no zero bit left to mean "none".
+	NoTrace bool
 
 	// UseQuant enables vector quantization in the vector sub-store.
 	UseQuant bool
@@ -597,6 +606,21 @@ func (o *Options) validateTraceFlags() error {
 	return nil
 }
 
+// traceFlags resolves the trace selection: NoTrace disables, the zero value
+// selects every store, and an explicit bit set is used as given.
+func (o *Options) traceFlags() uint16 {
+	if o == nil {
+		return TraceAll
+	}
+	if o.NoTrace {
+		return TraceNone
+	}
+	if o.Trace == 0 {
+		return TraceAll
+	}
+	return o.Trace
+}
+
 // traceForwarder sends a sub-store's trace entries to the recorder the root
 // store currently holds. Rotation replaces that recorder, so the sink has to
 // read it per call instead of capturing it at open time.
@@ -799,12 +823,13 @@ func (o *Options) validateForOpen() error {
 
 // initTrace builds the trace recorder from the schema's per-store signing keys.
 func (s *Store) initTrace(options *Options, schema *Schema) {
-	if options.Trace == 0 {
+	flags := options.traceFlags()
+	if flags == TraceNone {
 		return
 	}
 	recKeys := make(map[string]ed25519.PrivateKey, 7)
 	add := func(flag uint16, ledgerStore, storeName string) {
-		if system.HasFlag(options.Trace, flag) {
+		if system.HasFlag(flags, flag) {
 			recKeys[ledgerStore] = schema.SigningKey(storeName)
 		}
 	}
@@ -816,7 +841,7 @@ func (s *Store) initTrace(options *Options, schema *Schema) {
 	add(TraceObject, ledger.StoreObject, internal.OBJECT)
 	add(TraceSearch, ledger.StoreSearch, internal.SEARCH)
 	s.trace = ledger.NewRecorder(s.bs, recKeys)
-	s.traceFlags = options.Trace
+	s.traceFlags = flags
 	s.tracePubs = tracePublicKeys{
 		traceRecord: publicOf(schema.SigningKey(internal.RECORD)),
 		traceFSTree: publicOf(schema.SigningKey(internal.FSTREE)),
@@ -1550,22 +1575,35 @@ func (s *Store) Close() error {
 	if s == nil {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// Every schema's vector store buffers points in memory; drain them before
+	// taking the write lock and closing the handle. A flush writes a trace
+	// entry, and the trace forwarder takes the read lock, so flushing under the
+	// write lock would deadlock. A flush failure must not keep the bbolt handle
+	// open forever: close it anyway and return the flush error.
+	s.mu.RLock()
 	if s.bs == nil {
+		s.mu.RUnlock()
 		return nil
 	}
-	// Every schema's vector store buffers points in memory; drain them before
-	// closing the shared handle. A flush failure must not keep the bbolt handle
-	// open forever: close it anyway and return the flush error.
+	opened := make([]*schemaStores, 0, len(s.stores))
+	for _, st := range s.stores {
+		opened = append(opened, st)
+	}
+	s.mu.RUnlock()
 	var flushErr error
-	for name, st := range s.stores {
+	for _, st := range opened {
 		if st == nil || st.vector == nil {
 			continue
 		}
 		if err := st.vector.Flush(); err != nil && !errors.Is(err, vector.ErrClosed) && flushErr == nil {
-			flushErr = fmt.Errorf("tempest: flush vector store %q: %w", name, err)
+			flushErr = fmt.Errorf("tempest: flush vector store: %w", err)
 		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bs == nil {
+		return nil
 	}
 	closeErr := s.bs.Close()
 	wipeSecret(s.master)

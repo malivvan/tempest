@@ -17,7 +17,7 @@ import (
 func newStore(t *testing.T, bucket string) *BlobStore {
 	t.Helper()
 	ctx := context.Background()
-	tempestStore, err := tempest.Open(ctx, filepath.Join(t.TempDir(), "test.db"), 0o600, &tempest.Options{Password: "test-password"})
+	tempestStore, err := tempest.Open(ctx, filepath.Join(t.TempDir(), "test.db"), 0o600, &tempest.Options{Password: "test-password", NoTrace: true})
 	if err != nil {
 		t.Fatalf("tempest.Open: %v", err)
 	}

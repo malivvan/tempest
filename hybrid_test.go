@@ -16,6 +16,7 @@ func openHybridStore(t *testing.T) (*Store, context.Context) {
 	ctx := context.Background()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "hybrid.db"), 0o600, &Options{
 		Password:   "hybrid-password",
+		NoTrace:    true,
 		Plaintext:  true,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,

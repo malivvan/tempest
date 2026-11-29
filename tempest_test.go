@@ -41,6 +41,7 @@ func testOptions(password string) *Options {
 		KDFTime:    1,
 		KDFMemory:  8 * MiB,
 		KDFThreads: 1,
+		NoTrace:    true,
 	}
 }
 
@@ -379,7 +380,7 @@ func TestOpenAppliesDefaultLockTimeout(t *testing.T) {
 
 	// Zero Timeout selects the tempest default rather than bbolt's wait-forever.
 	start := time.Now()
-	_, err := Open(context.Background(), path, 0o600, &Options{Password: "pw"})
+	_, err := Open(context.Background(), path, 0o600, &Options{Password: "pw", NoTrace: true})
 	require.ErrorIs(t, err, bolterrors.ErrTimeout)
 	require.GreaterOrEqual(t, time.Since(start), time.Second)
 }
@@ -671,6 +672,7 @@ func TestTraceTrailEndToEnd(t *testing.T) {
 	const password = "correct horse battery staple"
 
 	opts := testOptions(password)
+	opts.NoTrace = false
 	opts.Trace = TraceAll
 	s, err := Open(ctx, path, 0600, opts)
 	require.NoError(t, err)
@@ -712,7 +714,10 @@ func TestTraceDisabledHasNoTrail(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "tempest-notrace.db")
 
-	s := mustOpen(t, path, "pw")
+	opts := testOptions("pw")
+	opts.NoTrace = true
+	s, err := Open(ctx, path, 0600, opts)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
 	require.Equal(t, TraceNone, s.TraceFlags())
@@ -720,7 +725,7 @@ func TestTraceDisabledHasNoTrail(t *testing.T) {
 
 	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
 
-	_, err := s.VerifyTrace()
+	_, err = s.VerifyTrace()
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 
@@ -1003,6 +1008,7 @@ func traceEventStores(t *testing.T, s *Store) []string {
 func TestTraceAllIncludesSearch(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("pw")
+	opts.NoTrace = false
 	opts.Trace = TraceAll
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "trace-search.db"), 0o600, opts)
 	require.NoError(t, err)
@@ -1026,6 +1032,7 @@ func TestTraceAllIncludesSearch(t *testing.T) {
 func TestTraceAllCoversEveryStore(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("pw")
+	opts.NoTrace = false
 	opts.Trace = TraceAll
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "trace-every-store.db"), 0o600, opts)
 	require.NoError(t, err)

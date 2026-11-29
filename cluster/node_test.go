@@ -42,6 +42,7 @@ func testStoreOpts() *tempest.Options {
 		KDFTime:    tempest.FastKDFTime,
 		KDFMemory:  tempest.FastKDFMemory,
 		KDFThreads: tempest.FastKDFThreads,
+		NoTrace:    true,
 	}
 }
 

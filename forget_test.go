@@ -24,6 +24,7 @@ func openForgetStore(t *testing.T) (*Store, context.Context) {
 	ctx := context.Background()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "forget.db"), 0o600, &Options{
 		Password:   "forget-password",
+		NoTrace:    true,
 		Plaintext:  true,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,

@@ -26,6 +26,7 @@ func openExportTraceStore(t *testing.T, trace uint16) *Store {
 		KDFMemory:  FastKDFMemory,
 		KDFThreads: FastKDFThreads,
 		Trace:      trace,
+		NoTrace:    trace == TraceNone,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
