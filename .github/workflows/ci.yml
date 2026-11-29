@@ -58,6 +58,19 @@ jobs:
           total=$(sed -n 's/^total:.*statements)[[:space:]]*\([0-9.]*\)%$/\1/p' coverage.txt)
           echo "total statement coverage: ${total:-unknown}%"
 
+      # The flags map to codecov.yml paths, so each flag reports only that
+      # component. codec-json is added when the codec exists.
+      - name: coverage flags
+        id: coverage-flags
+        run: |
+          flags="store-record,store-fstree,store-series,store-vector,store-search"
+          flags="$flags,store-graphs,store-object,store-events,store-queues"
+          flags="$flags,store-system,store-ledger,codec-msgp,backup,cluster"
+          if [ -d codec/json ]; then
+            flags="$flags,codec-json"
+          fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+
       # Only the pull-request/push refs are uploaded: a fork PR has no token and
       # must not fail the build. The repository must define CODECOV_TOKEN.
       - name: codecov
@@ -65,7 +78,7 @@ jobs:
         uses: codecov/codecov-action@v5
         with:
           files: ./coverage.out
-          flags: unittests
+          flags: ${{ steps.coverage-flags.outputs.flags }}
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: true
 

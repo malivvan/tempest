@@ -1341,9 +1341,11 @@ is the single cgo step and runs on linux/amd64 only.
   openbsd/arm. (`windows/arm` is not a supported Go pair and must not be
   added.)
 
-The coverage job measures cross-package coverage with `-coverpkg=./...`, fails
-below the floor declared in the workflow, and uploads to codecov
-(`CODECOV_TOKEN`, set as a repository secret). The benchmark job posts a pinned `benchstat`
+The coverage job measures cross-package coverage with `-coverpkg=./...` and
+uploads it to codecov (`CODECOV_TOKEN`, set as a repository secret) under the
+per-store, per-codec, `backup` and `cluster` flags declared in `codecov.yml`.
+Each flag scopes the badge to that path; the default badge covers the whole
+repository. Coverage is reported, not gated. The benchmark job posts a pinned `benchstat`
 comparison against the base commit for pull requests.
 See [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
