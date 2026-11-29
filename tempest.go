@@ -16,6 +16,7 @@ package tempest
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,8 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/internal"
+	"github.com/malivvan/tempest/internal/crypto/bip39"
+	"github.com/malivvan/tempest/internal/tpm"
 
 	"github.com/malivvan/tempest/metrics"
 	eventstore "github.com/malivvan/tempest/store/events"
@@ -57,7 +60,143 @@ var (
 	// ErrInvalidPassword reports an empty password or a password that does not
 	// decrypt the store canary.
 	ErrInvalidPassword = system.ErrInvalidPassword
+
+	// ErrPlatformUnavailable reports that a store needs its platform secret and
+	// the TPM could not supply it. The caller can retry with
+	// Options.Platform.Recovery or RecoverySecret, which reproduce the secret
+	// without the TPM that sealed it.
+	ErrPlatformUnavailable = errors.New("tempest: platform (TPM) unavailable; supply the recovery phrase")
 )
+
+// PlatformOptions enables the platform factor and configures how it is sealed
+// and recovered.
+//
+// The platform factor is a 32-byte secret generated when it is enabled, mixed
+// into the store seed and sealed to the local TPM. The secret is never stored
+// in the clear: the header keeps only the TPM-sealed blob, and the recovery
+// phrase is shown once, at the moment the secret is generated.
+//
+// It combines with the password, so a store has exactly one of four modes:
+// header secret alone, secret + password, secret + platform secret, or
+// secret + platform secret + password.
+type PlatformOptions struct {
+	// Enabled asks for the platform factor. On a new store it generates and
+	// seals a secret; on an existing store the header decides, and asking to
+	// turn it on is Store.Rotate's job (this returns ErrInvalidOptions).
+	Enabled bool
+
+	// Device is the TPM device path. Empty selects /dev/tpmrm0 with a /dev/tpm0
+	// fallback.
+	Device string
+
+	// PCRs binds the sealed secret to these platform configuration registers,
+	// which is an opt-in tamper-evidence measure: a changed register stops the
+	// secret from unsealing. Empty seals with no policy, so any boot unseals it.
+	PCRs []int
+
+	// Recovery is the BIP39 recovery phrase recorded when the factor was
+	// enabled. It reproduces the platform secret without the TPM, so entering
+	// it opens a store whose TPM is gone, cleared or re-provisioned. It is
+	// mutually exclusive with RecoverySecret.
+	Recovery string
+
+	// RecoverySecret is the raw 32-byte platform secret, for callers that kept
+	// it themselves instead of the phrase. It is mutually exclusive with
+	// Recovery.
+	RecoverySecret []byte
+
+	// Mnemonic, when non-nil, receives the recovery phrase exactly once, at the
+	// moment a new platform secret is generated. A store that already has the
+	// factor never calls it: the phrase cannot be recovered from the store.
+	Mnemonic func(string) error
+}
+
+// Mode reports which factors the open store requires.
+type Mode struct {
+	// Password reports whether an Argon2id password is part of the seed.
+	Password bool
+	// Platform reports whether a TPM-sealed platform secret is part of the seed.
+	Platform bool
+}
+
+// Mode reports the factor mode of the open store.
+func (s *Store) Mode() (Mode, error) {
+	if s == nil {
+		return Mode{}, ErrClosed
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil {
+		return Mode{}, ErrClosed
+	}
+	return Mode{Password: s.header.Password, Platform: s.header.Platform}, nil
+}
+
+// validate checks the platform options on their own.
+func (p *PlatformOptions) validate() error {
+	if p == nil {
+		return nil
+	}
+	if p.Recovery != "" && len(p.RecoverySecret) != 0 {
+		return fmt.Errorf("%w: platform recovery and recovery secret are mutually exclusive", ErrInvalidOptions)
+	}
+	if len(p.RecoverySecret) != 0 && len(p.RecoverySecret) != system.KeySize {
+		return fmt.Errorf("%w: platform recovery secret must be %d bytes", ErrInvalidOptions, system.KeySize)
+	}
+	seen := make(map[int]struct{}, len(p.PCRs))
+	for _, pcr := range p.PCRs {
+		if pcr < 0 || pcr > system.MaxPCR {
+			return fmt.Errorf("%w: platform PCR %d out of range 0-%d", ErrInvalidOptions, pcr, system.MaxPCR)
+		}
+		if _, dup := seen[pcr]; dup {
+			return fmt.Errorf("%w: duplicate platform PCR %d", ErrInvalidOptions, pcr)
+		}
+		seen[pcr] = struct{}{}
+	}
+	return nil
+}
+
+// resolvePlatformSecret returns the platform factor for an existing store.
+// The header decides whether one is required: recovery inputs are only
+// meaningful for a store that has the factor, and are refused otherwise.
+func (o *Options) resolvePlatformSecret(header system.Header) ([]byte, error) {
+	hasRecovery := o.Platform != nil && (o.Platform.Recovery != "" || len(o.Platform.RecoverySecret) != 0)
+	if !header.Platform {
+		if hasRecovery {
+			return nil, fmt.Errorf("%w: store has no platform factor", ErrInvalidOptions)
+		}
+		if o.Platform != nil && o.Platform.Enabled {
+			return nil, fmt.Errorf("%w: store has no platform factor; use Store.Rotate to add it", ErrInvalidOptions)
+		}
+		return nil, nil
+	}
+
+	if o.Platform != nil {
+		if len(o.Platform.RecoverySecret) != 0 {
+			return append([]byte(nil), o.Platform.RecoverySecret...), nil
+		}
+		if o.Platform.Recovery != "" {
+			secret, err := bip39.EntropyFromMnemonic(o.Platform.Recovery)
+			if err != nil {
+				return nil, fmt.Errorf("%w: platform recovery phrase: %w", ErrInvalidPassword, err)
+			}
+			if len(secret) != system.KeySize {
+				return nil, fmt.Errorf("%w: recovery phrase yields %d bytes, want %d", ErrInvalidOptions, len(secret), system.KeySize)
+			}
+			return secret, nil
+		}
+	}
+
+	device := ""
+	if o.Platform != nil {
+		device = o.Platform.Device
+	}
+	secret, err := tpm.Unseal(device, header.PlatformSealed)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrPlatformUnavailable, err)
+	}
+	return secret, nil
+}
 
 // ErrCorruptStore reports missing or malformed store Metadata.
 var ErrCorruptStore = system.ErrCorruptStore
@@ -244,6 +383,10 @@ type Options struct {
 	KDFTime    uint32
 	KDFMemory  uint32
 	KDFThreads uint8
+
+	// Platform adds the local TPM as a third seed factor. A nil value leaves
+	// it out; Enabled asks for it on a new store. See PlatformOptions.
+	Platform *PlatformOptions
 
 	// Encrypt selects which components are encrypted. The zero value selects
 	// EncryptAll (every component); EncryptNone disables encryption entirely;
@@ -628,13 +771,18 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}
 	var seed, platformSecret []byte
 	if !found {
-		seed, header, err = createStoreHeader(bdb, options)
+		seed, platformSecret, header, err = createStoreHeader(bdb, options)
 		if err != nil {
 			return nil, err
 		}
 	} else {
+		platformSecret, err = options.resolvePlatformSecret(header)
+		if err != nil {
+			return nil, err
+		}
 		seed, err = system.DeriveStoreSeed(header.Secret[:], options.Password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads, platformSecret)
 		if err != nil {
+			wipeSecret(platformSecret)
 			return nil, err
 		}
 		if err := system.VerifyStoreCanary(seed, header.Password, header.Platform, header.Canary); err != nil {
@@ -686,10 +834,10 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 
 // createStoreHeader generates the secret and optional password metadata for a
 // new database, derives the seed and writes the header.
-func createStoreHeader(bdb *bolt.DB, options *Options) ([]byte, system.Header, error) {
+func createStoreHeader(bdb *bolt.DB, options *Options) (seed, platformSecret []byte, header system.Header, err error) {
 	secret, err := system.NewSecret()
 	if err != nil {
-		return nil, system.Header{}, err
+		return nil, nil, system.Header{}, err
 	}
 	var secretArr [system.KeySize]byte
 	copy(secretArr[:], secret)
@@ -698,35 +846,90 @@ func createStoreHeader(bdb *bolt.DB, options *Options) ([]byte, system.Header, e
 	kdf := system.KDFParams{}
 	if options.Password != "" {
 		if salt, err = system.NewSalt(); err != nil {
-			return nil, system.Header{}, err
+			return nil, nil, system.Header{}, err
 		}
 		if kdf, err = resolveKDF(options); err != nil {
-			return nil, system.Header{}, err
+			return nil, nil, system.Header{}, err
 		}
 	}
-	seed, err := system.DeriveStoreSeed(secret, options.Password, salt, kdf.Time, kdf.Memory, kdf.Threads, nil)
-	if err != nil {
-		return nil, system.Header{}, err
+
+	var sealed []byte
+	var pcrs []int
+	if options.Platform != nil && options.Platform.Enabled {
+		platformSecret, sealed, err = options.Platform.create()
+		if err != nil {
+			return nil, nil, system.Header{}, err
+		}
+		pcrs = append([]int(nil), options.Platform.PCRs...)
 	}
-	canary, err := system.SealStoreCanary(seed, options.Password != "", false)
+
+	seed, err = system.DeriveStoreSeed(secret, options.Password, salt, kdf.Time, kdf.Memory, kdf.Threads, platformSecret)
+	if err != nil {
+		wipeSecret(platformSecret)
+		return nil, nil, system.Header{}, err
+	}
+	canary, err := system.SealStoreCanary(seed, options.Password != "", len(sealed) != 0)
 	if err != nil {
 		wipeSecret(seed)
-		return nil, system.Header{}, err
+		wipeSecret(platformSecret)
+		return nil, nil, system.Header{}, err
 	}
 	h := system.Header{
-		Secret:     secretArr,
-		Password:   options.Password != "",
-		Salt:       salt,
-		KDFTime:    kdf.Time,
-		KDFMemory:  kdf.Memory,
-		KDFThreads: kdf.Threads,
-		Canary:     canary,
+		Secret:         secretArr,
+		Password:       options.Password != "",
+		Salt:           salt,
+		KDFTime:        kdf.Time,
+		KDFMemory:      kdf.Memory,
+		KDFThreads:     kdf.Threads,
+		Platform:       len(sealed) != 0,
+		PlatformSealed: sealed,
+		PlatformPCRs:   pcrs,
+		Canary:         canary,
 	}
 	if err := system.CreateHeader(bdb, h); err != nil {
 		wipeSecret(seed)
-		return nil, system.Header{}, err
+		wipeSecret(platformSecret)
+		return nil, nil, system.Header{}, err
 	}
-	return seed, h, nil
+	return seed, platformSecret, h, nil
+}
+
+// create generates a platform secret, records its recovery phrase exactly once
+// and seals it to the TPM.
+func (p *PlatformOptions) create() (secret, sealed []byte, err error) {
+	if p.Recovery != "" || len(p.RecoverySecret) != 0 {
+		return nil, nil, fmt.Errorf("%w: a new store generates its own platform secret", ErrInvalidOptions)
+	}
+	secret, err = newPlatformSecret()
+	if err != nil {
+		return nil, nil, err
+	}
+	mnemonic, err := bip39.NewMnemonic(secret)
+	if err != nil {
+		wipeSecret(secret)
+		return nil, nil, fmt.Errorf("tempest: encode platform recovery phrase: %w", err)
+	}
+	if p.Mnemonic != nil {
+		if err := p.Mnemonic(mnemonic); err != nil {
+			wipeSecret(secret)
+			return nil, nil, fmt.Errorf("tempest: platform recovery phrase callback: %w", err)
+		}
+	}
+	sealed, err = tpm.Seal(p.Device, secret, p.PCRs)
+	if err != nil {
+		wipeSecret(secret)
+		return nil, nil, fmt.Errorf("%w: %w", ErrPlatformUnavailable, err)
+	}
+	return secret, sealed, nil
+}
+
+// newPlatformSecret returns a fresh random platform secret.
+func newPlatformSecret() ([]byte, error) {
+	secret := make([]byte, system.KeySize)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, fmt.Errorf("tempest: generate platform secret: %w", err)
+	}
+	return secret, nil
 }
 
 func resolveKDF(options *Options) (system.KDFParams, error) {
@@ -758,7 +961,7 @@ func (o *Options) validateForOpen() error {
 			return err
 		}
 	}
-	return nil
+	return o.Platform.validate()
 }
 
 // initLedger derives the single store identity and builds the recorder.
@@ -1397,6 +1600,8 @@ func (s *Store) Close() error {
 	closeErr := s.bs.Close()
 	wipeSecret(s.seed)
 	s.seed = nil
+	wipeSecret(s.platform)
+	s.platform = nil
 	wipeSecret(s.ledgerIdentity)
 	s.ledgerIdentity = nil
 	s.ledger = nil

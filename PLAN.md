@@ -12,8 +12,8 @@ as one or a few reviewable commits.
 | 1. Seed derivation (platform factor, mode-bound salt) | done |
 | 2. Header fields, validation and framing | done (landed with step 1: the canary needs the flag) |
 | 3. `internal/tpm` (Seal/Unseal/Available) | done (end-to-end test is device-gated, see §12) |
-| 4. Public API (`Options.Platform`, `ErrPlatformUnavailable`) | pending |
-| 5. Enable-platform and bootstrap (one-time mnemonic) | pending |
+| 4. Public API (`Options.Platform`, `ErrPlatformUnavailable`) | done |
+| 5. Enable-platform and bootstrap (one-time mnemonic) | done for creation; `Store.EnablePlatform` lands with step 6 (enabling on an existing store is a re-key) |
 | 6. Rotation across the four modes | pending |
 | 7. Recovery and re-sealing | pending |
 | 8. Tests | pending |
