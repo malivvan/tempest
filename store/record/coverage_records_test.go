@@ -14,7 +14,7 @@ import (
 
 func corruptRecordValue(t *testing.T, store *Store, bucket, idField string, idValue any) {
 	t.Helper()
-	n := withCodec(store, JSONCodec).(*node)
+	n := withCodec(store, testFallbackCodec).(*node)
 	id, err := n.keyBytes(idValue, keyDomainID)
 	require.NoError(t, err)
 	require.NoError(t, n.s.bolt.Update(func(tx *bolt.Tx) error {
@@ -27,7 +27,7 @@ func corruptRecordValue(t *testing.T, store *Store, bucket, idField string, idVa
 
 func deleteRecordValue(t *testing.T, store *Store, bucket string, idValue any) {
 	t.Helper()
-	n := withCodec(store, JSONCodec).(*node)
+	n := withCodec(store, testFallbackCodec).(*node)
 	id, err := n.keyBytes(idValue, keyDomainID)
 	require.NoError(t, err)
 	require.NoError(t, n.s.bolt.Update(func(tx *bolt.Tx) error {
@@ -212,7 +212,7 @@ func TestAEADHelperFallbacks(t *testing.T) {
 	// Plaintext nodes pass values and keys through unchanged.
 	db, cleanup := createDB(t)
 	defer cleanup()
-	n := withCodec(db, JSONCodec).(*node)
+	n := withCodec(db, testFallbackCodec).(*node)
 	require.Nil(t, n.nodeEnc())
 	sealed, err = n.seal([]byte("v"))
 	require.NoError(t, err)
@@ -269,7 +269,7 @@ func TestResolveIndexesUnknownKind(t *testing.T) {
 	defer cleanup()
 	require.NoError(t, db.Save(ctx, &User{Name: "x", Slug: "x"}))
 
-	n := withCodec(db, JSONCodec).(*node)
+	n := withCodec(db, testFallbackCodec).(*node)
 	require.NoError(t, n.s.bolt.View(func(tx *bolt.Tx) error {
 		b := n.getBucket(tx, "User")
 		require.NotNil(t, b)
@@ -285,7 +285,7 @@ func TestHasUserDataBranches(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := createDB(t)
 	defer cleanup()
-	n := withCodec(db, JSONCodec).(*node)
+	n := withCodec(db, testFallbackCodec).(*node)
 
 	_, err := n.hasUserData(ctx)
 	require.NoError(t, err)
@@ -307,7 +307,7 @@ func TestIncrementCorruptCounter(t *testing.T) {
 	defer cleanup()
 	require.NoError(t, db.Save(ctx, &User{Name: "first", Slug: "first"}))
 
-	n := withCodec(db, JSONCodec).(*node)
+	n := withCodec(db, testFallbackCodec).(*node)
 	require.NoError(t, n.s.bolt.Update(func(tx *bolt.Tx) error {
 		b := n.getBucket(tx, "User")
 		meta := b.Bucket([]byte(metadataBucket))

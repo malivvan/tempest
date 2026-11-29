@@ -10,7 +10,7 @@ import (
 )
 
 func TestCompareValueKinds(t *testing.T) {
-	s := &sorter{node: &node{ser: serializerSetWithHook(JSONCodec)}}
+	s := &sorter{node: &node{ser: serializerSetWithHook(testFallbackCodec)}}
 	less := func(a, b any) int { return s.compareValue(reflect.ValueOf(a), reflect.ValueOf(b)) }
 
 	// Signed, unsigned and float.

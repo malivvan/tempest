@@ -326,7 +326,7 @@ func TestWriteTransaction_RollbackRemovesUncommittedWrites(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestManagedTransaction_PreservesRootAndCodec(t *testing.T) {
-	db, cleanup := createDB(t, testRoot("tenant", "ns"), testCodec(altCodec))
+	db, cleanup := createDB(t, testRoot("tenant", "ns"), testSerializerOption(altCodec))
 	defer cleanup()
 
 	err := db.WriteTransaction(context.Background(), func(txNode Node) error {

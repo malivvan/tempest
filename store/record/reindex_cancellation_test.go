@@ -97,7 +97,7 @@ func (c *cancelAtCallerContext) Hits() int {
 var errMarshalForced = errors.New("forced marshal error")
 
 type marshalErrorCancelingCodec struct {
-	delegate Codec
+	delegate testCodecAPI
 	cancel   context.CancelFunc
 }
 
@@ -625,7 +625,7 @@ func TestReIndex_NonContextErrorPrecedence(t *testing.T) {
 	// Use a codec that cancels the context AND returns a non-context error
 	// during Marshal.
 	opCtx, cancel := context.WithCancel(context.Background())
-	cc := &marshalErrorCancelingCodec{delegate: MsgpCodec, cancel: cancel}
+	cc := &marshalErrorCancelingCodec{delegate: testFallbackCodec, cancel: cancel}
 	n := withCodec(db, cc).(*node)
 
 	err := n.ReIndex(opCtx, &reindexUser{})

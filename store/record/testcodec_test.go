@@ -4,22 +4,19 @@ import (
 	"reflect"
 )
 
-// The old reflection Codec seam is gone from the public API. These test-only
+// The old reflection testCodecAPI seam is gone from the public API. These test-only
 // declarations keep the cancellation and error-injection tests able to replace
 // the encoding of a store with a delegate that can fail or inspect ctx.
 
-// Codec is the test-only shape of the removed codec seam.
-type Codec interface {
+// testCodecAPI is the test-only shape of the removed codec seam.
+type testCodecAPI interface {
 	Marshal(v any) ([]byte, error)
 	Unmarshal(b []byte, v any) error
 	Name() string
 }
 
-// MsgpCodec is the test delegate: it uses the store's deterministic fallback.
-var MsgpCodec Codec = fallbackCodec{}
-
-// JSONCodec is kept as a name for tests that compared the plaintext layout.
-var JSONCodec Codec = fallbackCodec{}
+// testFallbackCodec is the test delegate: it uses the store's deterministic fallback.
+var testFallbackCodec testCodecAPI = fallbackCodec{}
 
 type fallbackCodec struct{}
 
@@ -33,14 +30,14 @@ func (fallbackCodec) Unmarshal(b []byte, v any) error {
 
 func (fallbackCodec) Name() string { return "fallback" }
 
-// WithCodec returns a node that encodes every value with c.
-func (n node) WithCodec(c Codec) Node {
+// withTestCodec returns a node that encodes every value with c.
+func (n node) withTestCodec(c testCodecAPI) Node {
 	n.ser = serializerSetWithHook(c)
 	return &n
 }
 
-// WithCodec returns a store whose root node encodes every value with c.
-func (s *Store) WithCodec(c Codec) Node {
+// withTestCodec returns a store whose root node encodes every value with c.
+func (s *Store) withTestCodec(c testCodecAPI) Node {
 	if s == nil {
 		return nil
 	}
@@ -49,12 +46,12 @@ func (s *Store) WithCodec(c Codec) Node {
 	return root
 }
 
-// Codec returns the hook in effect, or the fallback codec.
-func (s *Store) Codec() Codec {
+// testCodecAPI returns the hook in effect, or the fallback codec.
+func (s *Store) testSerializerOption() testCodecAPI {
 	if s == nil || s.ser == nil || s.ser.hook == nil {
-		return MsgpCodec
+		return testFallbackCodec
 	}
-	if c, ok := s.ser.hook.(Codec); ok {
+	if c, ok := s.ser.hook.(testCodecAPI); ok {
 		return c
 	}
 	return hookCodec{s.ser.hook}
@@ -72,7 +69,7 @@ func cloneNode(n Node) *node {
 	return &node{}
 }
 
-func serializerSetWithHook(c Codec) *SerializerSet {
+func serializerSetWithHook(c testCodecAPI) *SerializerSet {
 	set := NewSerializerSet()
 	if c != nil {
 		set.hook = c
@@ -88,7 +85,7 @@ func (hookCodec) Name() string                      { return "hook" }
 
 // altCodec is a codec other than the fallback, used to provoke a schema
 // mismatch and to check serializer inheritance.
-var altCodec Codec = altFallbackCodec{}
+var altCodec testCodecAPI = altFallbackCodec{}
 
 type altFallbackCodec struct{}
 
@@ -99,24 +96,24 @@ func (altFallbackCodec) Name() string                    { return "alt" }
 var _ = reflect.TypeFor[int]
 
 // withCodec applies a test codec to a node or a store.
-func withCodec(n Node, c Codec) Node {
+func withCodec(n Node, c testCodecAPI) Node {
 	switch v := n.(type) {
 	case *node:
-		return v.WithCodec(c)
+		return v.withTestCodec(c)
 	case *Store:
-		return v.WithCodec(c)
+		return v.withTestCodec(c)
 	default:
 		return n
 	}
 }
 
 // codecOf returns the test codec in effect for a node.
-func codecOf(n Node) Codec {
+func codecOf(n Node) testCodecAPI {
 	if nn, ok := n.(*node); ok {
-		return (&Store{ser: nn.ser}).Codec()
+		return (&Store{ser: nn.ser}).testSerializerOption()
 	}
 	if s, ok := n.(*Store); ok {
-		return s.Codec()
+		return s.testSerializerOption()
 	}
-	return MsgpCodec
+	return testFallbackCodec
 }

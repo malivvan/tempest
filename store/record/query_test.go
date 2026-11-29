@@ -517,7 +517,7 @@ func TestSelectCount(t *testing.T) {
 }
 
 func TestSelectRaw(t *testing.T) {
-	db, cleanup := createDB(t, testCodec(JSONCodec))
+	db, cleanup := createDB(t, testSerializerOption(testFallbackCodec))
 	defer cleanup()
 
 	ctx := context.Background()
@@ -547,7 +547,7 @@ func TestSelectRaw(t *testing.T) {
 }
 
 func TestSelectEach(t *testing.T) {
-	db, cleanup := createDB(t, testCodec(JSONCodec))
+	db, cleanup := createDB(t, testSerializerOption(testFallbackCodec))
 	defer cleanup()
 
 	ctx := context.Background()
@@ -734,7 +734,7 @@ func TestQueryFind_CancellationDuringDecodePreservesDestination(t *testing.T) {
 	scores = append(scores, Score{ID: 999, Value: 999})
 
 	cancelCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: db.Codec()}
+	cc := &cancellationCodec{delegate: db.testSerializerOption()}
 	decodeCount := 0
 	cc.setOnUnmarshal(func() {
 		decodeCount++
@@ -764,7 +764,7 @@ func TestQueryFirst_CancellationDuringDecodePreservesDestination(t *testing.T) {
 	score.Value = 999
 
 	cancelCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: db.Codec()}
+	cc := &cancellationCodec{delegate: db.testSerializerOption()}
 	cc.setOnUnmarshal(cancel)
 
 	err := withCodec(db, cc).Select().First(cancelCtx, &score)
@@ -846,7 +846,7 @@ func TestQueryCount_CancellationReturnsZero(t *testing.T) {
 	}
 
 	cancelCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: db.Codec()}
+	cc := &cancellationCodec{delegate: db.testSerializerOption()}
 	decodeCount := 0
 	cc.setOnUnmarshal(func() {
 		decodeCount++

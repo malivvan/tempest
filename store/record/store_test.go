@@ -35,7 +35,7 @@ func TestNewTempest(t *testing.T) {
 
 	require.Implements(t, (*Node)(nil), db)
 	require.NotNil(t, db.bolt)
-	require.NotNil(t, db.Codec())
+	require.NotNil(t, db.testSerializerOption())
 
 	v, err := db.GetBytes(context.Background(), databaseInfo, "version")
 	require.NoError(t, err)
@@ -53,7 +53,7 @@ func TestNewTempestWithRootAndCodec(t *testing.T) {
 	defer bdb1.Close()
 	db1, err := Open(context.Background(), bdb1, Config{Root: [][]byte{[]byte("a")}, Serializers: serializerSetWithHook(dc)})
 	require.NoError(t, err)
-	require.Equal(t, dc, db1.Codec())
+	require.Equal(t, dc, db1.testSerializerOption())
 	require.Equal(t, bpath("a"), db1.Node.(*node).root)
 
 	err = db1.Save(context.Background(), &SimpleUser{ID: 1})
@@ -64,7 +64,7 @@ func TestNewTempestWithRootAndCodec(t *testing.T) {
 	defer bdb2.Close()
 	db2, err := Open(context.Background(), bdb2, Config{Serializers: serializerSetWithHook(dc)})
 	require.NoError(t, err)
-	require.Equal(t, dc, db2.Codec())
+	require.Equal(t, dc, db2.testSerializerOption())
 }
 
 func TestBBolt(t *testing.T) {
@@ -103,7 +103,7 @@ func TestCodec(t *testing.T) {
 	err = NewSerializerSet().Unmarshal(encoded, u2)
 	require.Nil(t, err)
 	if !reflect.DeepEqual(u1, u2) {
-		t.Fatal("Codec mismatch")
+		t.Fatal("testCodecAPI mismatch")
 	}
 }
 

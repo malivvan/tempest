@@ -110,7 +110,7 @@ func TestProjectJSONTagName(t *testing.T) {
 	require.Zero(t, rows[0].Age)
 }
 
-// plainCodec is a Codec without the ProjectedCodec capability. The fallback
+// plainCodec is a testCodecAPI without the ProjectedCodec capability. The fallback
 // must decode fully and zero the unprojected fields.
 type plainCodec struct{}
 

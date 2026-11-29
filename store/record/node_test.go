@@ -62,9 +62,9 @@ func TestNodeWithCodec(t *testing.T) {
 		n = withCodec(db, altCodec).(*node)
 		n = n.From("e").(*node)
 		require.Equal(t, altCodec, n.ser.hook)
-		o := withCodec(n.From("f"), JSONCodec).(*node)
+		o := withCodec(n.From("f"), testFallbackCodec).(*node)
 		require.Equal(t, altCodec, n.ser.hook)
-		require.Equal(t, JSONCodec, o.ser.hook)
+		require.Equal(t, testFallbackCodec, o.ser.hook)
 	})
 
 	t.Run("CodecCall", func(t *testing.T) {
@@ -147,7 +147,7 @@ type testOpenOption func(*testOpenOptions)
 
 type testOpenOptions struct {
 	root        []string
-	codec       Codec
+	codec       testCodecAPI
 	mode        os.FileMode
 	boltOptions *bolt.Options
 }
@@ -161,8 +161,8 @@ func testRoot(root ...string) testOpenOption {
 	}
 }
 
-// testCodec selects the codec for tests.
-func testCodec(c Codec) testOpenOption {
+// testSerializerOption selects the serializers for tests.
+func testSerializerOption(c testCodecAPI) testOpenOption {
 	return func(opts *testOpenOptions) {
 		opts.codec = c
 	}
@@ -199,7 +199,7 @@ func TestNode_ConsumerCanUseNode(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Exercise Node interface: From, Bucket, Codec, WithCodec.
+	// Exercise Node interface: From, Bucket, testCodecAPI, withTestCodec.
 	var n Node = db.From("tenant", "ns")
 	require.Equal(t, []string{"tenant", "ns"}, n.Bucket())
 

@@ -169,7 +169,7 @@ func TestSave(t *testing.T) {
 		val := bucket.Get(i)
 		require.NotNil(t, val)
 
-		content, err := db.Codec().Marshal(&v)
+		content, err := db.testSerializerOption().Marshal(&v)
 		require.NoError(t, err)
 		require.Equal(t, content, val)
 		return nil

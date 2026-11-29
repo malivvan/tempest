@@ -402,7 +402,7 @@ func TestScanner_CancelledContextReturnsErrorAndNoResults(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 type cancellationCodec struct {
-	delegate    Codec
+	delegate    testCodecAPI
 	mu          sync.Mutex
 	onMarshal   func()
 	onUnmarshal func()
@@ -454,7 +454,7 @@ func TestSave_IndexCancellationRollsBackTransaction(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	cc := &cancellationCodec{delegate: MsgpCodec}
+	cc := &cancellationCodec{delegate: testFallbackCodec}
 	cc.setOnMarshal(func() { cancel() })
 
 	n := withCodec(db, cc).(*node)
@@ -495,7 +495,7 @@ func TestUpdate_CancellationDuringMarshalPreservesRecordAndIndexes(t *testing.T)
 
 	// Update with cancellation during marshal.
 	updateCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: MsgpCodec}
+	cc := &cancellationCodec{delegate: testFallbackCodec}
 	cc.setOnMarshal(func() { cancel() })
 
 	n := withCodec(db, cc).(*node)
@@ -538,7 +538,7 @@ func TestUpdateField_CancellationDuringMarshalPreservesStoredValue(t *testing.T)
 	require.NoError(t, err)
 
 	updateCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: MsgpCodec}
+	cc := &cancellationCodec{delegate: testFallbackCodec}
 	cc.setOnMarshal(func() { cancel() })
 
 	n := withCodec(db, cc).(*node)
@@ -562,7 +562,7 @@ func TestSet_CancellationDuringMarshalDoesNotPersist(t *testing.T) {
 	defer cleanup()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: MsgpCodec}
+	cc := &cancellationCodec{delegate: testFallbackCodec}
 	cc.setOnMarshal(func() { cancel() })
 
 	n := withCodec(db, cc).(*node)
@@ -592,7 +592,7 @@ func TestGet_CancellationDuringUnmarshalPreservesDestination(t *testing.T) {
 
 	// Now read with a codec that cancels during unmarshal.
 	getCtx, cancel := context.WithCancel(context.Background())
-	cc := &cancellationCodec{delegate: MsgpCodec}
+	cc := &cancellationCodec{delegate: testFallbackCodec}
 	cc.setOnUnmarshal(func() { cancel() })
 
 	n := withCodec(db, cc).(*node)

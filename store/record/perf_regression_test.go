@@ -11,19 +11,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// countingCodec delegates to JSONCodec and counts decode calls. It is used to
+// countingCodec delegates to testFallbackCodec and counts decode calls. It is used to
 // prove that paths which do not need record values skip unmarshalling.
 type countingCodec struct {
 	unmarshals atomic.Int64
 }
 
 func (c *countingCodec) Marshal(v interface{}) ([]byte, error) {
-	return JSONCodec.Marshal(v)
+	return testFallbackCodec.Marshal(v)
 }
 
 func (c *countingCodec) Unmarshal(b []byte, v interface{}) error {
 	c.unmarshals.Add(1)
-	return JSONCodec.Unmarshal(b, v)
+	return testFallbackCodec.Unmarshal(b, v)
 }
 
 func (c *countingCodec) Name() string { return "counting-json" }
@@ -31,7 +31,7 @@ func (c *countingCodec) Name() string { return "counting-json" }
 func TestCountAndDeleteDoNotDecodeRecords(t *testing.T) {
 	ctx := context.Background()
 	cc := &countingCodec{}
-	db, cleanup := createDB(t, testCodec(cc))
+	db, cleanup := createDB(t, testSerializerOption(cc))
 	defer cleanup()
 
 	for i := 0; i < 10; i++ {
@@ -59,7 +59,7 @@ func TestCountAndDeleteDoNotDecodeRecords(t *testing.T) {
 func TestCountWithMatcherStillDecodes(t *testing.T) {
 	ctx := context.Background()
 	cc := &countingCodec{}
-	db, cleanup := createDB(t, testCodec(cc))
+	db, cleanup := createDB(t, testSerializerOption(cc))
 	defer cleanup()
 
 	for i := 0; i < 5; i++ {
@@ -208,7 +208,7 @@ type incrementIDRecord struct {
 func TestIncrementTaggedIDUsesDirectKeyPath(t *testing.T) {
 	ctx := context.Background()
 	cc := &countingCodec{}
-	db, cleanup := createDB(t, testCodec(cc))
+	db, cleanup := createDB(t, testSerializerOption(cc))
 	defer cleanup()
 
 	for i := 0; i < 10; i++ {
@@ -244,7 +244,7 @@ func TestIncrementTaggedIDUsesDirectKeyPath(t *testing.T) {
 func TestReIndexDecodesEachRecordOnce(t *testing.T) {
 	ctx := context.Background()
 	cc := &countingCodec{}
-	db, cleanup := createDB(t, testCodec(cc))
+	db, cleanup := createDB(t, testSerializerOption(cc))
 	defer cleanup()
 
 	for i := 0; i < 5; i++ {

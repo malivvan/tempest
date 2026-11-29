@@ -18,7 +18,7 @@ func TestConfigValidateAndNormalize(t *testing.T) {
 	key := testConfigKey()
 
 	require.NoError(t, Config{}.Validate())
-	require.NoError(t, Config{Serializers: serializerSetWithHook(JSONCodec)}.Validate())
+	require.NoError(t, Config{Serializers: serializerSetWithHook(testFallbackCodec)}.Validate())
 	require.NoError(t, Config{Secret: key, EncryptValues: true}.Validate())
 	require.NoError(t, Config{Secret: key, EncryptKeys: true, EncryptMetadata: true}.Validate())
 
@@ -30,9 +30,9 @@ func TestConfigValidateAndNormalize(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got.Serializers)
 
-	got, err = Config{Serializers: serializerSetWithHook(JSONCodec), Secret: key, EncryptValues: true}.Normalize()
+	got, err = Config{Serializers: serializerSetWithHook(testFallbackCodec), Secret: key, EncryptValues: true}.Normalize()
 	require.NoError(t, err)
-	require.Equal(t, JSONCodec, got.Serializers.hook)
+	require.Equal(t, testFallbackCodec, got.Serializers.hook)
 	require.Equal(t, key, got.Secret)
 
 	_, err = Config{Secret: []byte("short"), EncryptValues: true}.Normalize()
