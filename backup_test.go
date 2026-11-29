@@ -68,7 +68,7 @@ func TestBackupFileVerifyAndRestore(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, info.SHA256, manifest.SHA256)
-	require.Equal(t, "2", manifest.Formats[internal.FSTREE])
+	require.Equal(t, "3", manifest.Formats[internal.FSTREE])
 	require.Equal(t, "2", manifest.Formats[internal.SEARCH])
 
 	// The backup opens and holds every store's data.

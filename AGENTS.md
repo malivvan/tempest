@@ -793,7 +793,8 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
   `record.Version` (`"2.0.0"`), `fstree.FormatVersion`, `series.FormatVersion`,
   `vector.CollectionFormatVersion`, `search.FormatVersion`,
   `graphs.FormatVersion`, `object.FormatVersion`, `queues.FormatVersion` and
-  `ledger.FormatVersion`; all are 2 except `record.Version`, which is a string.
+  `ledger.FormatVersion`; `fstree.FormatVersion` moved to 3 when its chunk-hash
+  list became binco, the others are 2, and `record.Version` is a string.
 - `record.Version` is stored in `__database`. Opening a different version returns
   `ErrIncompatibleVersion`; file, series and vector likewise check their persisted
   revision on open and fail closed.

@@ -1,7 +1,6 @@
 package fstree
 
 import (
-	"encoding/binary"
 	"fmt"
 	"sort"
 	"time"
@@ -23,7 +22,7 @@ const (
 	snapshotsBucketName = "snapshots"
 
 	// snapshotManifestVersion is the persisted manifest revision.
-	snapshotManifestVersion = 2
+	snapshotManifestVersion = 3
 
 	// snapshotMetaKey holds the encoded manifest inside a snapshot bucket.
 	snapshotMetaKey = "meta"
@@ -105,32 +104,6 @@ func (b *fsBucket) snapshotsBucket(create bool) (*bolt.Bucket, error) {
 		return b.parent.Bucket([]byte(snapshotsBucketName)), nil
 	}
 	return b.parent.CreateBucketIfNotExists([]byte(snapshotsBucketName))
-}
-
-// encodeChunkHashes packs an ordered content-hash list.
-func encodeChunkHashes(hashes [][32]byte) []byte {
-	out := make([]byte, 8+len(hashes)*32)
-	binary.BigEndian.PutUint64(out[:8], uint64(len(hashes)))
-	for i, h := range hashes {
-		copy(out[8+i*32:8+(i+1)*32], h[:])
-	}
-	return out
-}
-
-// decodeChunkHashes unpacks an ordered content-hash list.
-func decodeChunkHashes(plain []byte) ([][32]byte, error) {
-	if len(plain) < 8 {
-		return nil, fmt.Errorf("fstree: corrupt snapshot chunk list")
-	}
-	count := binary.BigEndian.Uint64(plain[:8])
-	if uint64(len(plain)-8) != count*32 {
-		return nil, fmt.Errorf("fstree: corrupt snapshot chunk list: %d hashes in %d bytes", count, len(plain)-8)
-	}
-	list := make([][32]byte, count)
-	for i := range list {
-		copy(list[i][:], plain[8+i*32:8+(i+1)*32])
-	}
-	return list, nil
 }
 
 // putsnapshotManifest writes the manifest of one snapshot.
