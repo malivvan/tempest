@@ -395,6 +395,16 @@ type Options struct {
 	// bbolt's discard logger, so tempest emits no database paths, keys or
 	// contents by default.
 	Logger bolt.Logger
+
+	// BoltOptions, when non-nil, is the base bbolt configuration for the
+	// handle Open creates. Fields left at their zero value keep bbolt's own zero
+	// value, except that a zero Timeout still falls back to the documented
+	// two-second lock timeout. When nil, DefaultBoltOptions is used unchanged.
+	//
+	// The passthrough fields above (Timeout, InitialMmapSize, MaxSize, Mlock,
+	// NoSync, Logger) are applied on top of whichever base is selected. Treat
+	// the value as read-only: Open copies it before applying those fields.
+	BoltOptions *bolt.Options
 }
 
 // defaultBoltLockTimeout bounds how long Open waits for the exclusive file
@@ -522,6 +532,12 @@ func (o *Options) boltOptions() bolt.Options {
 	opts := DefaultBoltOptions
 	if o == nil {
 		return opts
+	}
+	if o.BoltOptions != nil {
+		opts = *o.BoltOptions
+		if opts.Timeout <= 0 {
+			opts.Timeout = defaultBoltLockTimeout
+		}
 	}
 	if o.Timeout > 0 {
 		opts.Timeout = o.Timeout

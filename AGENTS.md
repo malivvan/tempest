@@ -753,10 +753,12 @@ opens a bbolt handle itself — to hand the same database to `record.Open`,
 is shared by every store in the process: treat it as read-only and copy it
 before changing a field.
 
-`tempest.Options` does not embed `bolt.Options`. It passes through only
-`Timeout`, `InitialMmapSize`, `MaxSize`, `Mlock`, `NoSync` and `Logger`; the zero
-value of each selects the `DefaultBoltOptions` value, and `Options.boltOptions`
-copies the defaults before applying them, so a shared or reused `Options` is
+`tempest.Options` does not embed `bolt.Options`. `Options.BoltOptions`, when
+set, is the base configuration (a zero `Timeout` still falls back to the
+two-second lock timeout); otherwise `DefaultBoltOptions` is the base. It passes
+through only `Timeout`, `InitialMmapSize`, `MaxSize`, `Mlock`, `NoSync` and
+`Logger`; the zero value of each selects the base value, and
+`Options.boltOptions` copies the base before applying them, so a shared or reused `Options` is
 never mutated and a nil `Options` selects them all (the password still has to
 come from somewhere, so nil fails with `ErrInvalidPassword`). A non-positive
 `Timeout` falls back to the default, so bbolt's wait-forever is unreachable

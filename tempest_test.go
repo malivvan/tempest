@@ -291,6 +291,31 @@ func TestDefaultBoltOptions(t *testing.T) {
 // TestBoltOptions checks the mapping from Options onto bbolt.Options: the zero
 // value reproduces DefaultBoltOptions, the passthrough fields override it, and
 // the caller's Options is left untouched.
+func TestBoltOptionsBase(t *testing.T) {
+	base := DefaultBoltOptions
+	base.NoFreelistSync = true
+	base.MaxSize = 1 << 20
+	opts := &Options{Password: "pw", BoltOptions: &base}
+
+	got := opts.boltOptions()
+	require.True(t, got.NoFreelistSync, "BoltOptions must be the base")
+	require.Equal(t, 1<<20, got.MaxSize)
+	// A provided base Timeout is kept.
+	require.Equal(t, DefaultBoltOptions.Timeout, got.Timeout)
+
+	// The passthrough fields still override the base.
+	opts.Timeout = 3 * time.Second
+	opts.NoSync = true
+	got = opts.boltOptions()
+	require.Equal(t, 3*time.Second, got.Timeout)
+	require.True(t, got.NoSync)
+
+	// A zero base Timeout falls back to the documented lock timeout.
+	zero := bolt.Options{}
+	got = (&Options{BoltOptions: &zero}).boltOptions()
+	require.Equal(t, defaultBoltLockTimeout, got.Timeout)
+}
+
 func TestBoltOptions(t *testing.T) {
 	var empty Options
 	require.Equal(t, DefaultBoltOptions, empty.boltOptions())

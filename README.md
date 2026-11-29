@@ -241,7 +241,10 @@ cannot change the store's behaviour quietly. Each field carries a comment in
 `tempest.Options` passes through the settings a caller may reasonably need —
 `Timeout`, `InitialMmapSize`, `MaxSize`, `Mlock`, `NoSync` and `Logger` — and
 every other bbolt setting stays at the default. Their zero values select the
-default, so `&tempest.Options{Password: "..."}` is complete. `NoSync: true`
+default, so `&tempest.Options{Password: "..."}` is complete. To start from a
+custom bbolt configuration, set `Options.BoltOptions`; the passthrough fields
+are then applied on top of it, and a zero `Timeout` still falls back to the
+two-second lock timeout. `NoSync: true`
 trades durability for write speed, while `Mlock` and `InitialMmapSize` tune
 memory rather than consistency. `DefaultBoltOptions` is a variable: copy it
 before changing a field when you open a bbolt handle yourself (for example to
