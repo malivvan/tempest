@@ -393,12 +393,12 @@ expensive to mutate, though reads and lookups remain indexed.
 An inode record has a fixed, hand-written binary layout (`encodeInode` /
 `decodeInode` in `inode.go`): a version byte, the inode number, mode, link count,
 size, three `(seconds, nanoseconds)` timestamps, uid, gid, and the child count
-followed by `name length | name | inode` per child. It is big-endian and exactly
-77 bytes plus the children, and the decoder checks every length against the input
-before using it. A new filesystem records `state/inode_format = "bin1"`, and one
-without the marker is refused with `ErrIncompatibleVersion` rather than decoded
-with the wrong format. A filesystem without its format version is refused the
-same way: there is exactly one on-disk format.
+followed by `name | inode` per child. The record is a versioned binco encoding
+(`inodeRecordVersion = 2`) and the decoder checks every length before using it.
+An inode record with another version byte is refused with
+`ErrIncompatibleVersion` rather than decoded with the wrong format. A
+filesystem without its format version is refused the same way: there is exactly
+one on-disk format.
 
 Snapshots are memory-resident, not durable. Use `CopyToFS` to materialize the
 files you need.

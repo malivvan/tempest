@@ -224,15 +224,13 @@ chunks/       optional independently sealed content chunks
 - `state` records format version 1 and the `FENC` marker when the file system
   is encrypted. A mismatched marker or version fails the open instead of
   guessing.
-- An inode record is a fixed, hand-written binary layout, not a `gob` stream:
-  version byte, ino, mode, nlink, size, three (seconds, nanoseconds) timestamps,
-  uid, gid, child count, then `name length | name | ino` per child — 77 bytes plus
-  the children, big-endian, decoded with every length checked against the input
-  (`encodeInode`/`decodeInode` in `store/fstree/inode.go`). Directory inodes carry
-  no children in the blob because entries live in `dirents`. A new filesystem
-  writes `state/inode_format = "bin1"`, and opening a filesystem without that
-  marker is refused with `ErrIncompatibleVersion` rather than being decoded with
-  the wrong format. The inode layout is an independent axis from
+- An inode record is a versioned binco encoding (`inodeRecordVersion = 2`):
+  version byte, ino, mode, nlink, size, three timestamps, uid, gid, child count,
+  then `name | ino` per child (`encodeInode`/`decodeInode` in
+  `store/fstree/inode.go`). Directory inodes carry no children in the blob
+  because entries live in `dirents`. An inode record with another version byte
+  is refused with `ErrIncompatibleVersion` rather than being decoded with the
+  wrong format. The inode layout is an independent axis from
   `fstree.FormatVersion`, the same way `state/contentTargets` and
   `state/contentGen` are.
 - `state/contentTargets` holds the credential-free content layout when a

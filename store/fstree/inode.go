@@ -9,6 +9,12 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/malivvan/binco"
+	"github.com/malivvan/binco/values"
+	"github.com/malivvan/binco/varint"
+
+	binco2 "github.com/malivvan/tempest/internal/binco"
 )
 
 var errNilNode = errors.New("nil node")
@@ -54,163 +60,192 @@ func (n *iNode) SetAtime(t time.Time) { n.atime = t }
 // SetMtime sets the modification time of the inode.
 func (n *iNode) SetMtime(t time.Time) { n.mtime = t }
 
-// The inode record uses a fixed, hand-written binary layout instead of gob. gob
-// embedded type descriptors in every stream, which made the persisted value
-// larger, opaque to other tools and dependent on Go's reflection rules; this
-// layout is versioned, exact-size and readable from any language.
+// The inode record is a versioned binco encoding. The record is positional and
+// exact-size, so it stays readable from other languages through the binco
+// format, and a new layout bumps inodeRecordVersion instead of being
+// reinterpreted.
 //
-// Version 1, all integers big-endian:
+// Version 2:
 //
-//	 0   1  version      0x01
-//	 1   8  ino          uint64
-//	 9   4  mode         uint32 (os.FileMode bits)
-//	13   8  nlink        uint64
-//	21   8  size         int64
-//	29  12  ctime        int64 seconds | uint32 nanoseconds
-//	41  12  atime        int64 seconds | uint32 nanoseconds
-//	53  12  mtime        int64 seconds | uint32 nanoseconds
-//	65   4  uid          uint32
-//	69   4  gid          uint32
-//	73   4  childCount   uint32
-//	77   …  children     nameLen uint32 | name bytes | ino uint64
+//	version[1] | ino | mode | nlink | size | ctime | atime | mtime |
+//	uid | gid | childCount | (name | ino)...
+//
+// A timestamp is its Unix seconds followed by its nanosecond offset. Children
+// keep their order.
 const (
 	// inodeRecordVersion is the persisted revision of the layout above. An
 	// unknown revision is refused rather than reinterpreted.
-	inodeRecordVersion = 1
-
-	// inodeFixedSize is the encoded size of every field before the children.
-	inodeFixedSize = 77
-
-	// inodeChildMinSize is the smallest possible child record: a zero-length name
-	// and its inode number.
-	inodeChildMinSize = 4 + 8
+	inodeRecordVersion = 2
 )
 
-// appendInodeTime writes one timestamp as seconds and nanoseconds.
-func appendInodeTime(dst []byte, t time.Time) []byte {
-	var buf [12]byte
-	binary.BigEndian.PutUint64(buf[:8], uint64(t.Unix()))
-	binary.BigEndian.PutUint32(buf[8:], uint32(t.Nanosecond()))
-	return append(dst, buf[:]...)
+// inodeBinco serializes one inode record.
+var inodeBinco binco.Serializer[iNode] = inodeCodec{}
+
+type inodeCodec struct{}
+
+func (inodeCodec) Size(n iNode) int {
+	size := 1 + varint.Uint64.Size(n.Ino) + varint.Uint32.Size(uint32(n.Mode)) +
+		varint.Uint64.Size(n.Nlink) + varint.Int64.Size(n.Size)
+	size += inodeTimeSize(n.ctime) + inodeTimeSize(n.atime) + inodeTimeSize(n.mtime)
+	size += varint.Uint32.Size(n.Uid) + varint.Uint32.Size(n.Gid) +
+		varint.Uint64.Size(uint64(len(n.Children)))
+	for _, child := range n.Children {
+		if child == nil {
+			continue
+		}
+		size += values.String.Size(child.Name) + varint.Uint64.Size(child.Ino)
+	}
+	return size
 }
 
-// readInodeTime reads one timestamp, rejecting a nanosecond field outside a
-// second so a corrupt record cannot produce a nonsensical time.
-func readInodeTime(data []byte) (time.Time, error) {
-	if len(data) < 12 {
-		return time.Time{}, fmt.Errorf("fstree: truncated inode timestamp")
-	}
-	sec := int64(binary.BigEndian.Uint64(data[:8]))
-	nano := int64(binary.BigEndian.Uint32(data[8:]))
-	if nano < 0 || nano >= int64(time.Second) {
-		return time.Time{}, fmt.Errorf("fstree: invalid inode timestamp nanoseconds %d", nano)
-	}
-	return time.Unix(sec, nano), nil
+func inodeTimeSize(t time.Time) int {
+	return varint.Int64.Size(t.Unix()) + varint.Uint32.Size(uint32(t.Nanosecond()))
 }
 
-// encodeInode serializes an inode with the layout above. The children keep their
-// order, so the encoding is exact for a given inode and never depends on map
-// iteration.
+func (inodeCodec) Marshal(n iNode, bs []byte) int {
+	bs[0] = inodeRecordVersion
+	off := 1
+	off += varint.Uint64.Marshal(n.Ino, bs[off:])
+	off += varint.Uint32.Marshal(uint32(n.Mode), bs[off:])
+	off += varint.Uint64.Marshal(n.Nlink, bs[off:])
+	off += varint.Int64.Marshal(n.Size, bs[off:])
+	off += marshalInodeTime(n.ctime, bs[off:])
+	off += marshalInodeTime(n.atime, bs[off:])
+	off += marshalInodeTime(n.mtime, bs[off:])
+	off += varint.Uint32.Marshal(n.Uid, bs[off:])
+	off += varint.Uint32.Marshal(n.Gid, bs[off:])
+	off += varint.Uint64.Marshal(uint64(len(n.Children)), bs[off:])
+	for _, child := range n.Children {
+		if child == nil {
+			continue
+		}
+		off += values.String.Marshal(child.Name, bs[off:])
+		off += varint.Uint64.Marshal(child.Ino, bs[off:])
+	}
+	return off
+}
+
+func marshalInodeTime(t time.Time, bs []byte) int {
+	n := varint.Int64.Marshal(t.Unix(), bs)
+	n += varint.Uint32.Marshal(uint32(t.Nanosecond()), bs[n:])
+	return n
+}
+
+func (inodeCodec) Unmarshal(bs []byte) (n iNode, used int, err error) {
+	if len(bs) == 0 {
+		return n, 0, fmt.Errorf("fstree: inode record is empty")
+	}
+	if bs[0] != inodeRecordVersion {
+		return n, 0, fmt.Errorf("%w: inode record version %d, this build reads %d",
+			ErrIncompatibleVersion, bs[0], inodeRecordVersion)
+	}
+	used = 1
+	var n1 int
+	if n.Ino, n1, err = varint.Uint64.Unmarshal(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	var mode uint32
+	if mode, n1, err = varint.Uint32.Unmarshal(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	n.Mode = os.FileMode(mode)
+	if n.Nlink, n1, err = varint.Uint64.Unmarshal(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	if n.Size, n1, err = varint.Int64.Unmarshal(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	if n.ctime, n1, err = unmarshalInodeTime(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	if n.atime, n1, err = unmarshalInodeTime(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	if n.mtime, n1, err = unmarshalInodeTime(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	if n.Uid, n1, err = varint.Uint32.Unmarshal(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	if n.Gid, n1, err = varint.Uint32.Unmarshal(bs[used:]); err != nil {
+		return n, 0, err
+	}
+	used += n1
+	count, n1, err := varint.Uint64.Unmarshal(bs[used:])
+	if err != nil {
+		return n, 0, err
+	}
+	used += n1
+	if count > uint64(len(bs)-used) {
+		return n, 0, fmt.Errorf("fstree: inode record claims %d children in %d bytes", count, len(bs)-used)
+	}
+	if count > 0 {
+		n.Children = make(entries, 0, count)
+		for i := uint64(0); i < count; i++ {
+			name, n1, err := values.String.Unmarshal(bs[used:])
+			if err != nil {
+				return n, 0, fmt.Errorf("fstree: truncated child name: %w", err)
+			}
+			used += n1
+			ino, n1, err := varint.Uint64.Unmarshal(bs[used:])
+			if err != nil {
+				return n, 0, fmt.Errorf("fstree: truncated child inode: %w", err)
+			}
+			used += n1
+			n.Children = append(n.Children, &entry{Name: name, Ino: ino})
+		}
+	}
+	return n, used, nil
+}
+
+func unmarshalInodeTime(bs []byte) (time.Time, int, error) {
+	sec, n, err := varint.Int64.Unmarshal(bs)
+	if err != nil {
+		return time.Time{}, 0, fmt.Errorf("fstree: truncated inode timestamp: %w", err)
+	}
+	nano, n1, err := varint.Uint32.Unmarshal(bs[n:])
+	if err != nil {
+		return time.Time{}, 0, fmt.Errorf("fstree: truncated inode timestamp: %w", err)
+	}
+	if nano >= uint32(time.Second) {
+		return time.Time{}, 0, fmt.Errorf("fstree: invalid inode timestamp nanoseconds %d", nano)
+	}
+	return time.Unix(sec, int64(nano)), n + n1, nil
+}
+
+func (c inodeCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
+
+// encodeInode serializes an inode with the binco layout above. The children
+// keep their order, so the encoding is exact for a given inode.
 func encodeInode(n *iNode) ([]byte, error) {
 	if n == nil {
 		return nil, errNilNode
 	}
-	size := inodeFixedSize
-	for _, child := range n.Children {
-		if child == nil {
-			return nil, fmt.Errorf("fstree: inode %d has a nil child entry", n.Ino)
-		}
-		size += 4 + len(child.Name) + 8
-	}
-
-	dst := make([]byte, 0, size)
-	dst = append(dst, inodeRecordVersion)
-	var buf [8]byte
-	putU64 := func(v uint64) { binary.BigEndian.PutUint64(buf[:], v); dst = append(dst, buf[:]...) }
-	putU32 := func(v uint32) { binary.BigEndian.PutUint32(buf[:4], v); dst = append(dst, buf[:4]...) }
-
-	putU64(n.Ino)
-	putU32(uint32(n.Mode))
-	putU64(n.Nlink)
-	putU64(uint64(n.Size))
-	dst = appendInodeTime(dst, n.ctime)
-	dst = appendInodeTime(dst, n.atime)
-	dst = appendInodeTime(dst, n.mtime)
-	putU32(n.Uid)
-	putU32(n.Gid)
-	putU32(uint32(len(n.Children)))
-	for _, child := range n.Children {
-		putU32(uint32(len(child.Name)))
-		dst = append(dst, child.Name...)
-		putU64(child.Ino)
-	}
-	return dst, nil
+	return binco2.Encode(inodeBinco, *n)
 }
 
 // decodeInode parses an inode record produced by encodeInode. Every length is
-// checked against the input before it is used, so a truncated or hostile record
-// fails with an error instead of a panic or a huge allocation.
+// checked, so a truncated or hostile record fails with an error.
 func decodeInode(data []byte, n *iNode) error {
 	if n == nil {
 		return errNilNode
 	}
-	if len(data) < inodeFixedSize {
-		return fmt.Errorf("fstree: inode record is %d bytes, need at least %d", len(data), inodeFixedSize)
-	}
-	if data[0] != inodeRecordVersion {
-		return fmt.Errorf("%w: inode record version %d, this build reads %d",
-			ErrIncompatibleVersion, data[0], inodeRecordVersion)
-	}
-	off := 1
-	take := func(size int) []byte {
-		out := data[off : off+size]
-		off += size
-		return out
-	}
-	u64 := func() uint64 { return binary.BigEndian.Uint64(take(8)) }
-	u32 := func() uint32 { return binary.BigEndian.Uint32(take(4)) }
-
-	n.Ino = u64()
-	n.Mode = os.FileMode(u32())
-	n.Nlink = u64()
-	n.Size = int64(u64())
-	var err error
-	if n.ctime, err = readInodeTime(take(12)); err != nil {
+	decoded, err := binco2.Decode(inodeBinco, data)
+	if err != nil {
 		return err
 	}
-	if n.atime, err = readInodeTime(take(12)); err != nil {
-		return err
-	}
-	if n.mtime, err = readInodeTime(take(12)); err != nil {
-		return err
-	}
-	n.Uid = u32()
-	n.Gid = u32()
-	childCount := u32()
-
-	remaining := len(data) - off
-	if int(childCount)*inodeChildMinSize > remaining {
-		return fmt.Errorf("fstree: inode record claims %d children in %d bytes", childCount, remaining)
-	}
-	var children entries
-	if childCount > 0 {
-		children = make(entries, 0, childCount)
-		for i := uint32(0); i < childCount; i++ {
-			if len(data)-off < 4 {
-				return fmt.Errorf("fstree: truncated child name length")
-			}
-			nameLen := int(binary.BigEndian.Uint32(take(4)))
-			if nameLen < 0 || len(data)-off < nameLen+8 {
-				return fmt.Errorf("fstree: child name of %d bytes exceeds the record", nameLen)
-			}
-			name := string(take(nameLen))
-			children = append(children, &entry{Name: name, Ino: u64()})
-		}
-	}
-	if off != len(data) {
-		return fmt.Errorf("fstree: %d trailing bytes after the inode record", len(data)-off)
-	}
-	n.Children = children
+	*n = decoded
 	return nil
 }
 
