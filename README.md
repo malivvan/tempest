@@ -6,8 +6,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 tempest is a self-contained, encrypted storage toolkit built on
-[BoltDB](https://github.com/etcd-io/bbolt). One database file, one password, and
-stores you can use together or on their own:
+[BoltDB](https://github.com/etcd-io/bbolt). One database file, any number of
+accounts and schemas, and stores you can use together or on their own:
 
 - **`record`** — a structured record store with indexes, unique constraints, a
   matcher-based query API, and callback-managed transactions.
@@ -21,10 +21,12 @@ stores you can use together or on their own:
 - **`graphs`** — an independent bitemporal property-graph store.
 - **`object`** — an independent flat object store with buckets and atomic puts.
 
-The root `tempest` package opens a single bbolt file behind one password, derives
-a separate key for each store, and exposes them through `Record()`, `Fstree()`, `Series()`, `Vector()`,
-`Search()`, `Graphs()` and `Objects()`. Each accessor accepts optional
-bucket-path segments that select a rooted view of the already-open store. Every store can also be used directly with its own `*bolt.DB`.
+The root `tempest` package opens a single bbolt file through an account, holds
+the unwrapped master key, and exposes each schema's stores through
+`Record(schema)`, `Fstree(schema)`, `Series(schema)`, `Vector(schema)`,
+`Search(schema)`, `Graphs(schema)` and `Objects(schema)`. A `nil` schema selects
+the default one; `CreateSchema` adds a namespace with its own keys and optional
+bucket path. Every store can also be used directly with its own `*bolt.DB`.
 
 ## Table of contents
 
@@ -54,8 +56,9 @@ bucket-path segments that select a rooted view of the already-open store. Every 
 
 ## Features
 
-- **One file, one password.** Argon2id stretches the password; SLIP-0021
-  domain separation derives one independent key per sub-store.
+- **One file, many accounts and schemas.** Each account password derives a KEK
+  that unwraps the master key; each schema's seed derives independent per-store
+  keys, and the zero value of `Options.Encrypt`/`Options.Trace` means "all".
 - **Encryption is built in, not bolted on.** XChaCha20-Poly1305 seals records,
   files, points and documents; deterministic AES-SIV keeps exact lookups working
   when keys themselves must be hidden.
@@ -1726,7 +1729,7 @@ an existing destination is replaced (`BackupTo` always replaces).
 `Migrate` applies application schema steps in one cross-store transaction:
 
 ```go
-err := store.Migrate(ctx, tempest.Schema{
+err := store.Migrate(ctx, tempest.MigrationSchema{
 	Version: 2,
 	Steps: []tempest.Step{
 		{From: 0, To: 1, Apply: func(ctx context.Context, tx *tempest.Tx) error {
@@ -1762,7 +1765,7 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
 })
 ```
 
-- The container is newline-delimited JSON, version 2: a header, then one framed
+- The container is newline-delimited JSON, version 1: a header, then one framed
   section per store (`section.begin` … `section.end`, each end carrying the
   section's record count and its own SHA-256), one record per line, and a footer
   with the total record count, the payload checksum and the section manifest.

@@ -16,9 +16,9 @@ store write ──commit──▶ ledger.Record(Entry)
                     PrevHash = SHA-256(encode(prev)) ───────┘
 ```
 
-- **Authenticity.** Each event is signed with an Ed25519 key derived from the
-  store password (SLIP-0010, one key per sub-store). An event cannot be forged
-  or silently altered without the key.
+- **Authenticity.** Each event names the account, its Ed25519 identity and the
+  schema, and is signed with that account identity. An event cannot be forged or
+  silently altered without the key.
 - **Interior integrity.** Every event carries `PrevHash`, the SHA-256 of the
   previous encoded event. Deleting, reordering or inserting an interior event
   breaks a hash and fails verification.
@@ -93,8 +93,8 @@ The `ledger` package works on any `*bolt.DB`, so a store opened without the root
 package can use it too:
 
 ```go
-pub, priv, err := ledger.DeriveKey(seed, "m/0'") // seed = 32-byte Argon2id output
-rec, err := ledger.NewRecorder(bdb, map[string]ed25519.PrivateKey{ledger.StoreRecord: priv})
+_, identity, err := ledger.DeriveKey(seed, "m/0'") // seed = 32-byte Argon2id output
+rec, err := ledger.NewRecorder(bdb, identity, "owner", "default")
 
 err = rec.Record(ledger.Entry{
 	Store:  ledger.StoreRecord,
@@ -103,7 +103,10 @@ err = rec.Record(ledger.Entry{
 	Digest: sha256sum(payload),
 })
 
-res, err := ledger.Verify(bdb, map[string]ed25519.PublicKey{ledger.StoreRecord: pub})
+// The authorizer decides whether the event's identity may write its schema.
+res, err := ledger.Verify(bdb, func(identity ed25519.PublicKey, schema string) bool {
+	return true // replace with the grant check
+})
 ```
 
 `Record` opens its own short write transaction: it reads the head, computes the
@@ -112,22 +115,20 @@ updates the head. bbolt serializes writers, so the sequence stays correct under
 concurrent store writes. `Record` must be called **after** the store's write
 has committed, never inside a store transaction.
 
-## Key derivation
+## Identity and authorization
 
-The signing keys hang off the same Argon2id seed that produces the encryption
-keys, using SLIP-0010 hardened paths:
+Events are signed with the authenticated account's identity key, derived from
+the password at the SLIP-0010 hardened path `m/0'`. The password never touches
+the ledger: `system.Authenticate` unwraps the master and the session hands the
+identity key to the recorder.
 
-| Store | Path |
-|-------|------|
-| record (`record`) | `m/0'` |
-| file (`fstree`) | `m/1'` |
-| series (`series`) | `m/2'` |
-| vector (`vector`) | `m/3'` |
-
-SLIP-0010 and SLIP-0021 are domain-separated (different HMAC keys), so deriving
-signing keys and encryption keys from one seed does not couple them. No separate
-trace canary is needed: the existing encryption canary already proves the seed,
-and therefore the derived trace keys, is correct.
+Each event carries the account name, the signing identity and the schema.
+`Verify` first asks an `Authorizer` whether that identity may write the event's
+schema (the root builds it from the verified grant records, including the
+identities an account used before a password change), then checks the signature
+against the identity the event names. A revoked write grant therefore makes the
+trail unverifiable for that identity, and a signature from another key fails
+even when it is authorized.
 
 ## What is recorded
 

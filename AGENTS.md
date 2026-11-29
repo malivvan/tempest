@@ -52,7 +52,7 @@ and `blake2b` sub-packages). Do not nest a helper inside `store/` again.
 The root package creates one bbolt database with this top-level shape:
 
 ```text
-system/                    unencrypted configuration record
+system/                    header, accounts, grants and schema registry
 record/                    record store root bucket
 fstree/                    fstree store root bucket
 series/                    series store root bucket
@@ -63,23 +63,22 @@ object/                    flat object store root bucket
 events/                    append-only event-stream store root bucket
 queues/                    durable job and lease registry root bucket
 ledger/                    trace log (created only when tracing is enabled)
-partitions/<id>/<store>    one key domain per partition (created on demand)
 ```
 
 The names come from the `internal` registry (`internal.RECORD`,
 `internal.FSTREE`, `internal.SERIES`, `internal.VECTOR`, `internal.SEARCH`, `internal.GRAPHS`,
-`internal.OBJECT`, `internal.EVENTS`, `internal.QUEUES`, `internal.SYSTEM`, `internal.LEDGER`,
-`internal.PARTITIONS`). They are the persisted bucket
-names, so they are part of the on-disk format and do not change; the registry is
+`internal.OBJECT`, `internal.EVENTS`, `internal.QUEUES`, `internal.SYSTEM`, `internal.LEDGER`).
+They are the persisted bucket names, so they are part of the on-disk format and do not change; the registry is
 internal, but the strings are documented here for tools that read a database
 directly. The store packages own no root name of their own. The no-argument
 accessors use these buckets; passing explicit path segments selects a different
 root.
 
-`system/Metadata` contains the Argon2id salt and cost parameters, the
-encryption flags, and a sealed canary. It is the only record that must be read
-before any key exists. See [Encryption internals](#encryption-internals) for the
-key pipeline.
+`system/header` is the only record that must be read before any key exists: it
+names the default schema and the administrator public key. The account and
+schema registries (`system/accounts`, `system/grants`, `system/schemas`) are
+sealed with the master key. See [Encryption internals](#encryption-internals)
+for the key pipeline.
 
 Each sub-store is opened under its own root bucket, so names cannot collide
 with application buckets. A store used directly can choose any root path, or
@@ -168,62 +167,39 @@ forbidden, so a scoped store cannot be used to probe another scope's IDs. Search
 and object do the same (`ErrNotFound`/`os.ErrNotExist`). The predicate is shared
 by every store, so one `scope.With` context drives a cross-store write.
 
-### Partitions and crypto-shredding
+### Schemas, accounts and crypto-shredding
 
-A partition is a key domain inside one database: its own random 32-byte data key
-(DEK), its own per-store keys derived from it, and its own bucket subtree.
+A schema is a key domain and a namespace inside one database: its own random
+32-byte seed, its own per-store keys derived from that seed, and an optional
+bucket path. Partitions are gone; a schema with a path is the same mechanism.
 
 ```text
-system/Partitions/<id>        sealed registry record (version, key id, DEK,
-                              tombstone flag, created-at, staged rotation key)
-partitions/<id>/record        the partition's record store root
-partitions/<id>/fstree        …and every other store, under partition keys
-partitions/<id>/<store>
+system/header                 plaintext: magic TEMP | version | default schema
+                              | administrator public key
+system/accounts/<username>    plaintext head (salt, KDF costs, identity,
+                              origin rules) + KEK-wrapped master key
+system/grants/<username>      master-sealed, administrator-signed grant record
+system/schemas/<name>         master-sealed: wrapped seed, attestation key, path
 ```
 
-- `Store.Partition(id, PartitionOptions{Create})` reads (or creates) the registry
-  record, derives the partition's key set with `system.DeriveFromSeed` — the same
-  SLIP-0021 labels the password path uses, under the DEK instead — and opens
-  every sub-store with those keys under `partitions/<id>/<store>`. The returned
-  `*Store` is an ordinary store: `Record()`, `Fstree()`, `Search()` and the rest
-  behave as they do on the main store. It shares the parent's bbolt handle,
-  never closes it, and carries no trace sink.
-- The registry record is sealed with the canary key, so the DEK is never
-  plaintext at rest. `KeyID` is a digest of the DEK: it identifies a key for an
-  audit or a backup manifest without revealing it.
-- Isolation is structural and cryptographic: a partition's values live under its
-  own buckets *and* are sealed with keys derived from its own DEK, so the main
-  store or another partition cannot read them; decryption fails with
-  `crypto.ErrAuthFailed` rather than returning data.
-- `Store.DropPartition(ctx, id, shred)` with `shred` set replaces the registry
-  record with a tombstone that keeps the id and key id but no key material. Every
-  value written under that partition becomes permanently unreadable while its
-  bytes stay on disk, and the id cannot be reused (a new partition under the same
-  id would put new data beside the old ciphertext). Without `shred` it deletes
-  the `partitions/<id>` subtree and the registry entry, which physically removes
-  the data and frees the id.
-- A partition view a caller still holds after a drop keeps working from the key
-  it already derived until it is closed; its writes are unreadable afterwards.
-  Close views before dropping.
-- A store that never calls `Partition` keeps its exact previous layout: no
-  `partitions/` bucket and no `system/Partitions` registry.
-- `Store.RotatePartition(ctx, id)` (and `PartitionOptions.Rotate`) re-keys one
-  partition and nothing else. The registry stages the next data key
-  (`NextDEK`/`NextKeyID`) and `RotateStep`, the number of sub-stores already
-  re-keyed in `rotateTargets` order; the driver opens the partition with the
-  current key and the staged key as a fallback, skips the stores before the step,
-  `RotateAll`s the rest, and commits `RotateStep` after each one. The staged key
-  becomes live only in `CommitPartitionKey`, so a crash resumes at the next store
-  instead of leaving the partition split across two keys. Opening a record with a
-  pending key finishes the rotation before serving reads.
-- The partition path never needs to *detect* which key a store is on, and that is
-  deliberate: each store's SIV name cipher is derived from one key, so a
-  fallback keychain helps values only. The recorded step is the source of truth;
-  values of stores that are already re-keyed stay readable through
-  `Config.SecretFallbacks` because `__database`-style markers are sealed values.
-- Rotation is partition-local: the main store's key and every other partition's
-  key are untouched, so a `RotatePartition` never needs the main password and
-  never touches the trace log (partitions are not traced).
+- `tempest.Open` bootstraps the first account when the database has no header:
+  it generates the master key, creates the default schema, creates the owner
+  account and signs its grants. An existing database authenticates the account
+  and unwraps the master key from its record.
+- `Stores hold schema-derived keys. `Store.Record(schema)` and the other
+  accessors open that schema's sub-stores lazily; `nil` selects the default.
+  `Store.Schema(name)`, `Store.Schemas()` and `Store.CreateSchema(name, path…)`
+  expose the registry. A schema's data lives under its path, or under the
+  conventional roots when it has none.
+- Grants are one record per account, sealed with the master and signed by the
+  administrator identity key. `Session.CanRead`/`CanWrite` consult them, and
+  the trace verifier treats a write grant as a requirement.
+- Crypto-shredding is `system.DropSchema(name, shred: true)`: it destroys the
+  wrapped seed and keeps a tombstone that refuses the name. Without `shred` the
+  record is deleted and the name may be reused; the caller removes the data.
+- A schema seed is the input to `system.DeriveFromSeed`, so destroying it makes
+  every value written under the schema permanently unreadable while the bytes
+  stay on disk.
 
 ### fstree layout
 
@@ -259,10 +235,9 @@ chunks/       optional independently sealed content chunks
   `fstree.FormatVersion`, the same way `state/contentTargets` and
   `state/contentGen` are.
 - `state/contentTargets` holds the credential-free content layout when a
-  filesystem outsources its content (`OpenWithContentTargets`). That layout
-  raises the format revision to `FormatVersionOutsourced` (2), which this build
-  accepts and older builds refuse; `Store.Open` restores the backend, and a
-  different layout is refused.
+  filesystem outsources its content (`OpenWithContentTargets`). The layout is
+  part of v1; `Store.Open` restores the backend, and a different layout is
+  refused.
 - `state/contentGen` names the live generation of the external content tree
   (`g1`, `g2`, …): the target-side name of a file is `/<gen>/<XX>/<inode hex>`.
   The record is absent for a filesystem that was never rotated, which keeps the
@@ -281,8 +256,7 @@ chunks/       optional independently sealed content chunks
   snapshots are a different thing: `Store.CreateSnapshot` persists one bucket per
   snapshot under `snapshots/` (inodes, the `dirents` directory index, symlink
   targets, the ordered content hashes per inode, and a sealed manifest), pins the
-  chunks it references with `bumpChunkRef`, and raises the filesystem to
-  `FormatVersionSnapshots` (3) on the first one. They need `Config.Dedup`
+  chunks it references with `bumpChunkRef`. They need `Config.Dedup`
   (content-addressed chunks) and return `ErrSnapshotUnsupported` otherwise.
   `RestoreSnapshot` releases the live chunk references, restores the snapshot's
   state and takes its references again; `FileHistory` walks each snapshot's own
@@ -467,10 +441,8 @@ Inside the configured root, one bucket per graph:
   `float64` domain and instants as UnixNano, all tagged so the byte order is the
   natural order. That is what makes `RangeNodesByProperty` an index seek rather
   than a filter. Values without an order (maps, slices) are not indexable.
-- Declaring the first index raises the graph-store revision to
-  `FormatVersionIndexed` (2); a graph without indexes keeps revision 1, and an
-  older build refuses revision 2 instead of ignoring the index. An encrypted
-  graph refuses index creation with `ErrIndexEncrypted`: index keys would hold
+- Property indexes are part of the single graph-store v1. An encrypted graph
+  refuses index creation with `ErrIndexEncrypted`: index keys would hold
   property values in the clear, which the sealed records deliberately hide.
 - `MigrateFromRecord` copies a graph from the legacy record-backed layout,
   including closed versions, into the independent store. The legacy layout has no
@@ -577,9 +549,8 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
 - The credential-free target list is persisted under `__content_targets__` in the
   object root and replayed on open. A store with outsourced content fails closed
   without it (`ErrContentTargetsRequired`) or with a different layout
-  (`ErrInvalidConfig`), and the outsourced layout writes
-  `FormatVersionOutsourced` (4) so an older build refuses it instead of reading
-  empty objects. Credentials are never persisted.
+  (`ErrInvalidConfig`). The outsourced layout is part of v1. Credentials are
+  never persisted.
 - `__content_gen__` names the live generation of the outsourced content tree.
   `RotateAll` re-keys it: each object is read from the target, opened, sealed
   with the next key and written under the next generation, then the records, the
@@ -1080,37 +1051,39 @@ implementation contracts that must not drift.
 
 ### Key derivation
 
-A tempest password never reaches the database. When the root `tempest` package
-creates a store it performs this pipeline:
+A tempest password never reaches the database, and no single password opens a
+database. The hierarchy is:
 
 ```text
-password
-   │  Argon2id(salt, time, memory, threads)
+account password
+   │  Argon2id(account salt, cost)
    ▼
-32-byte seed
-   │  SLIP-0021 master node
-   ▼
-master key
-   ├── tempest/canary/v1  → canary key
-   ├── tempest/db/v1      → record store key
-   ├── tempest/fs/v1      → fstree store key
-   ├── tempest/ts/v1      → series store key
-   ├── tempest/vec/v1     → vector store key
-   └── tempest/fts/v1     → search store key
+account seed
+   ├── SLIP-0021 tempest/account/kek/v1  → KEK (wraps the master key)
+   └── SLIP-10  m/0'                     → account ed25519 identity
+
+master key M (random 32 B, once per database)
+   ├── XChaCha20(M, schema seed)         → every schema's wrapped seed
+   └── XChaCha20(KEK, M)                 → each account's wrapped master
+
+schema seed (random 32 B)
+   └── system.DeriveFromSeed
+        ├── SLIP-0021 tempest/<store>/v1 → per-store AEAD key
+        └── SLIP-10  m/0'…m/7'           → per-store signing keys and the
+                                           m/7' schema attestation key
 ```
 
-- The salt is 16 random bytes (`tempest.SaltSize`) generated for each new store.
-- Argon2id produces a 32-byte seed (`tempest.KeySize`). The default parameters
-  follow RFC 9106's second recommendation: `t=3`, `m=64 MiB`, `p=4`.
-- SLIP-0021 derives independent child keys. Compromise of one sub-store key
-  does not expose the others. Full-text values reuse the record encryption
-  flag, under their own `tempest/fts/v1` key.
+- The salt and cost parameters of each account are stored in that account's
+  plaintext head, since they are needed before the KEK exists.
+- A wrong password fails the XChaCha20 open of the wrapped master with
+  `crypto.ErrAuthFailed`, so authentication and decryption are one operation.
+  An unknown username runs the same KDF and a failing open, so the two cases
+  are indistinguishable.
+- Deterministic AES-SIV domains bind the schema, the store and the sub-domain:
+  `tempest/<store>/siv/<schema>/<domain>/v1`. Two schemas can never derive the
+  same name ciphertext.
 - Temporary byte slices are wiped after use. The password is a Go string and
   cannot be reliably wiped from memory; keep it out of long-lived state.
-
-The salt and cost parameters are stored in an unencrypted metadata record, since
-they are needed before any key exists. The metadata record has a fixed layout:
-salt, KDF parameters, encryption flags, and a sealed canary.
 
 ### KDF parameter sets
 
@@ -1125,18 +1098,15 @@ parameters before deriving a key, and caps them at `t=100`, `m=1 GiB`,
 `p=64`, with `m >= 8*p`, so a tampered metadata record cannot force an
 unbounded Argon2id allocation.
 
-### The canary
+### Authentication and the wrapped master
 
-Every store contains a canary: `"tempest/canary/v1/0x<flags>"` sealed with the
-canary key. Opening the store decrypts it and compares the result. This proves:
-
-- the password derives the expected key, and
-- the persisted encryption flags are the ones the canary was sealed with.
-
-Because the flags are part of the authenticated plaintext, flipping a flag in
-the metadata record causes an authentication failure instead of silently
-opening the store in a different mode. The canary exists for plaintext stores
-too, which is why a password is required even when encryption is disabled.
+There is no single store canary. Each account record carries
+`wrapped_master = XChaCha20(KEK, M)`: opening it proves the password derives the
+KEK and the record is authentic. The header's administrator public key makes
+the grant records tamper-evident, and the account record's plaintext head is
+bound to the sealed body by the username and version checks. A plaintext store
+is still protected by its account: the password is required even when no value
+is sealed.
 
 ### Ciphertext format
 
@@ -1233,32 +1203,23 @@ There is no plaintext ↔ encrypted in-place migration. Export and re-import.
   `Store.Rotate` (see "Root rotation" below); raw-key rotation stays a sub-store
   operation because the root can only reopen what a password derives.
 
-### Root rotation
+### Account rotation
 
-`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, Verify})` re-keys
-the whole database. It takes `txMu` with `TryLock` (so it refuses inside a
-transaction with `ErrRotateInTransaction` instead of deadlocking) and holds
-`mu` for reading while it runs.
+`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, Verify})` changes
+the password of the administrator account the store is open as. It takes `txMu`
+with `TryLock` (refusing inside a transaction with `ErrRotateInTransaction`),
+proves the current password, and then, in one transaction, writes a new account
+record (fresh salt, new KEK and identity, the same wrapped master), updates the
+header's administrator key and re-signs every grant record with the new
+identity. Events signed by the previous identity stay verifiable because the
+account keeps `PreviousIdentities`.
 
-The sequence is what makes it crash-safe:
-
-1. Derive and verify the current keys from `CurrentPassword`, then derive the
-   next keys from `NewPassword` under a fresh salt with the persisted Argon2id
-   costs.
-2. Write a pending rotation record (`system.EncodeRotation`) holding the next
-   header and both key sets, sealed once under each canary key so either
-   password can open it.
-3. `RotateAll` every encrypted sub-store, re-sign the ledger with
-   `ledger.ReSign` (signatures only: the signed bytes, the chain and the tip are
-   untouched), then `system.CommitRotation`, which writes the new header and
-   deletes the record in one transaction.
-4. `adoptKeys` swaps the recorder and the verification keys in the running
-   store. Trace sinks are a `traceForwarder` that reads the current recorder per
-   call precisely so sub-stores follow that swap.
-
-`Open` finishes an interrupted rotation: `openSubStore` tries the key in force
-and falls back to the pending record's other key, `completePendingRotation`
-re-keys the stores that are still on the previous key, re-signs and commits.
+The master key and every schema seed do not change, so no stored value is
+re-encrypted. Rotating the master `M` itself is not offered: every account
+stores `XChaCha20(KEK, M)` and the KEKs exist only while their passwords are
+supplied, so re-wrapping `M` needs every account's password. A non-administrator
+account cannot be rotated through this API because its grant record names its
+identity and re-signing it needs the administrator key.
 
 ### Quotas and export containers
 
@@ -1267,7 +1228,7 @@ per-bucket usage (`checkQuotaTx`, shared with `Store.Stats`) after the callback
 and the staged vector flush, so the write that would cross a limit rolls back
 with `ErrQuotaExceeded`. Direct sub-store writes are not intercepted.
 
-The export container is version 2 (`exportVersion`, not a store format): a
+The export container is version 1 (`exportVersion`, not a store format): a
 header, one framed section per store (`section.begin`/`section.end` with a
 per-section record count and SHA-256), and a footer with the payload checksum
 and the section manifest. `ExportFile` writes it atomically and, with
@@ -1281,7 +1242,7 @@ verifies every section before applying its records.
 
 `Store.Migrate` applies a `Schema` of ordered `Step`s inside one
 `WriteTransaction`; the application version lives in its own top-level
-`tempest.schema` bucket (8-byte big-endian), not in `system/Metadata`, so
+`tempest.schema` bucket (8-byte big-endian), not in the system header, so
 existing stores keep opening. Steps must be contiguous, end at `Schema.Version`
 and be deterministic/idempotent. A newer stored version fails with
 `ErrSchemaTooNew`; malformed plans fail with `ErrInvalidSchema`. The version is

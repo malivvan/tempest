@@ -599,11 +599,11 @@ func decodeAccountRecord(username string, raw []byte) (Account, error) {
 		return Account{}, fmt.Errorf("%w: decode %s body: %v", ErrCorruptStore, username, err)
 	}
 	rec := Account{
-		Username:   head.Username,
-		Salt:       head.Salt,
-		KDFTime:    head.KDFTime,
-		KDFMemory:  head.KDFMemory,
-		KDFThreads: head.KDFThreads,
+		Username:           head.Username,
+		Salt:               head.Salt,
+		KDFTime:            head.KDFTime,
+		KDFMemory:          head.KDFMemory,
+		KDFThreads:         head.KDFThreads,
 		Identity:           head.Identity,
 		Origins:            head.Origins,
 		Wrapped:            body.Wrapped,

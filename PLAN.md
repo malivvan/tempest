@@ -708,6 +708,16 @@ account involvement and is the documented next step if it is required.
 
 ## 11. Phase 7 — documentation
 
+**Status:** done. README.md now describes accounts, schemas and the
+`Record(schema)` accessors, names XChaCha20-Poly1305 and the zero-value
+Encrypt/Trace semantics, and uses `MigrationSchema` for application migrations.
+AGENTS.md documents the header/accounts/grants/schemas layout, the
+master/KEK/schema key hierarchy, the schema-scoped SIV domains, the
+per-account-identity ledger, the account-password rotation and the single-v1
+format. store/system/README.md and store/ledger/README.md are rewritten for the
+account and identity model. The per-store package guides and the migration and
+export sections were updated where they named the removed APIs.
+
 Update in the same change, per the doc conventions:
 
 - `README.md`: new "Authentication, accounts and schemas" section (multi-account
