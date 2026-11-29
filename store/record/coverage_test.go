@@ -2,11 +2,12 @@ package record
 
 import (
 	"context"
+	"github.com/stretchr/testify/require"
 	"reflect"
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
+
+// merged from coverage_type_store_test.go
 
 type uninitializedRecord struct {
 	ID   int `tempest:"id"`

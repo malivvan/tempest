@@ -2,9 +2,10 @@ package series
 
 import (
 	"context"
-
 	bolt "go.etcd.io/bbolt"
 )
+
+// merged from root_test_helper_test.go
 
 // openStore keeps the old root-argument shape for tests while the production
 // API takes the root in Config.

@@ -3,10 +3,11 @@ package record
 import (
 	"context"
 	"errors"
-	"testing"
-
 	"github.com/stretchr/testify/require"
+	"testing"
 )
+
+// merged from list_index_regression_test.go
 
 type listKeyRec struct {
 	ID  int    `tempest:"id"`

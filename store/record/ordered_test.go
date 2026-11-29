@@ -2,11 +2,12 @@ package record
 
 import (
 	"context"
-	"testing"
-
 	"github.com/malivvan/tempest/store/record/q"
 	"github.com/stretchr/testify/require"
+	"testing"
 )
+
+// merged from ordered_filter_regression_test.go
 
 // An ordered query with a matcher must return only matching records. This is
 // the regression for a port of tempest's graph: selecting FromNodeID = "a" with

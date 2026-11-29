@@ -3,15 +3,16 @@ package record
 import (
 	"context"
 	"errors"
-	"path/filepath"
-	"strings"
-	"testing"
-
 	"github.com/malivvan/tempest/store/record/index"
 	"github.com/malivvan/tempest/store/record/q"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
+	"path/filepath"
+	"strings"
+	"testing"
 )
+
+// merged from operation_wrapping_edgecases_test.go
 
 // ============================================================================
 // Operation wrapping edge-case tests
