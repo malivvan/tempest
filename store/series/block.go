@@ -227,10 +227,6 @@ func (s *Store) openBlock(raw []byte) ([]Point, error) {
 	return points, err
 }
 
-// blockSummarySize is the encoded size of a blockSummary: an int64 count
-// followed by five float64 values.
-const blockSummarySize = 8 + 5*8
-
 // blockSummary is the per-block aggregate stored alongside the points. It lets
 // a compatible Aggregate answer from the summary instead of decoding every
 // point.
@@ -270,15 +266,6 @@ func summarize(points []Point) blockSummary {
 // packSummary encodes a block summary with the binco summary codec.
 func packSummary(s blockSummary) []byte {
 	return binco.Encode(summaryBinco, s)
-}
-
-// unpackSummary decodes a summary produced by packSummary.
-func unpackSummary(data []byte) (blockSummary, error) {
-	s, err := binco.DecodeExact(summaryBinco, data)
-	if err != nil {
-		return blockSummary{}, err
-	}
-	return s, nil
 }
 
 // encodeBlock builds the stored block value: the summary followed by the point

@@ -426,13 +426,6 @@ func (c storedPointCodec) Skip(bs []byte) (int, error) {
 	return n, err
 }
 
-func valueSize(v *Value) int {
-	if v == nil {
-		return 1
-	}
-	return valueBinco.Size(*v)
-}
-
 func appendValue(dst []byte, v Value) []byte {
 	return append(dst, binco.Encode(valueBinco, v)...)
 }

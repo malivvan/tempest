@@ -558,8 +558,9 @@ col, err := vstore.NewCollectionWithOptions(vector.CollectionOptions{
 
 ## Persistence format
 
-- Point values use the hand-written positional format in `store/vector/binary.go`.
-  Payload keys are sorted, so identical points encode identically.
+- Point values use the binco positional format in `store/vector/binary.go`.
+  Floats are fixed-width, payload and named-vector maps are sorted, and
+  identical points encode identically.
 - Collection metadata stores the format version and schema fingerprints.
   Reopening detects a reordered or incompatible schema instead of misreading old
   blobs.

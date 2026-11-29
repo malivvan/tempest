@@ -390,11 +390,10 @@ optional `chunks`/`dirents` buckets. A directory's children live in the
 touches that index plus the directory inode; a very wide directory is still
 expensive to mutate, though reads and lookups remain indexed.
 
-An inode record has a fixed, hand-written binary layout (`encodeInode` /
-`decodeInode` in `inode.go`): a version byte, the inode number, mode, link count,
-size, three `(seconds, nanoseconds)` timestamps, uid, gid, and the child count
-followed by `name | inode` per child. The record is a versioned binco encoding
-(`inodeRecordVersion = 2`) and the decoder checks every length before using it.
+An inode record is a versioned binco encoding (`encodeInode` / `decodeInode` in
+`inode.go`): a version byte, the inode number, mode, link count, size, three
+timestamps, uid, gid, and the child count followed by `name | inode` per child.
+The decoder checks every length before using it (`inodeRecordVersion = 2`).
 An inode record with another version byte is refused with
 `ErrIncompatibleVersion` rather than decoded with the wrong format. A
 filesystem without its format version is refused the same way: there is exactly
