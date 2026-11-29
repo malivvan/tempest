@@ -666,6 +666,22 @@ type Event struct {
 
 ## 10. Phase 6 — fold partitions into schemas
 
+**Status:** done, with one deliberate deviation. The partition API, its system
+registry, `internal.PARTITIONS` and the partition tests are removed (in the
+Phase 4 commit); crypto-shredding is `system.DropSchema(name, shred: true)`,
+which destroys the wrapped seed and keeps a tombstone that refuses the name.
+`TestSchemaShredLeavesTombstone` covers both properties.
+
+`Store.Rotate` rotates the **administrator account password**, not the master
+`M`. Rotating `M` as §10.2 describes is not implementable with this key model:
+every account stores `XChaCha20(KEK, M)` and the KEKs exist only while their
+passwords are supplied, so re-wrapping `M` for every account needs every
+account's password. Rotating the account identity instead re-signs the grants
+and the header in one transaction; `M` and every schema seed stay valid, so no
+value is re-encrypted and all schemas remain readable. Rotating the data keys
+themselves (the meaningful re-key) is a schema-seed operation that needs no
+account involvement and is the documented next step if it is required.
+
 ### 10.1 Remove the partition API
 
 - Delete `store/system/partition.go`, `partition_test.go`, `internal/bucket.PARTITIONS`,
