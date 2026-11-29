@@ -75,11 +75,11 @@ func (s *Store) Rotate(ctx context.Context, opts RotateOptions) error {
 	}
 
 	oldSeed, err := system.DeriveStoreSeed(s.header.Secret[:], opts.CurrentPassword, s.header.Salt,
-		s.header.KDFTime, s.header.KDFMemory, s.header.KDFThreads)
+		s.header.KDFTime, s.header.KDFMemory, s.header.KDFThreads, s.platform)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidPassword, err)
 	}
-	if err := system.VerifyStoreCanary(oldSeed, s.header.Password, s.header.Canary); err != nil {
+	if err := system.VerifyStoreCanary(oldSeed, s.header.Password, s.header.Platform, s.header.Canary); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidPassword, err)
 	}
 	if opts.Verify {
@@ -99,7 +99,7 @@ func (s *Store) Rotate(ctx context.Context, opts RotateOptions) error {
 		}
 	}
 
-	newHeader, newSeed, err := prepareRotatedHeader(s.header, oldSeed, opts)
+	newHeader, newSeed, err := prepareRotatedHeader(s.header, oldSeed, opts, s.platform)
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func (s *Store) Rotate(ctx context.Context, opts RotateOptions) error {
 
 // prepareRotatedHeader builds the next header and seed from the current header
 // and the requested password.
-func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions) (system.Header, []byte, error) {
+func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions, platform []byte) (system.Header, []byte, error) {
 	h := old
 	h.Password = opts.NewPassword != ""
 	switch {
@@ -165,11 +165,11 @@ func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions)
 		}
 	}
 
-	seed, err := system.DeriveStoreSeed(h.Secret[:], opts.NewPassword, h.Salt, h.KDFTime, h.KDFMemory, h.KDFThreads)
+	seed, err := system.DeriveStoreSeed(h.Secret[:], opts.NewPassword, h.Salt, h.KDFTime, h.KDFMemory, h.KDFThreads, platform)
 	if err != nil {
 		return system.Header{}, nil, err
 	}
-	canary, err := system.SealStoreCanary(seed, h.Password)
+	canary, err := system.SealStoreCanary(seed, h.Password, h.Platform)
 	if err != nil {
 		wipeSecret(seed)
 		return system.Header{}, nil, err
@@ -199,7 +199,7 @@ func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions)
 // finishPendingRotation completes an interrupted password rotation. seed is the
 // seed derived from the current header and password; the pending record carries
 // the new header and both seeds sealed under the opposite canary keys.
-func finishPendingRotation(ctx context.Context, bdb *bolt.DB, options *Options, flags uint16, seed []byte, header system.Header, pending system.PendingRotation) ([]byte, system.Header, error) {
+func finishPendingRotation(ctx context.Context, bdb *bolt.DB, options *Options, flags uint16, seed []byte, header system.Header, pending system.PendingRotation, platform []byte) ([]byte, system.Header, error) {
 	var oldSeed, newSeed []byte
 	if sameHeader(header, pending.Header) {
 		// The header is already new; any store still on the old key is caught by
@@ -213,11 +213,11 @@ func finishPendingRotation(ctx context.Context, bdb *bolt.DB, options *Options, 
 		newSeed = opened
 	} else {
 		candidate, err := system.DeriveStoreSeed(pending.Header.Secret[:], options.Password,
-			pending.Header.Salt, pending.Header.KDFTime, pending.Header.KDFMemory, pending.Header.KDFThreads)
+			pending.Header.Salt, pending.Header.KDFTime, pending.Header.KDFMemory, pending.Header.KDFThreads, platform)
 		if err != nil {
 			return nil, system.Header{}, fmt.Errorf("%w: %w", ErrRotationIncomplete, err)
 		}
-		if err := system.VerifyStoreCanary(candidate, pending.Header.Password, pending.Header.Canary); err != nil {
+		if err := system.VerifyStoreCanary(candidate, pending.Header.Password, pending.Header.Platform, pending.Header.Canary); err != nil {
 			return nil, system.Header{}, fmt.Errorf("%w: %w", ErrRotationIncomplete, err)
 		}
 		opened, err := system.OpenWithSeed(candidate, pending.OldSeedSeal)

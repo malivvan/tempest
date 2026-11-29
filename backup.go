@@ -427,11 +427,11 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	if !found {
 		return info, fmt.Errorf("%w: %s holds no tempest header", ErrInvalidBackup, path)
 	}
-	seed, err := system.DeriveStoreSeed(header.Secret[:], password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads)
+	seed, err := system.DeriveStoreSeed(header.Secret[:], password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads, nil)
 	if err != nil {
 		return info, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
 	}
-	if err := system.VerifyStoreCanary(seed, header.Password, header.Canary); err != nil {
+	if err := system.VerifyStoreCanary(seed, header.Password, header.Platform, header.Canary); err != nil {
 		return info, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
 	}
 	keys, err := system.DeriveFromSeed(seed)

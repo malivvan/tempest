@@ -9,8 +9,8 @@ as one or a few reviewable commits.
 | Step | State |
 |------|-------|
 | 0. bip39 import fix + `go-tpm` dependency | done |
-| 1. Seed derivation (platform factor, mode-bound salt) | pending |
-| 2. Header fields, validation and framing | pending |
+| 1. Seed derivation (platform factor, mode-bound salt) | done |
+| 2. Header fields, validation and framing | done (landed with step 1: the canary needs the flag) |
 | 3. `internal/tpm` (Seal/Unseal/Available) | pending |
 | 4. Public API (`Options.Platform`, `ErrPlatformUnavailable`) | pending |
 | 5. Enable-platform and bootstrap (one-time mnemonic) | pending |

@@ -132,9 +132,12 @@ type Store struct {
 	events *eventstore.Store
 	queues *queuestore.Store
 
-	// seed is derived from the header secret and the optional password. Every
+	// seed is derived from the header secret and the optional factors. Every
 	// sub-store key is derived from it.
 	seed []byte
+	// platform is the resolved platform secret (the TPM-unsealed value or the
+	// caller's recovery input), or nil when the store has no platform factor.
+	platform []byte
 	// header is the unencrypted header this store was opened with.
 	header system.Header
 	// flags is the concrete set of enabled encryption component bits.
@@ -623,18 +626,18 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	if err != nil {
 		return nil, err
 	}
-	var seed []byte
+	var seed, platformSecret []byte
 	if !found {
 		seed, header, err = createStoreHeader(bdb, options)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		seed, err = system.DeriveStoreSeed(header.Secret[:], options.Password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads)
+		seed, err = system.DeriveStoreSeed(header.Secret[:], options.Password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads, platformSecret)
 		if err != nil {
 			return nil, err
 		}
-		if err := system.VerifyStoreCanary(seed, header.Password, header.Canary); err != nil {
+		if err := system.VerifyStoreCanary(seed, header.Password, header.Platform, header.Canary); err != nil {
 			wipeSecret(seed)
 			return nil, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
 		}
@@ -645,7 +648,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		return nil, err
 	}
 	if hasPending {
-		seed, header, err = finishPendingRotation(ctx, bdb, options, flags, seed, header, pending)
+		seed, header, err = finishPendingRotation(ctx, bdb, options, flags, seed, header, pending, platformSecret)
 		if err != nil {
 			return nil, err
 		}
@@ -661,6 +664,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		quota:       options.Quota,
 		opts:        *options,
 		seed:        seed,
+		platform:    platformSecret,
 		header:      header,
 		flags:       flags,
 		ledgerFlags: system.LedgerMask(options.ledgerFlags()),
@@ -700,11 +704,11 @@ func createStoreHeader(bdb *bolt.DB, options *Options) ([]byte, system.Header, e
 			return nil, system.Header{}, err
 		}
 	}
-	seed, err := system.DeriveStoreSeed(secret, options.Password, salt, kdf.Time, kdf.Memory, kdf.Threads)
+	seed, err := system.DeriveStoreSeed(secret, options.Password, salt, kdf.Time, kdf.Memory, kdf.Threads, nil)
 	if err != nil {
 		return nil, system.Header{}, err
 	}
-	canary, err := system.SealStoreCanary(seed, options.Password != "")
+	canary, err := system.SealStoreCanary(seed, options.Password != "", false)
 	if err != nil {
 		wipeSecret(seed)
 		return nil, system.Header{}, err
