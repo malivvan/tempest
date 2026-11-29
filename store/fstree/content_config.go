@@ -1,15 +1,17 @@
 package fstree
 
 import (
-	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"os"
 	"strings"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 // ContentKind names a content backend that can be written into the store and
 // rebuilt on open.
+// binco:
 type ContentKind string
 
 // The persisted backends. A caller-supplied ContentFS has no kind: it cannot be
@@ -22,6 +24,7 @@ const (
 
 // ContentTarget is one persisted backend description. It holds no secret: S3
 // credentials come from the environment on every open.
+// binco:
 type ContentTarget struct {
 	Kind ContentKind `json:"kind"`
 	// OS: the directory that holds the content tree.
@@ -45,6 +48,7 @@ type ContentTarget struct {
 // Content is assigned to a target by a stable hash of its key, so a given file
 // always resolves to the same target and appending a target never moves an
 // existing file.
+// binco:
 type ContentConfig struct {
 	Targets []ContentTarget `json:"targets,omitempty"`
 }
@@ -91,13 +95,13 @@ func (c ContentConfig) Encode() ([]byte, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(c)
+	return binco.Encode(ContentConfigBinco, c)
 }
 
 // DecodeContentConfig parses a stored record.
 func DecodeContentConfig(raw []byte) (ContentConfig, error) {
 	var cfg ContentConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	if err := binco.DecodeInto(ContentConfigBinco, raw, &cfg); err != nil {
 		return ContentConfig{}, fmt.Errorf("%w: content layout: %v", ErrInvalidConfig, err)
 	}
 	if err := cfg.validate(); err != nil {

@@ -57,7 +57,7 @@ import (
 
 // FormatVersion is the on-disk graph-store format revision this build writes
 // and accepts.
-const FormatVersion uint64 = 1
+const FormatVersion uint64 = 2
 
 const (
 	versionKey = "__version__"

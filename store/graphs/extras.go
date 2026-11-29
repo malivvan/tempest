@@ -5,11 +5,12 @@ package graphs
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
 	"time"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 // ChangeKind is what happened to a record between two instants.
@@ -328,13 +329,20 @@ func (g *Graph) ExportDocument(ctx context.Context) (*Document, error) {
 	return &Document{Nodes: nodes, Edges: edges}, nil
 }
 
-// ExportJSON writes the live graph as JSON.
+// ExportJSON writes the live graph in the binco interchange encoding.
+//
+// The method keeps its historical name; the payload is no longer JSON.
 func (g *Graph) ExportJSON(ctx context.Context, w io.Writer) error {
 	doc, err := g.ExportDocument(ctx)
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(w).Encode(doc)
+	raw, err := binco.Encode(DocumentBinco, *doc)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(raw)
+	return err
 }
 
 // ImportDocument adds a document's nodes and edges, reporting per-record
@@ -358,11 +366,17 @@ func (g *Graph) ImportDocument(ctx context.Context, doc *Document) (*BatchResult
 	return result, nil
 }
 
-// ImportJSON reads a document from JSON and imports it.
+// ImportJSON reads a document in the binco interchange encoding and imports it.
+//
+// The method keeps its historical name; the payload is no longer JSON.
 func (g *Graph) ImportJSON(ctx context.Context, r io.Reader) (*BatchResult, error) {
-	var doc Document
-	if err := json.NewDecoder(r).Decode(&doc); err != nil {
-		return nil, fmt.Errorf("graph: decode document: %w", err)
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("graph: read document: %w", err)
+	}
+	doc, err := binco.Decode(DocumentBinco, raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode document: %v", ErrIncompatibleVersion, err)
 	}
 	return g.ImportDocument(ctx, &doc)
 }

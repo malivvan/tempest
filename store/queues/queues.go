@@ -25,7 +25,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/malivvan/tempest/codec/msgp"
 	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
@@ -33,7 +32,7 @@ import (
 )
 
 // FormatVersion is the on-disk job-registry format this build writes and accepts.
-const FormatVersion uint64 = 1
+const FormatVersion uint64 = 2
 
 // Reserved keys. Metadata starts with a NUL byte and a job record with
 // recordPrefix, so a name can never collide with metadata.
@@ -627,8 +626,8 @@ func (s *Store) loadState(tx *bolt.Tx, name string) (*State, error) {
 		return nil, err
 	}
 	var st State
-	if err := msgp.Unmarshal(plain, &st); err != nil {
-		return nil, fmt.Errorf("queues: decode %q: %w", name, err)
+	if err := decodeState(plain, &st); err != nil {
+		return nil, fmt.Errorf("%w: decode %q: %v", ErrIncompatibleVersion, name, err)
 	}
 	return &st, nil
 }
@@ -639,7 +638,7 @@ func (s *Store) putState(tx *bolt.Tx, st *State) error {
 	if err != nil {
 		return err
 	}
-	plain, err := msgp.Marshal(st)
+	plain, err := encodeState(st)
 	if err != nil {
 		return err
 	}
@@ -861,7 +860,7 @@ func (s *Store) VerifyAll(ctx context.Context) error {
 				return err
 			}
 			var st State
-			return msgp.Unmarshal(plain, &st)
+			return decodeState(plain, &st)
 		})
 	})
 }

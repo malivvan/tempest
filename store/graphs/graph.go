@@ -2,13 +2,14 @@ package graphs
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 var (
@@ -204,36 +205,52 @@ type Statistics struct {
 }
 
 // ValueCodec encodes and decodes a record's dynamic properties. The default is
-// JSON; a caller that already stores properties in another encoding (tempest's
-// binco value union, for instance) supplies it here so an existing file keeps
-// reading and writing the same bytes.
+// the binco dynamic-value union; a caller that stores properties in another
+// encoding supplies it here.
 type ValueCodec interface {
 	Encode(map[string]any) ([]byte, error)
 	Decode([]byte) (map[string]any, error)
 }
 
-// JSONValues is the default property codec.
-type JSONValues struct{}
+// BincoValues is the default property codec: the binco dynamic-value union,
+// encoded deterministically with sorted object keys.
+type BincoValues struct{}
 
-// Encode writes the properties as JSON; nil is no bytes.
-func (JSONValues) Encode(properties map[string]any) ([]byte, error) {
+// Encode writes the properties as a binco dynamic document; nil is no bytes.
+func (BincoValues) Encode(properties map[string]any) ([]byte, error) {
 	if len(properties) == 0 {
 		return nil, nil
 	}
-	return json.Marshal(properties)
+	dynamic, err := binco.From(properties)
+	if err != nil {
+		return nil, fmt.Errorf("graph: encode properties: %w", err)
+	}
+	blob, err := binco.Encode(binco.AnyBinco, dynamic)
+	if err != nil {
+		return nil, fmt.Errorf("graph: encode properties: %w", err)
+	}
+	return blob, nil
 }
 
-// Decode reads JSON properties; empty bytes are nil properties.
-func (JSONValues) Decode(blob []byte) (map[string]any, error) {
+// Decode reads binco properties; empty bytes are nil properties.
+func (BincoValues) Decode(blob []byte) (map[string]any, error) {
 	if len(blob) == 0 {
 		return nil, nil
 	}
-	var properties map[string]any
-	if err := json.Unmarshal(blob, &properties); err != nil {
+	dynamic, err := binco.Decode(binco.AnyBinco, blob)
+	if err != nil {
 		return nil, fmt.Errorf("graph: decode properties: %w", err)
+	}
+	properties, ok := binco.To(dynamic).(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("graph: decode properties: not an object")
 	}
 	return properties, nil
 }
+
+// JSONValues is the former name of BincoValues, kept for source compatibility.
+// It no longer writes JSON.
+type JSONValues = BincoValues
 
 // Option configures a Graph.
 type Option func(*Graph)
@@ -275,7 +292,7 @@ func NewStorage(storage Storage, opts ...Option) *Graph {
 	g := &Graph{
 		storage: storage,
 		now:     func() time.Time { return time.Now().UTC() },
-		values:  JSONValues{},
+		values:  BincoValues{},
 	}
 	for _, opt := range opts {
 		opt(g)

@@ -18,7 +18,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
@@ -40,7 +39,7 @@ import (
 
 // FormatVersion is the on-disk object-store format revision this build writes
 // and accepts.
-const FormatVersion uint64 = 1
+const FormatVersion uint64 = 2
 
 // DefaultChunkSize is the plaintext chunk size used by PutStream.
 const DefaultChunkSize = 1 << 20
@@ -691,7 +690,7 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 	default:
 		rec.Data = data
 	}
-	raw, err := json.Marshal(rec)
+	raw, err := encodeRecord(rec)
 	if err != nil {
 		return "", err
 	}
@@ -729,7 +728,7 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 				values := sc.Values()
 				rec.Tenant, rec.Subject, rec.Visible = values.Tenant, values.Subject, values.Visible
 			}
-			raw, err := json.Marshal(rec)
+			raw, err := encodeRecord(rec)
 			if err != nil {
 				return err
 			}
@@ -1052,8 +1051,8 @@ func (s *Store) recordFromRaw(raw []byte, dest *record) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(plain, dest); err != nil {
-		return fmt.Errorf("object: decode record: %w", err)
+	if err := decodeRecord(plain, dest); err != nil {
+		return fmt.Errorf("%w: decode record: %v", ErrIncompatibleVersion, err)
 	}
 	return nil
 }

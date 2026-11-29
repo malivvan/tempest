@@ -35,7 +35,7 @@ const formatVersionKey = "formatVersion"
 // FormatVersion is the on-disk file-system format revision this build writes
 // and accepts. The first release has a single version 1; any other value fails
 // the open with ErrIncompatibleVersion instead of being reinterpreted.
-const FormatVersion uint64 = 1
+const FormatVersion uint64 = 2
 
 // FS implements fsutil.FileSystem on top of bbolt.
 type FS struct {

@@ -2,7 +2,6 @@ package tempest
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	tempestbinco "github.com/malivvan/tempest/internal/binco"
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/search"
@@ -102,7 +102,7 @@ func (s *Store) RegisterLink(ctx context.Context, spec LinkSpec) error {
 	s.links = append(s.links, spec)
 	s.linksMu.Unlock()
 
-	raw, err := json.Marshal(persistedLink{
+	raw, err := tempestbinco.Encode(persistedLinkBinco, persistedLink{
 		Store:   spec.Store,
 		IDField: spec.IDField,
 		Name:    spec.Name,

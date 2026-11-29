@@ -52,6 +52,7 @@ const (
 )
 
 // Header is the persisted, unencrypted store header.
+// binco:
 type Header struct {
 	// Secret is the random baseline mixed into every derivation.
 	Secret [KeySize]byte `json:"secret"`

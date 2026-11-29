@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
@@ -225,7 +224,7 @@ func (s *Store) PutStream(ctx context.Context, bucket, key string, r io.Reader, 
 		ChunkSize:   DefaultChunkSize,
 		Chunks:      chunks,
 	}
-	raw, err := json.Marshal(rec)
+	raw, err := encodeRecord(rec)
 	if err != nil {
 		releaseAcquired()
 		return Info{}, err
@@ -261,7 +260,7 @@ func (s *Store) PutStream(ctx context.Context, bucket, key string, r io.Reader, 
 				values := sc.Values()
 				rec.Tenant, rec.Subject, rec.Visible = values.Tenant, values.Subject, values.Visible
 			}
-			raw, err := json.Marshal(rec)
+			raw, err := encodeRecord(rec)
 			if err != nil {
 				return err
 			}
@@ -461,7 +460,7 @@ func (s *Store) SetMetadata(ctx context.Context, bucket, key string, meta Object
 		if !meta.CreatedAt.IsZero() {
 			rec.CreatedAt = meta.CreatedAt
 		}
-		raw, err := json.Marshal(rec)
+		raw, err := encodeRecord(rec)
 		if err != nil {
 			return err
 		}

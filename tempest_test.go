@@ -877,15 +877,14 @@ func TestAccessorPathsDoNotChangeDefaults(t *testing.T) {
 	require.NoError(t, reopened.Record().One(ctx, "ID", "d1", &row))
 }
 
-// TestSingleVersionOnePolicy pins the first-release policy: every persisted
-// format has exactly one version, number 1. A future format change must bump the
-// relevant exported constant and ship a compatibility path, which makes this
-// test fail until that change is deliberate and documented.
-func TestSingleVersionOnePolicy(t *testing.T) {
+// TestBincoFormatVersions pins the format revisions of the stores migrated to
+// binco value serializers. The migration is a clean break: an older file fails
+// closed with the store's incompatible-version error.
+func TestBincoFormatVersions(t *testing.T) {
 	require.Equal(t, "1.0.0", record.Version)
-	require.Equal(t, uint64(1), fstree.FormatVersion)
-	require.Equal(t, uint64(1), series.FormatVersion)
-	require.Equal(t, uint32(1), vector.CollectionFormatVersion)
+	require.Equal(t, uint64(2), fstree.FormatVersion)
+	require.Equal(t, uint64(2), series.FormatVersion)
+	require.Equal(t, uint32(2), vector.CollectionFormatVersion)
 	require.Equal(t, 1, ledger.FormatVersion)
 }
 

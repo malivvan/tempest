@@ -12,6 +12,7 @@ import (
 	"sort"
 
 	bin "github.com/malivvan/binco"
+	"github.com/malivvan/binco/values"
 )
 
 // Encode is the marshal step of the tempest value pipeline (before
@@ -208,3 +209,69 @@ func To(v Any) any {
 		return nil
 	}
 }
+
+// SortedMap returns a deterministic serializer for a map-like type. Keys are
+// written in ascending order, so two equal maps encode to the same bytes, and
+// an empty map decodes as a nil map so a zero value round-trips unchanged.
+func SortedMap[M ~map[K]V, K comparable, V any](key bin.Serializer[K], value bin.Serializer[V]) bin.Serializer[M] {
+	return mapCodec[M, K, V]{inner: values.NewSortedMapSerializer(key, value, nil)}
+}
+
+// SortedStringMap is SortedMap for a string-keyed map.
+func SortedStringMap[V any](value bin.Serializer[V]) bin.Serializer[map[string]V] {
+	return SortedMap[map[string]V](values.String, value)
+}
+
+type mapCodec[M ~map[K]V, K comparable, V any] struct {
+	inner bin.Serializer[map[K]V]
+}
+
+func (c mapCodec[M, K, V]) Marshal(v M, bs []byte) (n int) {
+	return c.inner.Marshal(map[K]V(v), bs)
+}
+
+func (c mapCodec[M, K, V]) Unmarshal(bs []byte) (v M, n int, err error) {
+	decoded, n, err := c.inner.Unmarshal(bs)
+	if err != nil {
+		return v, n, err
+	}
+	if len(decoded) == 0 {
+		return v, n, nil
+	}
+	return M(decoded), n, nil
+}
+
+func (c mapCodec[M, K, V]) Size(v M) (size int) {
+	return c.inner.Size(map[K]V(v))
+}
+
+func (c mapCodec[M, K, V]) Skip(bs []byte) (n int, err error) {
+	return c.inner.Skip(bs)
+}
+
+// NilEmptySlice returns a serializer that decodes an empty sequence as a nil
+// slice, so a zero value round-trips unchanged.
+func NilEmptySlice[S ~[]E, E any](s bin.Serializer[S]) bin.Serializer[S] {
+	return sliceCodec[S, E]{inner: s}
+}
+
+type sliceCodec[S ~[]E, E any] struct {
+	inner bin.Serializer[S]
+}
+
+func (c sliceCodec[S, E]) Marshal(v S, bs []byte) (n int) { return c.inner.Marshal(v, bs) }
+
+func (c sliceCodec[S, E]) Unmarshal(bs []byte) (v S, n int, err error) {
+	decoded, n, err := c.inner.Unmarshal(bs)
+	if err != nil {
+		return v, n, err
+	}
+	if len(decoded) == 0 {
+		return v, n, nil
+	}
+	return decoded, n, nil
+}
+
+func (c sliceCodec[S, E]) Size(v S) int { return c.inner.Size(v) }
+
+func (c sliceCodec[S, E]) Skip(bs []byte) (n int, err error) { return c.inner.Skip(bs) }

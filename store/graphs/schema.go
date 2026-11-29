@@ -3,13 +3,14 @@ package graphs
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 // ErrSchemaUnsupported reports SetSchema on a storage backend that cannot
@@ -39,34 +40,34 @@ type ValidationReport struct {
 // OK reports whether the graph satisfies its schema.
 func (r *ValidationReport) OK() bool { return r == nil || len(r.Violations) == 0 }
 
-// Schema is an opt-in graph contract. A zero Schema is valid and disables
-// validation, preserving the permissive default.
-type Schema struct {
-	NodeTypes map[string]NodeTypeSpec `json:"node_types,omitempty"`
-	EdgeTypes map[string]EdgeTypeSpec `json:"edge_types,omitempty"`
+// PropertySpec constrains one property value.
+type PropertySpec struct {
+	// Type is "string", "number", "bool", "array", "object" or "any".
+	Type string
+	// Enum restricts a string property to the listed values.
+	Enum []string
 }
 
 // NodeTypeSpec constrains one node type.
 type NodeTypeSpec struct {
-	Required   []string                `json:"required,omitempty"`
-	Properties map[string]PropertySpec `json:"properties,omitempty"`
-	Unique     []string                `json:"unique,omitempty"`
-}
-
-// PropertySpec constrains one property value.
-type PropertySpec struct {
-	// Type is "string", "number", "bool", "array", "object" or "any".
-	Type string `json:"type,omitempty"`
-	// Enum restricts a string property to the listed values.
-	Enum []string `json:"enum,omitempty"`
+	Required   []string
+	Properties map[string]PropertySpec
+	Unique     []string
 }
 
 // EdgeTypeSpec constrains one edge type.
 type EdgeTypeSpec struct {
-	From       []string `json:"from,omitempty"`
-	To         []string `json:"to,omitempty"`
-	Required   []string `json:"required,omitempty"`
-	MaxPerPair int      `json:"max_per_pair,omitempty"`
+	From       []string
+	To         []string
+	Required   []string
+	MaxPerPair int
+}
+
+// Schema is an opt-in graph contract. A zero Schema is valid and disables
+// validation, preserving the permissive default.
+type Schema struct {
+	NodeTypes map[string]NodeTypeSpec
+	EdgeTypes map[string]EdgeTypeSpec
 }
 
 // schemaStore is implemented by storage backends that can persist a schema.
@@ -151,7 +152,7 @@ func (g *Graph) SetSchema(ctx context.Context, schema Schema) error {
 	if !ok {
 		return ErrSchemaUnsupported
 	}
-	raw, err := json.Marshal(schema)
+	raw, err := binco.Encode(SchemaBinco, schema)
 	if err != nil {
 		return err
 	}
@@ -192,8 +193,8 @@ func (g *Graph) Schema(ctx context.Context) (*Schema, error) {
 	var schema *Schema
 	if len(raw) > 0 {
 		var decoded Schema
-		if err := json.Unmarshal(raw, &decoded); err != nil {
-			return nil, fmt.Errorf("graph: decode schema: %w", err)
+		if err := binco.DecodeInto(SchemaBinco, raw, &decoded); err != nil {
+			return nil, fmt.Errorf("%w: decode schema: %v", ErrIncompatibleVersion, err)
 		}
 		schema = &decoded
 	}
@@ -414,7 +415,7 @@ func checkProperty(field string, value any, spec PropertySpec) error {
 		}
 	case "number":
 		switch value.(type) {
-		case float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, json.Number:
+		case float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		default:
 			return fmt.Errorf("value %v is not a number", value)
 		}

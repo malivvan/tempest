@@ -18,19 +18,24 @@
 // # Payload layout
 //
 // A document is stored as one point: the embedding is the vector, and
-// {content, metadata} ride in the payload. Metadata is carried as a JSON string
-// because tempest payloads hold arbitrary JSON while this model is
-// string-to-string.
+// {content, metadata} ride in the payload. Metadata is carried as a
+// deterministic binco map document because this model is string-to-string.
 package doc
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
 
+	"github.com/malivvan/binco"
+	"github.com/malivvan/binco/values"
+
+	tempestbinco "github.com/malivvan/tempest/internal/binco"
 	"github.com/malivvan/tempest/store/vector"
 )
+
+// metadataCodec is the deterministic string-to-string metadata codec.
+var metadataCodec = tempestbinco.SortedStringMap(values.String)
 
 // Payload keys used for a document's two non-vector fields.
 const (
@@ -155,17 +160,14 @@ func (i *Index) Upsert(d *Document) error {
 	if meta == nil {
 		meta = map[string]string{}
 	}
-	raw, err := json.Marshal(meta)
-	if err != nil {
-		return fmt.Errorf("doc: encode metadata for %q: %w", d.ID, err)
-	}
+	raw := binco.Encode(metadataCodec, meta)
 	return col.Upsert([]vector.PointStruct{{
 		ID:      d.ID,
 		Vector:  d.Embedding,
 		Vectors: d.Vectors,
 		Payload: vector.Payload{
 			payloadContent: d.Content,
-			payloadMeta:    string(raw),
+			payloadMeta:    raw,
 		},
 	}})
 }
@@ -306,11 +308,13 @@ func fromPayload(id string, p vector.Payload) (Document, bool) {
 	if c, ok := p[payloadContent].(string); ok {
 		d.Content = c
 	}
-	if raw, ok := p[payloadMeta].(string); ok && raw != "" {
-		if err := json.Unmarshal([]byte(raw), &d.Metadata); err != nil {
+	if raw, ok := p[payloadMeta].([]byte); ok && len(raw) > 0 {
+		if decoded, err := binco.Decode(metadataCodec, raw); err != nil {
 			// A corrupt metadata blob must not lose the content: keep the
 			// document with empty metadata rather than dropping the hit.
 			d.Metadata = map[string]string{}
+		} else if decoded != nil {
+			d.Metadata = decoded
 		}
 	}
 	return d, true

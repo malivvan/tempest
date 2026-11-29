@@ -2,7 +2,6 @@ package object
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path"
 	"strconv"
@@ -205,11 +204,11 @@ func patchContent(plain []byte, content string, old *encState) ([]byte, error) {
 		return nil, err
 	}
 	var rec record
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		return nil, fmt.Errorf("object: decode record: %w", err)
+	if err := decodeRecord(raw, &rec); err != nil {
+		return nil, fmt.Errorf("%w: decode record: %v", ErrIncompatibleVersion, err)
 	}
 	rec.Content = content
-	patch, err := json.Marshal(rec)
+	patch, err := encodeRecord(rec)
 	if err != nil {
 		return nil, err
 	}

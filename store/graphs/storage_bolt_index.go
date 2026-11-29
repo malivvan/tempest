@@ -3,12 +3,13 @@ package graphs
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 	bolterrors "go.etcd.io/bbolt/errors"
 )
 
@@ -77,7 +78,7 @@ func (g *graphStorage) CreatePropertyIndex(ctx context.Context, spec PropertyInd
 		if err != nil {
 			return err
 		}
-		raw, err := json.Marshal(spec)
+		raw, err := binco.Encode(PropertyIndexBinco, spec)
 		if err != nil {
 			return err
 		}
@@ -159,8 +160,8 @@ func (g *graphStorage) PropertyIndexes(ctx context.Context) ([]PropertyIndex, er
 					return nil
 				}
 				var spec PropertyIndex
-				if err := json.Unmarshal(v, &spec); err != nil {
-					return fmt.Errorf("graphs: decode property index: %w", err)
+				if err := binco.DecodeInto(PropertyIndexBinco, v, &spec); err != nil {
+					return fmt.Errorf("%w: decode property index: %v", ErrIncompatibleVersion, err)
 				}
 				out = append(out, spec)
 				return nil
@@ -294,8 +295,8 @@ func (w *writer) syncPropertyIndexes(kind, id string, properties []byte) error {
 	if len(properties) == 0 {
 		return nil
 	}
-	var props map[string]any
-	if err := json.Unmarshal(properties, &props); err != nil {
+	props, err := BincoValues{}.Decode(properties)
+	if err != nil {
 		return fmt.Errorf("graphs: property index: %w", err)
 	}
 	entries, err := w.b.propEntries.CreateBucketIfNotExists([]byte(kind))

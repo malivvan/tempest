@@ -3,7 +3,6 @@ package object
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/fsutil"
+	binco "github.com/malivvan/tempest/internal/binco"
 	"github.com/malivvan/tempest/store/fstree"
 	bolt "go.etcd.io/bbolt"
 )
@@ -253,7 +253,9 @@ func newContentSet(cfg ContentConfig, persisted []byte) (*contentSet, error) {
 
 	var stored []targetRecord
 	if len(persisted) > 0 {
-		if err := json.Unmarshal(persisted, &stored); err != nil {
+		var err error
+		stored, err = binco.Decode(targetRecordsBinco, persisted)
+		if err != nil {
 			return nil, fmt.Errorf("%w: content targets: %v", ErrCorruptContentTargets, err)
 		}
 	}
@@ -551,7 +553,7 @@ func (s *Store) writeContentTargets(targets []ContentTarget) error {
 	for i, t := range targets {
 		records[i] = t.record()
 	}
-	raw, err := json.Marshal(records)
+	raw, err := binco.Encode(targetRecordsBinco, records)
 	if err != nil {
 		return fmt.Errorf("object: encode content targets: %w", err)
 	}

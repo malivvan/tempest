@@ -2,11 +2,12 @@ package graphs
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/malivvan/tempest/store/ledger"
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 const (
@@ -307,10 +308,42 @@ func (r *reader) decode(raw []byte, dest any) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(plain, dest); err != nil {
-		return fmt.Errorf("graphs: decode record: %w", err)
+	if err := decodeRecord(plain, dest); err != nil {
+		return fmt.Errorf("%w: decode record: %v", ErrIncompatibleVersion, err)
 	}
 	return nil
+}
+
+// encodeRecord encodes one persisted graph record with its generated serializer.
+func encodeRecord(value any) ([]byte, error) {
+	switch v := value.(type) {
+	case *NodeRecord:
+		return binco.Encode(NodeRecordBinco, *v)
+	case *NodeVersion:
+		return binco.Encode(NodeVersionBinco, *v)
+	case *EdgeRecord:
+		return binco.Encode(EdgeRecordBinco, *v)
+	case *EdgeVersion:
+		return binco.Encode(EdgeVersionBinco, *v)
+	default:
+		return nil, fmt.Errorf("graphs: unsupported record type %T", value)
+	}
+}
+
+// decodeRecord decodes one persisted graph record into its concrete type.
+func decodeRecord(plain []byte, dest any) error {
+	switch d := dest.(type) {
+	case *NodeRecord:
+		return binco.DecodeInto(NodeRecordBinco, plain, d)
+	case *NodeVersion:
+		return binco.DecodeInto(NodeVersionBinco, plain, d)
+	case *EdgeRecord:
+		return binco.DecodeInto(EdgeRecordBinco, plain, d)
+	case *EdgeVersion:
+		return binco.DecodeInto(EdgeVersionBinco, plain, d)
+	default:
+		return fmt.Errorf("graphs: unsupported record destination %T", dest)
+	}
 }
 
 type writer struct {
@@ -369,7 +402,7 @@ func (w *writer) put(b *bolt.Bucket, key string, value any, op string) error {
 	if b == nil {
 		return ErrRecordNotFound
 	}
-	plain, err := json.Marshal(value)
+	plain, err := encodeRecord(value)
 	if err != nil {
 		return err
 	}

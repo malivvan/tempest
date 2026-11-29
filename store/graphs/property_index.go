@@ -37,6 +37,7 @@ var (
 // scalar of another type is simply encoded with its own type tag. Numeric
 // indexes the numbers of that property as one ordered domain, so a range query
 // compares them numerically rather than by their encoded form.
+// binco:
 type PropertyIndex struct {
 	Key     string `json:"key"`
 	Kind    string `json:"kind"`

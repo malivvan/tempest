@@ -2,7 +2,6 @@ package fstree
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"time"
@@ -24,7 +23,7 @@ const (
 	snapshotsBucketName = "snapshots"
 
 	// snapshotManifestVersion is the persisted manifest revision.
-	snapshotManifestVersion = 1
+	snapshotManifestVersion = 2
 
 	// snapshotMetaKey holds the encoded manifest inside a snapshot bucket.
 	snapshotMetaKey = "meta"
@@ -134,10 +133,10 @@ func decodeChunkHashes(plain []byte) ([][32]byte, error) {
 	return list, nil
 }
 
-// putSnapshotManifest writes the manifest of one snapshot.
-func (b *fsBucket) putSnapshotManifest(snap *bolt.Bucket, m snapshotManifest) error {
+// putsnapshotManifest writes the manifest of one snapshot.
+func (b *fsBucket) putsnapshotManifest(snap *bolt.Bucket, m snapshotManifest) error {
 	m.Version = snapshotManifestVersion
-	raw, err := json.Marshal(m)
+	raw, err := encodeSnapshotManifest(m)
 	if err != nil {
 		return fmt.Errorf("fstree: encode snapshot manifest: %w", err)
 	}
@@ -148,8 +147,8 @@ func (b *fsBucket) putSnapshotManifest(snap *bolt.Bucket, m snapshotManifest) er
 	return snap.Put([]byte(snapshotMetaKey), sealed)
 }
 
-// readSnapshotManifest reads one snapshot's manifest.
-func (b *fsBucket) readSnapshotManifest(snap *bolt.Bucket) (snapshotManifest, error) {
+// readsnapshotManifest reads one snapshot's manifest.
+func (b *fsBucket) readsnapshotManifest(snap *bolt.Bucket) (snapshotManifest, error) {
 	var m snapshotManifest
 	raw := snap.Get([]byte(snapshotMetaKey))
 	if raw == nil {
@@ -159,7 +158,7 @@ func (b *fsBucket) readSnapshotManifest(snap *bolt.Bucket) (snapshotManifest, er
 	if err != nil {
 		return m, err
 	}
-	if err := json.Unmarshal(plain, &m); err != nil {
+	if err := decodeSnapshotManifest(plain, &m); err != nil {
 		return m, fmt.Errorf("fstree: decode snapshot manifest: %w", err)
 	}
 	if m.Version != snapshotManifestVersion {
@@ -266,7 +265,7 @@ func (b *fsBucket) writeSnapshot(id string, m snapshotManifest) (snapshotManifes
 	m.ID = id
 	m.Inodes = inodeCount
 	m.Chunks = chunkCount
-	if err := b.putSnapshotManifest(snap, m); err != nil {
+	if err := b.putsnapshotManifest(snap, m); err != nil {
 		return m, err
 	}
 	return m, nil
@@ -339,7 +338,7 @@ func (b *fsBucket) snapshotList() ([]SnapshotInfo, error) {
 		if snap == nil {
 			continue
 		}
-		m, err := b.readSnapshotManifest(snap)
+		m, err := b.readsnapshotManifest(snap)
 		if err != nil {
 			return nil, err
 		}
@@ -365,7 +364,7 @@ func (b *fsBucket) snapshotManifestByID(id string) (snapshotManifest, bool, erro
 	if snap == nil {
 		return m, false, nil
 	}
-	m, err = b.readSnapshotManifest(snap)
+	m, err = b.readsnapshotManifest(snap)
 	if err != nil {
 		return m, false, err
 	}
