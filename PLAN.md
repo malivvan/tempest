@@ -13,9 +13,9 @@
 | B | done | series, vector, search, graphs, object, queues, fstree, system, vector/doc and the root forget link table migrated and green. Every affected store's persisted format version is bumped to 2 and old data fails closed. |
 | C | done | `record.Codec`/`MsgpCodec`/`JSONCodec` removed. `Config.Register[T](binco.Serializer[T])` and `SerializerSet` register generated serializers; unregistered types use a deterministic, sorted-key reflection fallback (the plan's CLI cannot target unexported or test-only types). Buckets record a layout fingerprint instead of a codec name. `record.Version` is now "2.0.0". |
 | D | done | Ledger events are encoded with a generated-style `EventBinco`; the signature and chain hash cover those bytes. `compact.go` is removed. `ledger.FormatVersion` is now 2 and the export stream is length-prefixed binco. |
-| E | pending (cluster command framing still JSON; next) | |
-| F | pending | |
-| G | pending | |
+| E | done | `Command.Arg` is `[]byte` encoded with the deterministic dynamic codec; raft command arguments, record payloads and field values use the record serializers. `CommandBinco` is generated. |
+| F | done | The export container is length-prefixed binco frames (version 2), the backup manifest sidecar and `backup` snapshot index/manifest are binco, and the graphs interchange uses `DocumentBinco`. |
+| G | done | `codec/` removed, `go mod tidy` clean, CI checks generated serializers, and the docs describe the serializer model. |
 
 Implementation notes that differ from the plan:
 

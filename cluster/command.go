@@ -1,19 +1,23 @@
 package cluster
 
 import (
-	"encoding/json"
 	"fmt"
+
+	binco2 "github.com/malivvan/tempest/internal/binco"
+	"github.com/malivvan/tempest/store/record"
 )
 
 // Command is one replicated operation. It is the unit of the raft log: the
 // leader encodes a write as a Command, applies it through raft, and every
 // node's FSM dispatches Op to the store that owns it.
+// binco:
 type Command struct {
 	// Op identifies the operation, one of the op* constants.
 	Op string `json:"op"`
 
-	// Arg is the operation-specific, deterministic payload.
-	Arg json.RawMessage `json:"arg,omitempty"`
+	// Arg is the operation-specific payload, encoded with the record store's
+	// deterministic dynamic codec.
+	Arg []byte `json:"arg,omitempty"`
 
 	// At is the leader's instant for this command in Unix nanoseconds. The FSM
 	// pins the ledger clock to it while applying, so every replica signs the
@@ -90,16 +94,16 @@ const (
 )
 
 func encodeCommand(op string, at int64, arg any) ([]byte, error) {
-	raw, err := json.Marshal(arg)
+	raw, err := record.MarshalDynamic(arg)
 	if err != nil {
 		return nil, fmt.Errorf("cluster: encode %s argument: %w", op, err)
 	}
-	return json.Marshal(Command{Op: op, Arg: raw, At: at})
+	return binco2.Encode(CommandBinco, Command{Op: op, Arg: raw, At: at})
 }
 
 func decodeCommand(data []byte) (Command, error) {
-	var c Command
-	if err := json.Unmarshal(data, &c); err != nil {
+	c, err := binco2.Decode(CommandBinco, data)
+	if err != nil {
 		return Command{}, fmt.Errorf("cluster: decode command: %w", err)
 	}
 	if c.Op == "" {

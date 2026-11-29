@@ -3,12 +3,13 @@ package tempest
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/binary"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/malivvan/tempest/store/record"
 )
 
 type exportLedgerDoc struct {
@@ -35,13 +36,15 @@ func openExportLedgerStore(t *testing.T, ledger uint16) *Store {
 func exportKinds(t *testing.T, raw []byte) map[string]int {
 	t.Helper()
 	kinds := map[string]int{}
-	for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte("\n")) {
-		if len(line) == 0 {
-			continue
-		}
+	offset := 0
+	for offset < len(raw) {
+		require.GreaterOrEqual(t, len(raw)-offset, 8, "truncated frame header")
+		length := int(binary.BigEndian.Uint64(raw[offset : offset+8]))
+		require.GreaterOrEqual(t, len(raw)-offset-8, length, "truncated frame")
 		var rec exportRecord
-		require.NoError(t, json.Unmarshal(line, &rec))
+		require.NoError(t, record.UnmarshalDynamic(raw[offset+8:offset+8+length], &rec))
 		kinds[rec.Kind]++
+		offset += 8 + length
 	}
 	return kinds
 }
@@ -127,6 +130,5 @@ func TestExportImportSelectiveDocumentation(t *testing.T) {
 	var buf bytes.Buffer
 	_, err := Export(ctx, src, &buf, ExportOptions{})
 	require.NoError(t, err)
-	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
-	require.GreaterOrEqual(t, len(lines), 2)
+	require.GreaterOrEqual(t, len(frameOffsets(t, buf.Bytes())), 2)
 }

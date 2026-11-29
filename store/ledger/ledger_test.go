@@ -205,7 +205,7 @@ func TestVerifyRejectsWrongKeys(t *testing.T) {
 }
 
 // Rule: the bytes stored for an event are the bytes signed, and they are the
-// canonical encoding of the event rather than encoding/json's struct field order.
+// canonical positional encoding of the event.
 func TestEventEncodingIsCanonical(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
 	b := testDB(t)

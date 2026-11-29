@@ -42,7 +42,7 @@ type BucketNamer interface {
 // Store. tempest never closes db.
 //
 // cfg configures the store. cfg.Root is an optional bucket path; an empty path
-// means the database root. A zero cfg selects the default JSON codec and
+// means the database root. A zero cfg selects the deterministic fallback and
 // creates a plaintext store. cfg.Serializers holds the binco serializers for
 // the mapped types; a nil set selects the deterministic fallback.
 //
@@ -429,7 +429,7 @@ func toBytes(key interface{}, c *SerializerSet) ([]byte, error) {
 	case time.Time:
 		// A time key is encoded as its instant, so the byte order matches the
 		// chronological order. A general-purpose codec may pick a variable-width
-		// representation (MessagePack timestamps do), which would break Range.
+		// representation, which would break Range.
 		return encodeIntKey(t.UTC().UnixNano()), nil
 	default:
 		return c.Marshal(key)

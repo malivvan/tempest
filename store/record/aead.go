@@ -17,7 +17,7 @@ const KeySize = crypto.KeySize
 
 // Config configures a Store: it selects the codec and enables optional
 // crypto. A zero Config, or one with no encryption feature enabled, keeps
-// the plaintext on-disk format and uses the default JSON codec.
+// the plaintext on-disk format and uses the deterministic fallback.
 type Config struct {
 	// Root is the bucket path below which all tempest data lives. Each element
 	// is one nested bucket name. A nil or empty Root means the database root,

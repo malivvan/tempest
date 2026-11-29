@@ -50,14 +50,6 @@ flag_management:
       paths:
         - "store/ledger/**"
       carryforward: true
-    - name: codec-msgp
-      paths:
-        - "codec/msgp/**"
-      carryforward: true
-    - name: codec-json
-      paths:
-        - "codec/json/**"
-      carryforward: true
     - name: backup
       paths:
         - "backup/**"

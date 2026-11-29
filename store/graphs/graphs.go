@@ -2,7 +2,7 @@
 // graph core that operates on it.
 //
 // A Store owns a dedicated root bucket and its own record encoding, so graph
-// data does not depend on the record store's buckets or codec. Each named graph
+// data does not depend on the record store's buckets or serializers. Each named graph
 // has its own bucket with node, edge and version records; values are sealed when
 // encryption is enabled.
 //
@@ -19,8 +19,8 @@
 // The record-backed layout uses the bucket names NodeRecord, NodeVersion,
 // EdgeRecord and EdgeVersion pins the graph kept in tempest, and the same field
 // order, so a file written by that earlier implementation stays readable by a
-// build whose codec can encode the records. The codec is the store's; the
-// property bytes are produced by a ValueCodec the caller may replace (JSON by
+// build whose serializer schema can encode the records. The schema is the store's; the
+// property bytes are produced by a ValueCodec the caller may replace (binco by
 // default), which is the seam that keeps an existing file byte-compatible.
 //
 // # Time

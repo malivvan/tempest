@@ -11,26 +11,25 @@ separate `docs/` tree.
 | Package | Responsibility |
 |---------|----------------|
 | `github.com/malivvan/tempest` | Opens one bbolt file behind one optional password and the header secret, holds the store seed, and exposes `Record(path…)`, `Fstree(path…)`, `Series(path…)`, `Vector(path…)`, `Search(path…)`, `Graphs(path…)`, `Objects(path…)`, `Events()`, `Queues()`, `Flags()`, `LedgerFlags()` and `Meta()`. Extra path segments select a rooted view of an already-open store. `Rotate` adds, changes or removes the password. `HybridSearch` fuses the full-text and vector arms; `RegisterLink`/`Forget`/`Orphans` erase an entity across linked stores; `Stats`/`CheckQuota` report usage and check an opt-in byte quota. It also carries the retrieval helpers that are not a store: the rank fusion (`Fusion`, `Fuse`, `RRF`, `Weighted`) and the text splitter (`Split`, `WithProvenance`, `WindowFilter`, `ChunkOptions`). |
-| `.../store/record` | Struct-to-bucket mapping, indexes, matchers, managed transactions, key/value access, codecs. |
+| `.../store/record` | Struct-to-bucket mapping, indexes, matchers, managed transactions, key/value access, and the registered binco serializers (with a deterministic fallback for unregistered types). |
 | `.../store/fstree` | Named file systems implementing the `absfs` interfaces, with symlinks, snapshots, inode cache and chunked content. It also carries the content backends: `OSFS` (local disk), `HTTPFS` (serve over HTTP) and `S3FS` (S3-compatible object storage), all in-package. |
 | `.../store/series` | Named time series with ordered scans, aggregation, labels and retention. |
 | `.../store/vector` | Vector collections with Flat/HNSW indexes, payload filters and quantization. |
 | `.../store/search` | Full-text indexes: BM25 ranking, word and CJK tokenizers, posting lists and corpus statistics. |
-| `.../store/graphs` | Bitemporal property-graph store and the reusable graph core: `Store` keeps node/edge records and closed versions in its own root bucket, while `Graph` provides adjacency, traversal, counts, history/as-of/diff/purge, schema validation, PPR/community/degree/weighted-path analytics and JSON interchange. |
+| `.../store/graphs` | Bitemporal property-graph store and the reusable graph core: `Store` keeps node/edge records and closed versions in its own root bucket, while `Graph` provides adjacency, traversal, counts, history/as-of/diff/purge, schema validation, PPR/community/degree/weighted-path analytics and the binco document interchange. |
 | `.../store/system` | The plaintext header (store secret, optional Argon2id settings, canary, previous ledger identities), the rotation checkpoint, the per-store flag vocabulary and the derivation of every per-store key from the store seed. |
 | `.../store` | Process-wide database manager: resolves a directory, reads or creates the password file (published atomically by link, `O_EXCL` fallback, mode 0600, never logged), and opens one handle. It sits next to the sub-store packages it opens. |
 | `.../store/vector/hnsw` | The vendored HNSW graph implementation used by `vector`. |
 | `.../store/vector/hnsw/heap` | The heap used on the HNSW search hot path. |
 | `.../store/vector/doc` | Document-oriented facade over `vector`: id, content, embedding and string metadata; the collection dimension is taken from the first upsert. |
 | `.../metrics` | Dependency-free observer interface and nil-safe metric helpers used by every store; a nil observer means no instrumentation. |
-| `.../store/ledger` | Tamper-evident, append-only ledger log: signed, hash-linked events for every store write (record, file, series, vector, graphs, object, search), encoded with the package's deterministic JSON encoder. |
+| `.../store/ledger` | Tamper-evident, append-only ledger log: signed, hash-linked events for every store write (record, file, series, vector, graphs, object, search), encoded with the package's deterministic positional event encoder. |
 | `.../cluster` | Raft-backed cluster replication of a whole store: replicated command facades, snapshots, and the bolt-backed raft log/stable store it persists with (no raft-boltdb dependency). Reads default to the local replica; `ReadBarrier`/`Query` add `ReadIndex`/`ReadLeader`, which require the leader, confirm leadership with a quorum round-trip and wait for the entries committed before the read to be applied. |
 | `.../store/events` | Append-only, sequenced event-stream store: named streams of framed entries with gap-free sequence numbers, replay from an acknowledged position, trimming, polling subscriptions, a sealed canary and rotation. |
 | `.../store/queues` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. The scheduler can be queue-backed (`Scheduler.Queue`), which makes the schedule durable and lets several processes run each interval exactly once. |
 | `.../internal/compress` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
-| `.../codec/msgp` | The MessagePack codec: the vendored reflection encoder with tempest's deterministic profile (sorted map keys, `msgp`/`json` struct tags). Public on purpose, so another project can encode with the same rules. |
 | `.../fsutil` | The whole-object file-system abstraction behind fstree, its snapshots/walk helpers and the remote content targets, including the optional-capability interfaces a backend may implement. Public on purpose, so a caller implementing a content backend builds against the same types. |
 | `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, the Zstandard codec (`zstd`), shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, the SLIP-0010/0021 derivations and CPU feature detection. Not public API. |
 
@@ -40,7 +39,7 @@ not a required layer: each store can be opened directly with a caller-owned
 
 `store/` holds only packages that implement a store: one that owns buckets and
 is opened over the shared handle. Any other package goes flat at the repository
-root when it is part of the public API (`codec/msgp` for the codec, `fsutil`
+root when it is part of the public API (`fsutil`
 for the file-system abstraction), or under `internal/` when it is not
 (`internal`, `internal/compress`, `internal/tpm` and `internal/crypto` with its
 `slip10`, `slip21`, `bip39` and `blake2b` sub-packages). Do not nest a helper
@@ -93,7 +92,7 @@ Inside the configured root:
 User/                          one bucket per mapped struct
   <primary key>                encoded record value
   __metadata/
-    codec                      codec name
+    schema                     type-layout fingerprint
     <field>                    auto-increment counters
     revision:<key>             8-byte per-record revision
     expiry:<key>               8-byte per-record expiry (UnixNano, sealed)
@@ -107,15 +106,17 @@ __database/
   \x00__db_enc__                optional encryption marker (DENC)
 ```
 
-- Records are keyed by their encoded primary key and stored with the codec's
-  `Marshal` output.
-- `__metadata` is created per mapped bucket and records the codec name (`msgp`
-  for the default MessagePack encoding). Opening a bucket with a different codec
-  returns `ErrDifferentCodec`.
+- Records are keyed by their encoded primary key and stored with the registered
+  `binco.Serializer[T]` output (or the deterministic fallback for a type without
+  a registration).
+- `__metadata` is created per mapped bucket and records the type-layout
+  fingerprint. Opening a bucket with a different layout returns
+  `ErrSchemaMismatch`; the positional encoding makes field order part of the
+  format.
 - Index buckets use the reserved `__tempest_index_` prefix. List indexes map
   value → primary keys; unique indexes enforce uniqueness.
 - Field policies (`Config.Fields`, `Config.WithFieldPolicy`) are applied at the
-  codec seam: `node.marshal` redacts and seals on a copy of the struct, so `Save`
+  serializer seam: `node.marshal` redacts and seals on a copy of the struct, so `Save`
   never mutates the caller's value, and `node.unmarshal` unseals after decoding.
   A sealed field is stored as `"\x00tempest:sealed:v1:" + base64(AEAD)` under a key
   derived from the store secret (`tempest/db/field/v1`), independent of the
@@ -134,8 +135,8 @@ __database/
 - `__database` holds the on-disk version and, when encryption is enabled, the
   `DENC` marker with its canary. Unknown versions return
   `ErrIncompatibleVersion`.
-- Bucket names and the codec name remain readable even when record keys and
-  values are encrypted.
+- Bucket names and the layout fingerprint remain readable even when record keys
+  and values are encrypted.
 
 `Attach` binds the same operations to a caller-owned transaction. It resolves
 the store's root bucket in that transaction and never commits or rolls back.
@@ -231,7 +232,7 @@ chunks/       optional independently sealed content chunks
   no children in the blob because entries live in `dirents`. A new filesystem
   writes `state/inode_format = "bin1"`, and opening a filesystem without that
   marker is refused with `ErrIncompatibleVersion` rather than being decoded with
-  the wrong codec. The inode layout is an independent axis from
+  the wrong format. The inode layout is an independent axis from
   `fstree.FormatVersion`, the same way `state/contentTargets` and
   `state/contentGen` are.
 - `state/contentTargets` holds the credential-free content layout when a
@@ -309,7 +310,7 @@ __collections_meta__/         collection metadata records
   not trusted.
 - `CollectionMeta` persists the vector dimension, metric, index type, HNSW
   parameters, quantization mode, format version and schema fingerprints. A
-  reordered or incompatible binary codec is rejected on load instead of
+  reordered or incompatible binary schema is rejected on load instead of
   silently reinterpreting old blobs.
 - Point expiry lives in the reserved payload key `__expires_at__`. It is part of
   the single collection format, so a collection with expired points and one
@@ -428,7 +429,7 @@ Inside the configured root, one bucket per graph:
   __prop_index_by_id__/<kind>/<id>/<key>      per-record index bookkeeping
 ```
 
-- Records are JSON and are sealed when value encryption is enabled; keys stay
+- Records are positionally encoded and sealed when value encryption is enabled; keys stay
   readable.
 - The store keeps its own format version, mode marker and canary under the root
   bucket. Unknown versions fail closed.
@@ -594,39 +595,44 @@ is a standing design requirement, not an implementation detail:
 
 ### Encoding and codecs
 
-The record store encodes entities with **MessagePack**, through the vendored
-reflection encoder in `codec/msgp` (a pruned copy of `vmihailenco/msgpack`
-v5, package renamed `msgp`; interning, the query API and the appengine extra are
-removed, and the code constants and tag parsing live in the package).
-`msgp.Encoder.Reset`/`msgp.Decoder.Reset` pin the profile every user of that
-encoder shares:
+Every persisted value is encoded with a **binco** serializer
+(`github.com/malivvan/binco` v1.0.4). The generated files (`binco.gen.go`) are
+committed; `binco.gen.go` is produced from `//binco:` directives with
 
-- map keys are written in sorted order, so a value encodes deterministically.
-  That is what keeps ledger digests, exports and payload comparisons stable.
-- the `json` struct tag is the fallback field name (a `msgp` tag wins when
-  present), so a type carries one set of tags.
-- the profile is re-applied after every encoder/decoder `Reset`: a reset clears
-  the flags and the struct tag.
+```sh
+go run github.com/malivvan/binco/cmd@v1.0.4 ./store/series   # and the other directed packages
+```
 
-The codec is a seam, never a hard-wired choice. `record.MsgpCodec` is only the
-default — chosen because it is a reflect-based, high-performance and
-low-size encoding for entities — and `record.JSONCodec` remains available.
-`record.Config.Codec`, `Config.WithCodec` and `Node.WithCodec` accept any
-`record.Codec` implementation, and the name that codec reports is what
-`__metadata` records, so a store written with a different codec fails closed with
-`ErrDifferentCodec` instead of being decoded by the wrong one.
+- The encoding is positional and schema-driven: a payload carries values only,
+  so field order is part of the on-disk format. Reordering a field is a format
+  change and must bump the store's revision.
+- Determinism is required for ledger digests, exports and byte comparisons.
+  Generated serializers do not sort maps, so map-valued records are persisted
+  as key-sorted slices or with a sorted-map serializer. `record`'s fallback
+  encoder sorts map keys and uses positional struct fields.
+- The record store is the one dynamic surface: `record.Config.Register[T]`
+  installs the generated `binco.Serializer[T]` for a mapped type. A type
+  without a registration is encoded by the deterministic fallback, which uses
+  reflection but never JSON or MessagePack. Registered types take a
+  reflection-free encode/decode path.
+- Numbers that must stay exact use the dynamic union
+  (`internal/binco.Any`), which keeps integral and floating values distinct.
+- `time.Time` values that may be the zero value are persisted through a
+  zero-preserving sentinel in the hand-written record/graph/object/queue
+  codecs; the generated time codecs encode a Unix count and are used only where
+  the zero time cannot occur.
 
-Bucket and index keys are *not* encoded by the value codec. `toBytes` gives
+The non-record stores still encode their persisted values with the generated
+serializers listed above; the graphs document interchange is binco too. JSON is
+not used as a persistence format anywhere. The only remaining JSON-shaped
+surfaces are caller data: an application can store arbitrary JSON in fstree or
+object content, and the session examples do.
+
+Bucket and index keys are *not* encoded by the value serializer. `toBytes` gives
 integers, unsigned integers and floats a fixed-width big-endian encoding whose
 byte order matches their numeric order, and encodes `time.Time` as UnixNano, so
-`Range` keeps working whatever codec a caller supplies. A typed nil pointer
-encodes as an absent key.
-
-Scope: the record store uses this encoding today. The other stores still encode
-their persisted values with `encoding/json`; moving them is a staged step and
-needs a persisted format bump per store (see PLAN_DONE.md). JSON stays where it is an
-interop or human format on purpose: the graphs JSON interchange, and the backup
-manifest sidecar.
+`Range` keeps working whatever serializer a caller registers. A typed nil
+pointer encodes as an absent key.
 
 ### Compression and deduplication
 
@@ -785,10 +791,12 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
 ### Compatibility and versioning
 
 - The module requires Go 1.27.4 or later.
-- The first release has exactly one on-disk version, number 1, and no v2 or
-  dual-version compatibility path. The exported constants are `record.Version`
-  (`"1.0.0"`), `fstree.FormatVersion`, `series.FormatVersion`,
-  `vector.CollectionFormatVersion` and `ledger.FormatVersion`; all are 1.
+- The serialization migration is a clean break: every store that persisted a
+  JSON or MessagePack value now writes revision 2. The exported constants are
+  `record.Version` (`"2.0.0"`), `fstree.FormatVersion`, `series.FormatVersion`,
+  `vector.CollectionFormatVersion`, `search.FormatVersion`,
+  `graphs.FormatVersion`, `object.FormatVersion`, `queues.FormatVersion` and
+  `ledger.FormatVersion`; all are 2 except `record.Version`, which is a string.
 - `record.Version` is stored in `__database`. Opening a different version returns
   `ErrIncompatibleVersion`; file, series and vector likewise check their persisted
   revision on open and fail closed.
@@ -802,7 +810,7 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
   `tempest/...`, and the schema bucket (`tempest.schema`), index sentinel
   (`tempest__ids`), index prefix (`__tempest_index_`), legacy graph buckets
   (`tempestNodeRecord`, …), vector payload key
-  (`\x00__tempest_json_payload__`), export container (`tempest-export`) and the
+  (now the binco dynamic payload key), export container (`tempest-export`) and the
   `tempest.db`/`tempest.key` defaults carry the new name too. Because a
   derivation label determines the keys it derives, a store written by eidos-db
   (or by the older Harbor) cannot be opened by this build, and its exports do
@@ -1145,8 +1153,8 @@ open-time in-memory ordered map, or order-preserving encryption — are weighed 
 [README.md](README.md#ordered-queries-under-encryption). This release keeps the
 fail-closed behaviour; option 2 is the planned path because it needs no format
 change. Do not add OPE without a security review. `EncryptRecordValues` seals record and key/value values;
-`EncryptRecordMetadata` seals auto-increment counters. Bucket names and the codec
-name stay readable.
+`EncryptRecordMetadata` seals auto-increment counters. Bucket names and the
+layout fingerprint stay readable.
 
 #### fstree
 
@@ -1292,7 +1300,7 @@ once.
 
 `Store.Backup`/`BackupTo`/`BackupFile` copy the on-disk database under one bbolt
 read transaction after flushing vec buffers. `BackupFile` hashes the stream,
-returns `BackupInfo` and can write a JSON sidecar
+returns `BackupInfo` and can write a binco sidecar
 (`<path>.manifest.json`). `VerifyBackup` reopens the copy with
 `bolt.Options{ReadOnly: true}`, derives the store seed from the copy's header,
 the supplied password and the platform factor `opts.resolvePlatformSecret`
@@ -1349,6 +1357,13 @@ go test -race -count=1 -timeout 600s ./...
 CGO_ENABLED=0 GOARCH=386 go vet ./...
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -timeout 600s ./...
 
+# Generated binco serializers are current (run per directed package; the CLI
+# cannot target internal packages)
+for pkg in ./store/series ./store/vector ./store/search ./store/graphs \
+           ./store/fstree ./store/system ./cluster; do
+  go run github.com/malivvan/binco/cmd@v1.0.4 -check "$pkg"
+done
+
 # Static analysis
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
@@ -1385,7 +1400,7 @@ is the single cgo step and runs on linux/amd64 only.
 
 The coverage job measures cross-package coverage with `-coverpkg=./...` and
 uploads it to codecov (`CODECOV_TOKEN`, set as a repository secret) under the
-per-store, per-codec, `backup` and `cluster` flags declared in `codecov.yml`.
+per-store, `backup` and `cluster` flags declared in `codecov.yml`.
 Each flag scopes the badge to that path; the default badge covers the whole
 repository. Coverage is reported, not gated. The benchmark job posts a pinned `benchstat`
 comparison against the base commit for pull requests.

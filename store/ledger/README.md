@@ -145,7 +145,7 @@ so re-hashing current data against the recorded digest detects content changes.
 
 ## Event encoding
 
-An event is encoded with the package's own deterministic JSON encoder
+An event is encoded with the package's own deterministic positional encoder
 (`canonicalBytes`): keys sorted at every depth and no insignificant whitespace.
 **Those exact bytes are what is signed and stored** (with the Ed25519
 signature appended). The hash chain is SHA-256 over the same bytes, so verifiers
@@ -195,7 +195,7 @@ Not guaranteed (by design, not by omission):
 ## Query, retention and export
 
 `ledger.QueryEvents` filters retained events by store, op, entity, and a time
-range. `Recorder.Export` writes retained events as newline-delimited JSON.
+range. `Recorder.Export` writes retained events as length-prefixed binco frames.
 `Recorder.Prune` drops the contiguous prefix older than a cutoff and writes an
 anchor (sequence + hash) so `Verify` starts from the retained tail instead of
 genesis; the anchor is what keeps a pruned log verifiable. `ApplyRetention`

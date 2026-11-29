@@ -15,13 +15,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"path"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/malivvan/tempest/store/record"
 )
 
 // Snapshot kinds recorded on the index.
@@ -115,9 +116,9 @@ func (s *Snapshotter) blobKey(hash string) string {
 }
 
 func (s *Snapshotter) manifestKey(id string) string {
-	return s.snapPfx + "manifests/" + id + ".json.gz"
+	return s.snapPfx + "manifests/" + id + ".bin.gz"
 }
-func (s *Snapshotter) indexKey(id string) string { return s.snapPfx + "index/" + id + ".json" }
+func (s *Snapshotter) indexKey(id string) string { return s.snapPfx + "index/" + id + ".bin" }
 
 // Create captures a point-in-time snapshot of every live object under the data
 // prefix (excluding the reserved artifact area). Only blobs whose content is not
@@ -165,7 +166,7 @@ func (s *Snapshotter) Create(ctx context.Context, kind, parentID string) (*Index
 
 	// Manifest (deterministic order for stable hashing).
 	sort.Slice(manifest.Entries, func(i, j int) bool { return manifest.Entries[i].Key < manifest.Entries[j].Key })
-	mjson, err := json.Marshal(manifest)
+	mjson, err := record.MarshalDynamic(manifest)
 	if err != nil {
 		return nil, fmt.Errorf("backup: marshal manifest: %w", err)
 	}
@@ -188,11 +189,11 @@ func (s *Snapshotter) Create(ctx context.Context, kind, parentID string) (*Index
 		ManifestKey:    mkey,
 		ManifestSHA256: mhash,
 	}
-	ijson, err := json.Marshal(idx)
+	ijson, err := record.MarshalDynamic(idx)
 	if err != nil {
 		return nil, fmt.Errorf("backup: marshal index: %w", err)
 	}
-	if err := s.store.Put(ctx, s.indexKey(id), bytes.NewReader(ijson), int64(len(ijson)), "application/json"); err != nil {
+	if err := s.store.Put(ctx, s.indexKey(id), bytes.NewReader(ijson), int64(len(ijson)), "application/octet-stream"); err != nil {
 		return nil, fmt.Errorf("backup: put index: %w", err)
 	}
 
@@ -212,7 +213,7 @@ func (s *Snapshotter) List(ctx context.Context) ([]Index, error) {
 	}
 	var out []Index
 	for _, o := range objs {
-		if !strings.HasSuffix(o.Key, ".json") {
+		if !strings.HasSuffix(o.Key, ".bin") {
 			continue
 		}
 		idx, err := s.loadIndex(ctx, o.Key)
@@ -270,8 +271,12 @@ func (s *Snapshotter) loadIndex(ctx context.Context, key string) (*Index, error)
 		return nil, err
 	}
 	defer rc.Close()
+	raw, err := io.ReadAll(rc)
+	if err != nil {
+		return nil, err
+	}
 	var idx Index
-	if err := json.NewDecoder(rc).Decode(&idx); err != nil {
+	if err := record.UnmarshalDynamic(raw, &idx); err != nil {
 		return nil, fmt.Errorf("backup: decode index %q: %w", key, err)
 	}
 	return &idx, nil
@@ -298,7 +303,7 @@ func (s *Snapshotter) loadManifest(ctx context.Context, idx *Index) (*Manifest, 
 		return nil, fmt.Errorf("%w: manifest decompress: %v", ErrIntegrity, err)
 	}
 	var m Manifest
-	if err := json.Unmarshal(raw, &m); err != nil {
+	if err := record.UnmarshalDynamic(raw, &m); err != nil {
 		return nil, fmt.Errorf("%w: manifest decode: %v", ErrIntegrity, err)
 	}
 	return &m, nil

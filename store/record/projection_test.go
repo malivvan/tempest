@@ -2,7 +2,6 @@ package record
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -115,9 +114,9 @@ func TestProjectJSONTagName(t *testing.T) {
 // must decode fully and zero the unprojected fields.
 type plainCodec struct{}
 
-func (plainCodec) Marshal(v any) ([]byte, error) { return json.Marshal(v) }
+func (plainCodec) Marshal(v any) ([]byte, error) { return fallbackCodec{}.Marshal(v) }
 func (plainCodec) Unmarshal(b []byte, v any) error {
-	return json.Unmarshal(b, v)
+	return fallbackCodec{}.Unmarshal(b, v)
 }
 func (plainCodec) Name() string { return "plain" }
 

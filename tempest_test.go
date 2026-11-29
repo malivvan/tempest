@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"github.com/malivvan/tempest/internal"
 	"path/filepath"
@@ -971,7 +970,7 @@ func TestFSSessionSurvivesReopen(t *testing.T) {
 	require.NoError(t, fsys.MkdirAll("/sessions", 0o755))
 
 	state := sessionState{User: "alice", Roles: []string{"admin", "editor"}}
-	raw, err := json.Marshal(state)
+	raw, err := record.MarshalDynamic(state)
 	require.NoError(t, err)
 	f, err := fsys.Create("/sessions/alice.json")
 	require.NoError(t, err)
@@ -989,7 +988,7 @@ func TestFSSessionSurvivesReopen(t *testing.T) {
 	require.NoError(t, err)
 
 	var got sessionState
-	require.NoError(t, json.Unmarshal(body, &got))
+	require.NoError(t, record.UnmarshalDynamic(body, &got))
 	require.Equal(t, state.User, got.User)
 	require.Equal(t, state.Roles, got.Roles)
 

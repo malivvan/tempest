@@ -2,7 +2,7 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/malivvan/tempest/store/vector.svg)](https://pkg.go.dev/github.com/malivvan/tempest/store/vector)
 
-`vector` stores float32 vectors with JSON-like payloads in bbolt and searches them
+`vector` stores float32 vectors with dynamic payloads in bbolt and searches them
 with either an exact Flat index or an approximate HNSW graph. It supports
 payload filters, scalar quantization, buffered writes and optional encryption.
 
@@ -91,7 +91,7 @@ Payload values support:
 | `float32`, `float64` | double | `float64` |
 | `bool` | bool | `bool` |
 | `[]byte` | bytes | `[]byte` |
-| maps, slices, other complex values | JSON | decoded Go values (integral numbers stay `int64`) |
+| maps, slices, other complex values | binco dynamic union | decoded Go values (integral numbers stay `int64`) |
 
 The payload key `__quantized_vector` is reserved and rejected.
 
@@ -421,7 +421,7 @@ IDs that do not exist and succeeds when the collection itself is missing;
 collection metadata before sealing; `CompressLevel` and `MinCompress` tune it.
 Point IDs and collection names are deterministic SIV names and are never
 compressed. Reads auto-detect the envelope, so the compression setting can
-change between opens, and rotation carries the codec.
+change between opens, and rotation carries the serializer schema.
 
 ## Quantization
 
@@ -561,7 +561,7 @@ col, err := vstore.NewCollectionWithOptions(vector.CollectionOptions{
 - Point values use the hand-written positional format in `store/vector/binary.go`.
   Payload keys are sorted, so identical points encode identically.
 - Collection metadata stores the format version and schema fingerprints.
-  Reopening detects a reordered or incompatible codec instead of misreading old
+  Reopening detects a reordered or incompatible schema instead of misreading old
   blobs.
 - Collections are buckets; each point is keyed by its ID.
 - Search indexes live in memory. On open a collection loads the persisted

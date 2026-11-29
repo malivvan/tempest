@@ -397,7 +397,7 @@ func matchPrefix(val any, prefix any) bool {
 func matchContains(val any, target any) bool {
 	switch v := val.(type) {
 	case []any:
-		// Reloaded JSON arrays hold int64/float64/nested maps. Compare with the
+		// Reloaded dynamic arrays hold int64/float64/nested maps. Compare with the
 		// same numeric-coercing, panic-free logic as an exact match.
 		for _, item := range v {
 			if matchExact(item, target) {

@@ -34,6 +34,13 @@ jobs:
       - name: build
         run: go build ./...
 
+      - name: generated serializers are current
+        run: |
+          for pkg in ./store/series ./store/vector ./store/search ./store/graphs \
+                     ./store/fstree ./store/system ./cluster; do
+            go run github.com/malivvan/binco/cmd@v1.0.4 -check "$pkg"
+          done
+
       - name: test (CGO disabled)
         run: go test -count=1 -timeout 300s ./...
 

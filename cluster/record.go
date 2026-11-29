@@ -2,7 +2,6 @@ package cluster
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"sync"
@@ -44,14 +43,14 @@ func registerType(t reflect.Type) string {
 
 // newValue reconstructs a pointer to the registered type and decodes raw into
 // it.
-func newValue(name string, raw json.RawMessage) (any, error) {
+func newValue(name string, raw []byte, set *record.SerializerSet) (any, error) {
 	v, ok := typeRegistry.Load(name)
 	if !ok {
 		return nil, fmt.Errorf("cluster: unregistered record type %q", name)
 	}
 	t := v.(reflect.Type)
 	ptr := reflect.New(t).Interface()
-	if err := json.Unmarshal(raw, ptr); err != nil {
+	if err := set.Unmarshal(raw, ptr); err != nil {
 		return nil, fmt.Errorf("cluster: decode record %s: %w", name, err)
 	}
 	return ptr, nil
@@ -67,18 +66,18 @@ type Record struct {
 
 // recordChange is the payload for record-level db writes.
 type recordChange struct {
-	Path []string        `json:"path"`
-	Type string          `json:"type"`
-	Data json.RawMessage `json:"data"`
+	Path []string `json:"path"`
+	Type string   `json:"type"`
+	Data []byte   `json:"data"`
 }
 
 // recordFieldChange is the payload for db.UpdateField.
 type recordFieldChange struct {
-	Path  []string        `json:"path"`
-	Type  string          `json:"type"`
-	Data  json.RawMessage `json:"data"`
-	Field string          `json:"field"`
-	Value json.RawMessage `json:"value"`
+	Path  []string `json:"path"`
+	Type  string   `json:"type"`
+	Data  []byte   `json:"data"`
+	Field string   `json:"field"`
+	Value []byte   `json:"value"`
 }
 
 // recordKVArg is the payload for raw key/value writes. Key and Value are already
@@ -223,13 +222,17 @@ func (d *Record) recordWrite(ctx context.Context, op, field string, value, data 
 		return fmt.Errorf("cluster: db write requires a pointer to a struct")
 	}
 	name := registerType(ref.Elem().Type())
-	raw, err := json.Marshal(data)
+	node, err := d.localNode()
+	if err != nil {
+		return err
+	}
+	raw, err := node.Serializers().Marshal(data)
 	if err != nil {
 		return fmt.Errorf("cluster: encode record: %w", err)
 	}
 
 	if op == opRecordUpdateField {
-		vraw, err := json.Marshal(value)
+		vraw, err := node.Serializers().Marshal(value)
 		if err != nil {
 			return fmt.Errorf("cluster: encode field value: %w", err)
 		}
@@ -254,7 +257,8 @@ func (f *fsm) applyRecordUpsert(ctx context.Context, a recordChange, update bool
 	if st == nil {
 		return ErrClosed
 	}
-	ptr, err := newValue(a.Type, a.Data)
+	set := recordNode(st, a.Path).Serializers()
+	ptr, err := newValue(a.Type, a.Data, set)
 	if err != nil {
 		return err
 	}
@@ -270,18 +274,18 @@ func (f *fsm) applyRecordUpdateField(ctx context.Context, a recordFieldChange) a
 	if st == nil {
 		return ErrClosed
 	}
-	ptr, err := newValue(a.Type, a.Data)
+	set := recordNode(st, a.Path).Serializers()
+	ptr, err := newValue(a.Type, a.Data, set)
 	if err != nil {
 		return err
 	}
-	// Decode the value into the field's actual type so JSON round-tripping does
-	// not turn an int field into a float64.
+	// Decode the value into the field's actual type.
 	fieldVal := reflect.ValueOf(ptr).Elem().FieldByName(a.Field)
 	if !fieldVal.IsValid() {
 		return fmt.Errorf("cluster: unknown field %q", a.Field)
 	}
 	value := reflect.New(fieldVal.Type()).Interface()
-	if err := json.Unmarshal(a.Value, value); err != nil {
+	if err := set.Unmarshal(a.Value, value); err != nil {
 		return fmt.Errorf("cluster: decode field %q: %w", a.Field, err)
 	}
 	node := recordNode(st, a.Path)
@@ -293,7 +297,8 @@ func (f *fsm) applyRecordDelete(ctx context.Context, a recordChange) any {
 	if st == nil {
 		return ErrClosed
 	}
-	ptr, err := newValue(a.Type, a.Data)
+	set := recordNode(st, a.Path).Serializers()
+	ptr, err := newValue(a.Type, a.Data, set)
 	if err != nil {
 		return err
 	}
@@ -305,7 +310,8 @@ func (f *fsm) applyRecordDrop(ctx context.Context, a recordChange) any {
 	if st == nil {
 		return ErrClosed
 	}
-	ptr, err := newValue(a.Type, a.Data)
+	set := recordNode(st, a.Path).Serializers()
+	ptr, err := newValue(a.Type, a.Data, set)
 	if err != nil {
 		return err
 	}

@@ -3,7 +3,6 @@ package record
 import (
 	"bytes"
 	"context"
-	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -194,19 +193,6 @@ func createDB(t errorHandler, opts ...testOpenOption) (*Store, func()) {
 
 type errorHandler interface {
 	Error(args ...interface{})
-}
-
-// errTestDecode is a stable sentinel returned by the test codec's Unmarshal.
-var errTestDecode = errors.New("test-codec: deterministic decode error")
-
-// testDecodeCodec is a private codec used only to prove that checkVersion
-// preserves the underlying codec/decode error alongside ErrSchemaMismatch.
-type testDecodeCodec struct{}
-
-func (testDecodeCodec) Name() string                          { return "test-decode-codec" }
-func (testDecodeCodec) Marshal(v interface{}) ([]byte, error) { return []byte("x"), nil }
-func (testDecodeCodec) Unmarshal(b []byte, v interface{}) error {
-	return errTestDecode
 }
 
 // TestCheckVersion_EmptyVersionIsInitialized verifies that an existing version

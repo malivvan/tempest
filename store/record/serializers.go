@@ -203,3 +203,20 @@ func (c *Config) Register[T any](ser binco.Serializer[T]) *Config {
 	c.Serializers.Register(ser)
 	return c
 }
+
+// MarshalDynamic encodes v with the deterministic fallback codec, without a
+// registered serializer. Replication and export use it for payloads that have
+// no generated serializer of their own.
+func MarshalDynamic(v any) ([]byte, error) {
+	var set *SerializerSet
+	return set.fallbackMarshal(v)
+}
+
+// UnmarshalDynamic decodes b into v with the deterministic fallback codec.
+func UnmarshalDynamic(b []byte, v any) error {
+	var set *SerializerSet
+	return set.fallbackUnmarshal(b, v)
+}
+
+// DynamicFingerprint returns the fallback layout fingerprint of t.
+func DynamicFingerprint(t reflect.Type) string { return typeFingerprint(t) }

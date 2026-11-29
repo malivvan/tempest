@@ -43,11 +43,11 @@ func TestEncodeCommandError(t *testing.T) {
 // TestDecodeCommandErrors locks in that missing and malformed payloads are
 // rejected with a descriptive error.
 func TestDecodeCommandErrors(t *testing.T) {
-	_, err := decodeCommand([]byte(`{}`))
+	_, err := decodeCommand(mustCommandBytes(t, Command{}))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing op")
 
-	_, err = decodeCommand([]byte("not json"))
+	_, err = decodeCommand([]byte("not a command"))
 	require.Error(t, err)
 }
 

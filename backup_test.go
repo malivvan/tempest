@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/malivvan/tempest/internal"
+	"github.com/malivvan/tempest/store/record"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,9 +145,12 @@ func TestVerifyBackupRejectsManifestMismatch(t *testing.T) {
 	// Corrupt the sidecar checksum.
 	raw, err := os.ReadFile(manifestPath(path))
 	require.NoError(t, err)
-	require.Contains(t, string(raw), `"sha256": "`)
-	corrupt := strings.Replace(string(raw), `"sha256": "`, `"sha256": "0`, 1)
-	require.NoError(t, os.WriteFile(manifestPath(path), []byte(corrupt), 0o600))
+	var manifest backupManifest
+	require.NoError(t, record.UnmarshalDynamic(raw, &manifest))
+	manifest.SHA256 = strings.Repeat("0", len(manifest.SHA256))
+	corrupt, err := record.MarshalDynamic(manifest)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(manifestPath(path), corrupt, 0o600))
 
 	_, err = VerifyBackup(ctx, path, "backup-password", nil)
 	require.ErrorIs(t, err, ErrBackupManifest)

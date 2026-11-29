@@ -2,7 +2,6 @@ package cluster
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"path/filepath"
 	"testing"
@@ -377,8 +376,7 @@ func TestApplyErrorsAreStructured(t *testing.T) {
 	})
 
 	t.Run("malformed argument", func(t *testing.T) {
-		data, err := json.Marshal(Command{Op: opSeriesInsert, Arg: json.RawMessage(`{"series":42}`)})
-		require.NoError(t, err)
+		data := mustCommandBytes(t, Command{Op: opSeriesInsert, Arg: []byte("not a series argument")})
 		resp := f.Apply(&raft.Log{Index: 9, Data: data})
 		var ae *ApplyError
 		require.ErrorAs(t, resp.(error), &ae)

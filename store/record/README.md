@@ -25,8 +25,9 @@ defer records.Close() // does not close bdb
 the store and close it afterwards. `Store.Close` releases the wrapper only.
 
 `record.Config` exposes `Validate()` and `Normalize()`. `record.Open` uses the
-normalized configuration, so the same checks apply: a nil `Codec` selects the
-default JSON codec, and any encryption flag requires a 32-byte `Secret`.
+normalized configuration, so the same checks apply: a nil `Serializers` set
+selects the deterministic fallback, and any encryption flag requires a 32-byte
+`Secret`.
 
 ## Models
 
@@ -369,10 +370,9 @@ err := records.Select().Project("ID", "Metadata").Find(ctx, &users)
 
 - Field names are Go field names or JSON tag names. Nested paths are not
   supported in v1.
-- Unprojected fields are zero, unknown names are an error, and the JSON codec
-  skips decoding the rest. A custom codec that does not implement
-  `record.ProjectedCodec` falls back to a full decode followed by zeroing, which
-  is correct but not an allocation win.
+- Unprojected fields are zero and unknown names are an error. Positional
+  serializers have no partial decode, so projection decodes fully and then
+  zeroes the fields the projection did not request.
 - Matchers and ordering need fields that may be projected away, so combining
   them with `Project` returns `record.ErrProjectionUnsupported`.
 - `Find`, `First`, `Each` and `Iter`/`Decode` honor the projection; `Count`
@@ -403,7 +403,7 @@ for _, g := range res.Groups {
 
 - Measures are `Count`, `Sum`, `Avg`, `Min`, `Max`, `Median`, `Percentile`
   (`P` in 0–100), `StdDev` (sample) and `StdDevPop`.
-- Fields are the encoded (JSON) field names of the record; nested paths are not
+- Fields are the persisted field names of the record; nested paths are not
   supported in v1.
 - `TimeBucket{Field, Unit}` adds a bucketed timestamp to the group key
   (`second`, `minute`, `hour`, `day`, `week`). The field may hold a
@@ -683,7 +683,7 @@ return tx.Commit()
 - tempest never commits, rolls back, closes, or replaces the supplied
   transaction, and never opens a managed transaction for a bound `Tx`.
 - The full `Node` surface is available, including descendants from `From`,
-  `WithCodec`, `PrefixScan` and `RangeScan`.
+  `WithSerializers`, `PrefixScan` and `RangeScan`.
 - Writable and read-only transactions are accepted. Writes through a read-only
   transaction fail with bbolt's `ErrTxNotWritable`.
 - A transaction from another database returns `record.ErrTxFromDifferentDB`; a nil
@@ -705,10 +705,10 @@ err = work.Save(ctx, &Note{ID: "w1", Text: "work"})
 path := notes.Bucket() // []string{"notes"}
 ```
 
-Each node supports the full API and can select its own codec:
+Each node supports the full API and can select its own serializer set:
 
 ```go
-node := records.From("archive").WithCodec(record.JSONCodec)
+node := records.From("archive").WithSerializers(serials)
 ```
 
 `BucketScanner` discovers child nodes:
@@ -736,49 +736,35 @@ err = records.Delete(ctx, "sessions", sessionID)
 A nil value stores a zero-length value; `Get` then yields the destination's
 zero value.
 
-## Codecs
+## Serializers
 
-A codec's `Marshal` receives the caller's entity pointer for `Save`, `Update`
-and `UpdateField`; `Set` passes its value unchanged (a pointer, scalar or map).
-`Unmarshal` receives:
-
-| Read path | Destination |
-|---|---|
-| `One`, `Each` | `*T` |
-| `Find`/`Range`/`Prefix`/`All` into `*[]T` | `*T` (element slot) |
-| `Find`/`Range`/`Prefix`/`All` into `*[]*T` | `**T` (pointer slot) |
-| `Iterator` internal decode | `*T` |
-| `Iterator.Decode(&out)` | the caller's pointer |
-| `Aggregate`, reference scans | `*map[string]any` |
-
-The destination is zeroed before `Unmarshal`. A codec must therefore accept
-the extra indirection for pointer-element slices; `codec_contract_test.go` runs
-this matrix with a pointer-strict codec. Implement `record.ProjectedCodec` to make
-`Query.Project` cheap.
-
-
-The default codec is JSON (`record.JSONCodec`). Select another codec per store or
-node:
+Every persisted record value is encoded with a binco serializer. Register the
+generated serializer for each mapped type once, on the store configuration:
 
 ```go
-records, err := record.Open(ctx, bdb, record.Config{Codec: record.JSONCodec})
-node := records.From("archive").WithCodec(myCodec)
+records, err := record.Open(ctx, bdb, record.Config{}.
+	Register(UserBinco).
+	Register(OrderBinco))
 ```
 
-A custom codec implements:
+`Config.Register[T](binco.Serializer[T])` installs the serializer for `T`.
+`Node.Serializers()` returns the set and `Node.WithSerializers(set)` binds a
+node to another one.
 
-```go
-type Codec interface {
-	Marshal(v any) ([]byte, error)
-	Unmarshal(b []byte, v any) error
-	Name() string
-}
-```
+A type without a registration is encoded by the deterministic fallback: a
+positional encoding with sorted map keys, zero-preserving times and a bounded
+recursion depth. It is not JSON and not MessagePack, and it keeps the dynamic
+APIs (`Set`/`Get`, `Aggregate`, reference matching) working for unmigrated
+callers. Registered types take a reflection-free path.
 
-The codec name is stored in each bucket's metadata. Opening a bucket with a
-different codec returns `record.ErrDifferentCodec`. Read paths may instead surface
-the underlying decode error, so keep a node bound to the codec it was written
-with.
+The destination shapes are unchanged: `*T` and `**T` are both accepted by the
+read paths (pointer-element slices use `**T`). The destination is zeroed before
+decoding, so a reused destination never inherits values.
+
+Each bucket stores a layout fingerprint in `__metadata/schema`. Opening a bucket
+whose fingerprint does not match the registered/fallback layout fails with
+`record.ErrSchemaMismatch`; field order is part of the format, so changing it is
+a format change.
 
 ## Encryption
 
@@ -796,8 +782,8 @@ records, err := record.Open(ctx, bdb, record.Config{
 
 - `EncryptKeys` deterministically encrypts primary keys, index values and
   key/value keys with AES-SIV, so exact lookups keep working.
-- `EncryptValues` seals record and key/value values. Bucket names and the codec
-  name stay readable.
+- `EncryptValues` seals record and key/value values. Bucket names and the
+  layout fingerprint stay readable.
 - `EncryptMetadata` seals auto-increment counters.
 - Ordered and prefix lookups depend on index ordering, which ciphertext does not
   preserve. They return `record.ErrEncryptedOrdering` when keys are encrypted.
@@ -840,7 +826,7 @@ Classify with `errors.Is`, not string comparison:
 | `ErrIncompatibleValue` | Value does not match the field type. |
 | `ErrSampleRequired` | `Iter`/`Raw`/`RawEach` needs a sample for matchers/ordering. |
 | `ErrStreamOrdered` | `Iter` cannot stream an `OrderBy` query. |
-| `ErrDifferentCodec` | Bucket was written with another codec. |
+| `ErrSchemaMismatch` | Bucket was written with another type layout. |
 | `ErrIncompatibleVersion` | Unsupported on-disk format version. |
 | `ErrTxFromDifferentDB` | Attached transaction belongs to another database. |
 | `ErrNilParam` | Nil required argument. |
@@ -865,8 +851,9 @@ cancellation errors.
 
 ## Performance
 
-- JSON decoding dominates unindexed scans, `Count`, and matcher-less `Delete`.
-  For high-throughput workloads, use a faster codec.
+- Value decoding dominates unindexed scans, `Count`, and matcher-less `Delete`.
+  For high-throughput workloads, register binco serializers for every mapped
+  type so the reflection fallback is not used.
 - `Count` and matcher-less `Delete` skip decoding entirely.
 - Every bbolt commit is an fsync. Batch writes with `WriteTransaction` instead
   of saving one record per loop.

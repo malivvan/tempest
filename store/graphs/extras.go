@@ -145,7 +145,7 @@ func edgeChanged(a, b *Edge) bool {
 	return !equalMaps(a.Properties, b.Properties)
 }
 
-// equalMaps compares the JSON value model two properties decode into.
+// equalMaps compares the dynamic value model two properties decode into.
 func equalMaps(a, b map[string]any) bool {
 	if len(a) != len(b) {
 		return false

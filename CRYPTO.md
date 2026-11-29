@@ -350,7 +350,7 @@ Each sub-store decides which of its bytes are sealed; the derived key and the
   `ErrEncryptedOrdering` because ciphertext order is meaningless.
 - `EncryptRecordValues` — record values and typed key/value values.
 - `EncryptRecordMetadata` — auto-increment counters.
-- Bucket names and the codec name remain readable.
+- Bucket names and the type-layout fingerprint remain readable.
 - Field policies seal individual string fields under a separate key (below).
 
 ### fstree
@@ -392,7 +392,7 @@ Each sub-store decides which of its bytes are sealed; the derived key and the
 
 ### graphs
 
-- `EncryptGraphValues` seals the JSON node/edge records and closed versions;
+- `EncryptGraphValues` seals the binco node/edge records and closed versions;
   keys stay readable.
 - Property-index creation is refused on an encrypted graph
   (`ErrIndexEncrypted`) because index keys would hold property values in the
@@ -437,7 +437,7 @@ Compression is self-describing and **does not** bump the marker or any format.
 
 ## Field-level policies
 
-`record.Config.Fields` applies a per-field policy at the codec seam:
+`record.Config.Fields` applies a per-field policy at the serializer seam:
 
 - **Sealed** — the field's string value is encrypted on its own, even in a
   plaintext store, before the record value is stored.
@@ -480,9 +480,9 @@ type Event struct {
 }
 ```
 
-The event is encoded with the package's deterministic JSON encoder (object keys
-sorted at every depth, no insignificant whitespace). **The encoded bytes are the
-bytes signed and stored**:
+The event is encoded with the package's deterministic positional encoder: field
+order is part of the format, there are no maps, and there is no insignificant
+padding. **The encoded bytes are the bytes signed and stored**:
 
 ```text
 events/<seq> = encode(Event) || Ed25519(identity, encode(Event))

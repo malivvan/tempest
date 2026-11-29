@@ -236,7 +236,7 @@ func (n *node) Get(ctx context.Context, bucketName string, key any, to any) erro
 
 // Set a key/value pair into a bucket. A nil value stores a zero-length value;
 // the typed Get returns the destination's zero value rather than a decode
-// error. Use a typed nil pointer to store an encoded JSON null instead.
+// error. Use a typed nil pointer to store an encoded nil value instead.
 func (n *node) Set(ctx context.Context, bucketName string, key any, value any) error {
 	if err := checkContext(ctx); err != nil {
 		return wrapError("kv set", err)

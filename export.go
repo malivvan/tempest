@@ -2,12 +2,11 @@ package tempest
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"hash"
@@ -30,17 +29,30 @@ import (
 	"github.com/malivvan/tempest/store/vector"
 )
 
-// Export format constants. The container is newline-delimited JSON: one header
-// line, one line per record, and a footer with the record count and a SHA-256
-// checksum of the header and record lines.
+// Export format constants. The container is a sequence of length-prefixed
+// frames: an 8-byte big-endian length followed by one dynamically encoded
+// exportRecord. The header, records and footer are all frames, and the footer
+// carries the record count and a SHA-256 checksum of the frame bytes.
 const (
 	exportFormat  = "tempest-export"
-	exportVersion = 1
+	exportVersion = 2
 
 	// exportBatch bounds how many time-series or vector points share one
 	// record, so lines and progress callbacks stay at a useful granularity.
 	exportBatch = 500
 )
+
+// encodeExportFrame renders one export record as a length-prefixed frame.
+func encodeExportFrame(rec exportRecord) ([]byte, error) {
+	payload, err := record.MarshalDynamic(rec)
+	if err != nil {
+		return nil, err
+	}
+	frame := make([]byte, 8+len(payload))
+	binary.BigEndian.PutUint64(frame[:8], uint64(len(payload)))
+	copy(frame[8:], payload)
+	return frame, nil
+}
 
 // Record kinds written by Export and accepted by Import.
 const (
@@ -189,7 +201,7 @@ type exportRecord struct {
 	Metric    string             `json:"metric,omitempty"`
 	UseHNSW   bool               `json:"use_hnsw,omitempty"`
 	HNSW      *vector.HNSWParams `json:"hnsw,omitempty"`
-	Vectors   json.RawMessage    `json:"vectors,omitempty"`
+	Vectors   []byte             `json:"vectors,omitempty"`
 
 	// Search (fts.*) records.
 	Name      string             `json:"name,omitempty"`
@@ -235,13 +247,14 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 // logical records: the db records of the supplied types, every named fstree
 // system's tree, every time series and every vector collection. Import applies
 // those records to another store, so the container can migrate between
-// encryption modes and between on-disk formats. Each record is
-// newline-delimited JSON; the footer carries the record count and a SHA-256
-// checksum of the payload.
+// encryption modes and between on-disk formats. Each record is a
+// length-prefixed binco frame; the footer carries the record count and a SHA-256
+// checksum of the frame bytes.
 //
 // Buffered vector points are flushed first, so points the store accepted but
-// did not yet write are included. db records are encoded with encoding/json, so
-// a record type that JSON cannot represent fails the export. File ownership is
+// did not yet write are included. db records are encoded with the source
+// store's registered serializers, so a type that cannot be encoded fails the
+// export. File ownership is
 // not exported: the portable FileInfo surface has no owner, and permissions are
 // advisory on virtual backends.
 func Export(ctx context.Context, src *Store, w io.Writer, opts ExportOptions) (ExportSummary, error) {
@@ -346,7 +359,7 @@ func (e *exporter) run(flags uint16) error {
 	}
 
 	e.sum = hex.EncodeToString(e.hasher.Sum(nil))
-	footer, err := json.Marshal(exportRecord{
+	footer, err := encodeExportFrame(exportRecord{
 		Kind:     exportKindFooter,
 		Records:  e.records + e.baseRecords,
 		Checksum: e.sum,
@@ -355,7 +368,7 @@ func (e *exporter) run(flags uint16) error {
 	if err != nil {
 		return fmt.Errorf("tempest: export: encode footer: %w", err)
 	}
-	if _, err := e.out.Write(append(footer, '\n')); err != nil {
+	if _, err := e.out.Write(footer); err != nil {
 		return fmt.Errorf("tempest: export: write footer: %w", err)
 	}
 	return nil
@@ -397,7 +410,7 @@ type exporter struct {
 }
 
 func (e *exporter) writeHeader(flags uint16) error {
-	line, err := json.Marshal(exportRecord{
+	line, err := encodeExportFrame(exportRecord{
 		Kind:     exportKindHeader,
 		Format:   exportFormat,
 		Version:  exportVersion,
@@ -407,7 +420,6 @@ func (e *exporter) writeHeader(flags uint16) error {
 	if err != nil {
 		return fmt.Errorf("tempest: export: encode header: %w", err)
 	}
-	line = append(line, '\n')
 	if _, err := e.payload.Write(line); err != nil {
 		return fmt.Errorf("tempest: export: write header: %w", err)
 	}
@@ -422,11 +434,10 @@ func (e *exporter) writeFraming(rec exportRecord) error {
 	if err := e.ctx.Err(); err != nil {
 		return err
 	}
-	line, err := json.Marshal(rec)
+	line, err := encodeExportFrame(rec)
 	if err != nil {
 		return fmt.Errorf("tempest: export: encode %s record: %w", rec.Kind, err)
 	}
-	line = append(line, '\n')
 	if _, err := e.payload.Write(line); err != nil {
 		return fmt.Errorf("tempest: export: write: %w", err)
 	}
@@ -525,11 +536,10 @@ func (e *exporter) writeRecord(rec exportRecord) error {
 	if e.opts.Selector != nil && !e.opts.Selector(rec.Kind, recordID(rec)) {
 		return nil
 	}
-	line, err := json.Marshal(rec)
+	line, err := encodeExportFrame(rec)
 	if err != nil {
 		return fmt.Errorf("tempest: export: encode %s record: %w", rec.Kind, err)
 	}
-	line = append(line, '\n')
 	if _, err := e.payload.Write(line); err != nil {
 		return fmt.Errorf("tempest: export: write: %w", err)
 	}
@@ -595,7 +605,7 @@ func (e *exporter) exportDB() error {
 			if err := e.ctx.Err(); err != nil {
 				return err
 			}
-			data, err := json.Marshal(slice.Index(i).Interface())
+			data, err := e.src.Record().Serializers().Marshal(slice.Index(i).Interface())
 			if err != nil {
 				return fmt.Errorf("tempest: export db record %s: %w", t, err)
 			}
@@ -780,7 +790,7 @@ func (e *exporter) exportVec() error {
 			if len(batch) == 0 {
 				return nil
 			}
-			raw, err := json.Marshal(batch)
+			raw, err := record.MarshalDynamic(batch)
 			if err != nil {
 				return fmt.Errorf("tempest: export collection %q: %w", name, err)
 			}
@@ -962,16 +972,57 @@ type resumeState struct {
 	summary ExportSummary
 }
 
+// exportMaxFrame bounds one decoded frame, so a corrupt length cannot force an
+// unbounded allocation.
+const exportMaxFrame = 1 << 30
+
+// errFrameTruncated reports a frame whose declared length is not fully present.
+var errFrameTruncated = errors.New("tempest: truncated export frame")
+
+// exportFrameReader reads length-prefixed export frames.
+type exportFrameReader struct{ r io.Reader }
+
+// next returns the full frame (length header plus payload) and the payload.
+// A clean end of stream is io.EOF; a partial final frame is errFrameTruncated.
+func (f *exportFrameReader) next() (frame, payload []byte, err error) {
+	var head [8]byte
+	n, err := io.ReadFull(f.r, head[:])
+	if err != nil {
+		if err == io.EOF && n == 0 {
+			return nil, nil, io.EOF
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return nil, nil, errFrameTruncated
+		}
+		return nil, nil, err
+	}
+	length := binary.BigEndian.Uint64(head[:])
+	if length > exportMaxFrame {
+		return nil, nil, fmt.Errorf("%w: frame length %d is too large", ErrExportFormat, length)
+	}
+	payload = make([]byte, int(length))
+	if _, err := io.ReadFull(f.r, payload); err != nil {
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return nil, nil, errFrameTruncated
+		}
+		return nil, nil, err
+	}
+	frame = make([]byte, 8+len(payload))
+	copy(frame, head[:])
+	copy(frame[8:], payload)
+	return frame, payload, nil
+}
+
 // readResumeState parses an existing container far enough to resume it. A
 // malformed or tampered file fails instead of being partially trusted, and a
 // partial section is dropped: only the bytes up to the last section.end are
 // kept.
 func readResumeState(r io.Reader) (resumeState, error) {
 	state := resumeState{done: map[string]bool{}}
-	reader := bufio.NewReader(r)
+	reader := &exportFrameReader{r: r}
 	hasher := sha256.New()
 	// complete accumulates the header and every finished section; pending holds
-	// the lines since the last section.end, so a partially written section is
+	// the frames since the last section.end, so a partially written section is
 	// dropped when the file ends or turns out to be corrupt.
 	var (
 		complete []byte
@@ -984,22 +1035,22 @@ func readResumeState(r io.Reader) (resumeState, error) {
 		records  int64
 	)
 	for {
-		line, err := reader.ReadBytes('\n')
-		if len(line) == 0 && err == io.EOF {
+		frame, payload, err := reader.next()
+		if err == io.EOF {
 			break
 		}
-		if err != nil && err != io.EOF {
+		if err == errFrameTruncated {
+			// A torn trailing frame is the normal shape of an interrupted write.
+			break
+		}
+		if err != nil {
 			return resumeState{}, fmt.Errorf("tempest: export resume: read: %w", err)
 		}
-		total += int64(len(line))
+		total += int64(len(frame))
 
 		var rec exportRecord
-		if jsonErr := json.Unmarshal(bytes.TrimSpace(line), &rec); jsonErr != nil {
-			// A torn trailing line is the normal shape of an interrupted write.
-			if err == io.EOF {
-				break
-			}
-			return resumeState{}, fmt.Errorf("%w: %v", ErrExportFormat, jsonErr)
+		if decErr := record.UnmarshalDynamic(payload, &rec); decErr != nil {
+			return resumeState{}, fmt.Errorf("%w: %v", ErrExportFormat, decErr)
 		}
 
 		switch rec.Kind {
@@ -1015,8 +1066,8 @@ func readResumeState(r io.Reader) (resumeState, error) {
 			}
 			seenHead = true
 			state.exportID = rec.ExportID
-			hasher.Write(line)
-			pending = append(pending, line...)
+			hasher.Write(frame)
+			pending = append(pending, frame...)
 			continue
 		case exportKindSectionBegin:
 			if !seenHead || section != "" {
@@ -1025,7 +1076,7 @@ func readResumeState(r io.Reader) (resumeState, error) {
 			section = rec.Section
 			sectionH = sha256.New()
 			sectionN = 0
-			pending = append(pending, line...)
+			pending = append(pending, frame...)
 			continue
 		case exportKindSectionEnd:
 			if section == "" || rec.Section != section {
@@ -1034,8 +1085,8 @@ func readResumeState(r io.Reader) (resumeState, error) {
 			if rec.Checksum != hex.EncodeToString(sectionH.Sum(nil)) || rec.Records != sectionN {
 				return resumeState{}, ErrExportChecksum
 			}
-			hasher.Write(line)
-			pending = append(pending, line...)
+			hasher.Write(frame)
+			pending = append(pending, frame...)
 			complete = append(complete, pending...)
 			pending = nil
 			state.done[section] = true
@@ -1058,15 +1109,12 @@ func readResumeState(r io.Reader) (resumeState, error) {
 		if !seenHead {
 			return resumeState{}, fmt.Errorf("%w: record before header", ErrExportFormat)
 		}
-		hasher.Write(line)
-		pending = append(pending, line...)
+		hasher.Write(frame)
+		pending = append(pending, frame...)
 		records++
 		if sectionH != nil {
-			sectionH.Write(line)
+			sectionH.Write(frame)
 			sectionN++
-		}
-		if err == io.EOF {
-			break
 		}
 	}
 	if !seenHead {

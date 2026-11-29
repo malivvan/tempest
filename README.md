@@ -87,8 +87,8 @@ also be used directly with its own `*bolt.DB`.
 
 ## Coverage
 
-Coverage is reported for the whole repository and for each store, codec and
-service package through [Codecov flags](codecov.yml). The overall badge covers
+Coverage is reported for the whole repository and for each store and service
+package through [Codecov flags](codecov.yml). The overall badge covers
 every file; a component badge uses a flag scoped to that component's path.
 
 [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg)](https://codecov.io/gh/malivvan/tempest)
@@ -113,8 +113,6 @@ every file; a component badge uses a flag scoped to that component's path.
 
 | Codec | Coverage |
 |-------|----------|
-| `msgp` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=codec-msgp)](https://codecov.io/gh/malivvan/tempest?flag=codec-msgp) |
-| `json` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=codec-json)](https://codecov.io/gh/malivvan/tempest?flag=codec-json) |
 
 ### Services
 
@@ -123,8 +121,8 @@ every file; a component badge uses a flag scoped to that component's path.
 | `backup` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=backup)](https://codecov.io/gh/malivvan/tempest?flag=backup) |
 | `cluster` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=cluster)](https://codecov.io/gh/malivvan/tempest?flag=cluster) |
 
-The `codec-json` flag is wired in advance; its badge shows data once the
-`codec/json` package lands.
+The record store's serialization is covered by the `record` flag; there is no
+separate codec package.
 
 ## Installation
 
@@ -447,8 +445,8 @@ var docs []Doc
 err := store.Record(nil).Select().Project("ID", "Metadata").Find(ctx, &docs)
 ```
 
-The JSON codec decodes only the requested top-level fields; a custom codec
-without projected decoding falls back to a full decode and zeroes the rest.
+Projection decodes the record fully and zeroes the unprojected fields: the
+positional serializers have no field-name-based partial decode.
 Matchers and ordering cannot be combined with a projection. See
 [store/record/README.md](store/record/README.md#projection).
 
@@ -819,8 +817,8 @@ var docs []Doc
 err := store.Record(nil).Select().Project("ID", "Metadata").Find(ctx, &docs)
 ```
 
-The JSON codec decodes only the requested top-level fields; a custom codec
-without projected decoding falls back to a full decode and zeroes the rest.
+Projection decodes the record fully and zeroes the unprojected fields: the
+positional serializers have no field-name-based partial decode.
 Matchers and ordering cannot be combined with a projection. See
 [store/record/README.md](store/record/README.md#projection).
 
@@ -1857,7 +1855,8 @@ verification never writes to the file.
 info, err := tempest.VerifyBackup(ctx, "/backups/tempest-2026-11-24.db", password, nil)
 ```
 
-`BackupFile` writes `<path>.manifest.json` with the checksum, creation time,
+`BackupFile` writes `<path>.manifest.json` (a binco sidecar, despite the name)
+with the checksum, creation time,
 encryption flags and format versions. `BackupOptions.Overwrite` controls whether
 an existing destination is replaced (`BackupTo` always replaces).
 
@@ -1902,15 +1901,15 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
 })
 ```
 
-- The container is newline-delimited JSON, version 1: a header, then one framed
+- The container is a sequence of length-prefixed binco frames, version 2: a header, then one framed
   section per store (`section.begin` … `section.end`, each end carrying the
-  section's record count and its own SHA-256), one record per line, and a footer
+  section's record count and its own SHA-256), one frame per record, and a footer
   with the total record count, the payload checksum and the section manifest.
   `Import` rejects an unknown format, version or record kind
   (`ErrExportFormat`/`ErrExportVersion`), a truncated stream
   (`ErrExportTruncated`), a section or payload checksum mismatch
   (`ErrExportChecksum`) and framing abuse such as a footer inside a section.
-  Version 1 containers still import; they simply have no section framing.
+  Version 1 (JSON-line) containers are not read: re-export with this build.
 - `ExportFile(ctx, store, path, opts)` writes the container to a file
   atomically (a synced temporary sibling renamed into place). With
   `ExportOptions.Resume` it continues the container already at `path`: the
@@ -1948,7 +1947,7 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
   run first on untrusted input: earlier records can be applied before a later
   mismatch is detected.
 - File ownership is not exported (the portable `FileInfo` has no owner), and db
-  records are encoded with `encoding/json`.
+  records are encoded with the source store's registered serializers.
 
 `Store.CompactTo(ctx, path, mode)` rewrites the live pages into a new file and
 drops free space. The result is the same on-disk representation as `Backup`
@@ -1988,7 +1987,8 @@ results are not retroactively changed to cancellation errors.
 
 The defaults favor portability and safety. For throughput-sensitive workloads:
 
-- Pass a faster `record.Codec` than JSON for decode-heavy scans.
+- Register binco serializers with `record.Config.Register` for decode-heavy scans;
+  unregistered types use the deterministic reflection fallback.
 - Batch writes with `record.WriteTransaction`, `series.Series.InsertMany`, or
   `vector.Collection.Upsert` instead of writing one record per loop; every bbolt
   commit is an fsync.
@@ -2011,7 +2011,7 @@ go test -run '^$' -bench . -benchmem ./vec ./ts
 - [CRYPTO.md](CRYPTO.md) — primitives, key hierarchy, the secret and password, signing, rotation,
   field policies and the threat model.
 - [store/record/README.md](store/record/README.md) — models, tags, CRUD, queries, transactions,
-  key/value access, and codecs.
+  key/value access, and binco serializers.
 - [store/fstree/README.md](store/fstree/README.md) — file systems, snapshots, external content, and
   encryption.
 - [store/series/README.md](store/series/README.md) — series, aggregation, retention, and encrypted

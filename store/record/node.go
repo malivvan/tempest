@@ -83,10 +83,6 @@ type node struct {
 	// ser is the serializer set of this node.
 	ser *SerializerSet
 
-	// schemaFingerprint is the layout fingerprint of the type the current
-	// operation is about to write. newMeta records and checks it.
-	schemaFingerprint string
-
 	// ledger, when non-nil, replaces the store's sink for writes performed
 	// through this node. The root package uses it to stage ledger events for a
 	// cross-store transaction instead of recording them inside the transaction.

@@ -397,7 +397,7 @@ followed by `name length | name | inode` per child. It is big-endian and exactly
 77 bytes plus the children, and the decoder checks every length against the input
 before using it. A new filesystem records `state/inode_format = "bin1"`, and one
 without the marker is refused with `ErrIncompatibleVersion` rather than decoded
-with the wrong codec. A filesystem without its format version is refused the
+with the wrong format. A filesystem without its format version is refused the
 same way: there is exactly one on-disk format.
 
 Snapshots are memory-resident, not durable. Use `CopyToFS` to materialize the

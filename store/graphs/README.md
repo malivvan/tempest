@@ -3,7 +3,7 @@
 `graphs` is both tempest's bitemporal property-graph store and the reusable graph
 core that operates on it. A `Store` owns a dedicated root bucket (`graphs/`), its
 own record encoding and its own encryption settings, so graph data does not
-depend on the record store's buckets or codec. The core — nodes, directed edges,
+depend on the record store's buckets or serializers. The core — nodes, directed edges,
 adjacency, traversal and the bitemporal history — is the `Graph` type, and it can
 run over a `Store` (the default) or over a `record.Store` (the pre-existing
 record-backed layout).
@@ -30,7 +30,7 @@ neighbors, err := g.Neighbors(ctx, "alice", graphs.TraversalOptions{MaxDepth: 2}
 | Bitemporal history | `AsOf`, `ReadOptionsFrom`, `NodeHistory`, `EdgeHistory`, `NodeEdgeHistory`, `AllNodeVersions`, `AllEdgeVersions`, `EndedEdgeVersions`, `Diff` |
 | Retention and withdrawal | `Purge`, `RetractNodeAt`, `RetractEdgeAt`, `RetractNodes`, `EndEdge` |
 | Vocabulary | `NodeLabels`, `EdgeShapes`, `PropertyCounts`, `RecordsWithProperties` |
-| Interchange | `ExportDocument`, `ExportJSON`, `ImportDocument`, `ImportJSON` |
+| Interchange | `ExportDocument`, `ExportJSON`, `ImportDocument`, `ImportJSON` (binco frames; the names are historical) |
 
 The core is deliberately **not** an application model: it does not know what a
 node type means, which labels are bookkeeping, or how an ontology resolves a
@@ -49,7 +49,7 @@ Each named graph has its own bucket under the configured root:
   edge_versions/<version id>    closed edge version
 ```
 
-Records are JSON and are sealed when `Config.EncryptValues` is enabled. Keys
+Records are positionally encoded and are sealed when `Config.EncryptValues` is enabled. Keys
 stay readable. The store writes its own format version, encryption-mode marker
 and canary; an unknown version or wrong mode fails the open.
 
@@ -61,8 +61,9 @@ implementation and pins their buckets with `TempestBucketName`
 existing file readable.
 
 A record's dynamic properties are encoded by a `ValueCodec` (`WithValues`); the
-default is JSON, and a caller whose existing files use another byte encoding
-supplies it so an adoption does not reinterpret stored properties. `Graph`
+default is the binco dynamic union, and a caller whose existing files use
+another byte encoding supplies it so an adoption does not reinterpret stored
+properties. `Graph`
 borrows the store it is built on and never closes it; several graphs can share
 one file through `WithPrefix`.
 

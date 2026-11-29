@@ -1,12 +1,10 @@
 package tempest
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"hash"
 	"io"
@@ -19,6 +17,7 @@ import (
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/ledger"
+	"github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
 	"github.com/malivvan/tempest/store/vector"
@@ -68,7 +67,7 @@ type ImportSummary struct {
 // Import reads an Export stream and applies it to dest.
 //
 // Records are applied in stream order through the same store methods a caller
-// would use, so the destination's own encryption, codecs and validation apply.
+// would use, so the destination's own encryption, serializers and validation apply.
 // That is what makes Import the migration path between encryption modes: export
 // a plaintext store and import it into an encrypted one (or the reverse).
 //
@@ -117,7 +116,7 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 		}
 	}
 
-	reader := bufio.NewReader(r)
+	reader := &exportFrameReader{r: r}
 	hasher := sha256.New()
 	summary := ImportSummary{DryRun: opts.DryRun}
 	var (
@@ -136,43 +135,31 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 		if err := ctx.Err(); err != nil {
 			return ImportSummary{}, err
 		}
-		line, err := reader.ReadBytes('\n')
-		if len(line) == 0 && err == io.EOF {
+		frame, payload, err := reader.next()
+		if err == io.EOF || err == errFrameTruncated {
 			return ImportSummary{}, ErrExportTruncated
 		}
-		if err != nil && err != io.EOF {
+		if err != nil {
 			return ImportSummary{}, fmt.Errorf("tempest: import: read: %w", err)
 		}
-		atEOF := err == io.EOF
-		read += int64(len(line))
+		read += int64(len(frame))
 
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) == 0 {
-			return ImportSummary{}, fmt.Errorf("%w: empty line", ErrExportFormat)
+		var rec exportRecord
+		if decErr := record.UnmarshalDynamic(payload, &rec); decErr != nil {
+			return ImportSummary{}, fmt.Errorf("%w: %v", ErrExportFormat, decErr)
 		}
 
-		var head struct {
-			Kind string `json:"kind"`
-		}
-		if err := json.Unmarshal(trimmed, &head); err != nil {
-			return ImportSummary{}, fmt.Errorf("%w: %v", ErrExportFormat, err)
-		}
-
-		if head.Kind == exportKindFooter {
-			var footer exportRecord
-			if err := json.Unmarshal(trimmed, &footer); err != nil {
-				return ImportSummary{}, fmt.Errorf("%w: %v", ErrExportFormat, err)
-			}
+		if rec.Kind == exportKindFooter {
 			if !header {
 				return ImportSummary{}, fmt.Errorf("%w: footer before header", ErrExportFormat)
 			}
 			if section != "" {
 				return ImportSummary{}, fmt.Errorf("%w: footer inside section %q", ErrExportFormat, section)
 			}
-			if footer.Records != records {
-				return ImportSummary{}, fmt.Errorf("%w: footer counts %d records, stream has %d", ErrExportFormat, footer.Records, records)
+			if rec.Records != records {
+				return ImportSummary{}, fmt.Errorf("%w: footer counts %d records, stream has %d", ErrExportFormat, rec.Records, records)
 			}
-			if footer.Checksum != hex.EncodeToString(hasher.Sum(nil)) {
+			if rec.Checksum != hex.EncodeToString(hasher.Sum(nil)) {
 				return ImportSummary{}, ErrExportChecksum
 			}
 			if err := im.finish(); err != nil {
@@ -183,12 +170,7 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 			return summary, nil
 		}
 
-		hasher.Write(line)
-
-		var rec exportRecord
-		if err := json.Unmarshal(trimmed, &rec); err != nil {
-			return ImportSummary{}, fmt.Errorf("%w: %v", ErrExportFormat, err)
-		}
+		hasher.Write(frame)
 
 		if rec.Kind == exportKindHeader {
 			if header {
@@ -234,7 +216,7 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 
 		records++
 		if sectionHash != nil {
-			sectionHash.Write(line)
+			sectionHash.Write(frame)
 			sectionRecords++
 		}
 		if err := im.apply(rec); err != nil {
@@ -242,9 +224,6 @@ func Import(ctx context.Context, dest *Store, r io.Reader, opts ImportOptions) (
 		}
 		if opts.Progress != nil {
 			opts.Progress(Progress{Section: rec.Kind, Records: records, Bytes: read})
-		}
-		if atEOF {
-			return ImportSummary{}, ErrExportTruncated
 		}
 	}
 }
@@ -333,7 +312,13 @@ func (im *importer) applyDBRecord(rec exportRecord) error {
 		return fmt.Errorf("%w: db.record without data", ErrExportFormat)
 	}
 	ptr := reflect.New(t).Interface()
-	if err := json.Unmarshal(rec.Data, ptr); err != nil {
+	var err error
+	if im.dest != nil {
+		err = im.dest.Record().Serializers().Unmarshal(rec.Data, ptr)
+	} else {
+		err = record.UnmarshalDynamic(rec.Data, ptr)
+	}
+	if err != nil {
 		return fmt.Errorf("tempest: import db record %s: %w", rec.Type, err)
 	}
 	if im.dryRun {
@@ -619,49 +604,14 @@ func (im *importer) applyObject(rec exportRecord) error {
 	return nil
 }
 
-// decodeVectorBatch decodes an exported vector batch. json.Number is converted
-// back to int64 (or float64 when it does not fit), so payload integers survive
-// the JSON round trip.
-func decodeVectorBatch(raw json.RawMessage) ([]vector.PointStruct, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
+// decodeVectorBatch decodes an exported vector batch with the deterministic
+// dynamic codec.
+func decodeVectorBatch(raw []byte) ([]vector.PointStruct, error) {
 	var batch []vector.PointStruct
-	if err := decoder.Decode(&batch); err != nil {
+	if err := record.UnmarshalDynamic(raw, &batch); err != nil {
 		return nil, fmt.Errorf("decode vector batch: %w", err)
 	}
-	for i := range batch {
-		for key, value := range batch[i].Payload {
-			batch[i].Payload[key] = normalizeJSONNumbers(value)
-		}
-	}
 	return batch, nil
-}
-
-// normalizeJSONNumbers converts json.Number values (and numbers nested in maps
-// and slices) back to int64 or float64.
-func normalizeJSONNumbers(value any) any {
-	switch v := value.(type) {
-	case json.Number:
-		if n, err := v.Int64(); err == nil {
-			return n
-		}
-		if f, err := v.Float64(); err == nil {
-			return f
-		}
-		return v.String()
-	case map[string]any:
-		for key, item := range v {
-			v[key] = normalizeJSONNumbers(item)
-		}
-		return v
-	case []any:
-		for i, item := range v {
-			v[i] = normalizeJSONNumbers(item)
-		}
-		return v
-	default:
-		return value
-	}
 }
 
 // applyEventEntry replays one exported entry. Entries arrive in sequence order,

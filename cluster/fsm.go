@@ -2,7 +2,6 @@ package cluster
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/malivvan/tempest/store/ledger"
 	"io"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/hashicorp/raft"
 	"github.com/malivvan/tempest/metrics"
+	"github.com/malivvan/tempest/store/record"
 )
 
 // fsm adapts a Node's tempest store to raft.FSM. Apply dispatches commands to
@@ -454,7 +454,7 @@ func (f *fsm) applyCommand(index uint64, c Command) any {
 // decodeArg unmarshals a command argument, reporting a malformed payload as a
 // structured apply failure instead of panicking.
 func decodeArg(index uint64, c Command, v any) error {
-	if err := json.Unmarshal(c.Arg, v); err != nil {
+	if err := record.UnmarshalDynamic(c.Arg, v); err != nil {
 		return &ApplyError{
 			Index: index,
 			Op:    c.Op,

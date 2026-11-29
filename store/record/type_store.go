@@ -97,7 +97,6 @@ func (n *node) Init(ctx context.Context, data any) error {
 	if err != nil {
 		return wrapError("init", err)
 	}
-	n.schemaFingerprint = cfg.Fingerprint
 	n.s.rememberType(cfg.Name, typOf(v))
 
 	if err := checkContext(ctx); err != nil {
@@ -284,7 +283,6 @@ func (n *node) Save(ctx context.Context, data any) error {
 	if err != nil {
 		return wrapError("save", err)
 	}
-	n.schemaFingerprint = cfg.Fingerprint
 	n.s.rememberType(cfg.Name, typOf(ref))
 
 	if schema := n.s.schemaFor(cfg.Name); schema != nil {

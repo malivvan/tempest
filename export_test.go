@@ -3,6 +3,7 @@ package tempest
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	eventstore "github.com/malivvan/tempest/store/events"
 	"github.com/malivvan/tempest/store/graphs"
 	"github.com/malivvan/tempest/store/ledger"
+	"github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/record/q"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/series"
@@ -234,8 +236,7 @@ func TestImportDryRunValidatesWithoutWriting(t *testing.T) {
 
 func TestImportRejectsCorruptExport(t *testing.T) {
 	data := exportTestData(t)
-	corrupt := bytes.Replace(data, []byte(`"container":"cpu"`), []byte(`"container":"cpv"`), 1)
-	require.False(t, bytes.Equal(data, corrupt), "test fixture must contain the tampered field")
+	corrupt := flipPayloadNeedle(t, data, "cpu")
 
 	_, err := Import(context.Background(), nil, bytes.NewReader(corrupt), ImportOptions{
 		RecordTypes: []any{&exportTestRecord{}},
@@ -246,13 +247,10 @@ func TestImportRejectsCorruptExport(t *testing.T) {
 
 func TestImportRejectsIncompatibleVersion(t *testing.T) {
 	data := exportTestData(t)
-	lines := bytes.SplitN(data, []byte("\n"), 2)
-	require.Len(t, lines, 2)
-
-	header := bytes.Replace(lines[0], []byte(`"version":1`), []byte(`"version":99`), 1)
-	require.NotEqual(t, lines[0], header)
-	mutated := append(append([]byte{}, header...), '\n')
-	mutated = append(mutated, lines[1]...)
+	mutated := mutateFrame(t, data, exportKindHeader, func(rec *exportRecord) bool {
+		rec.Version = 99
+		return true
+	})
 
 	_, err := Import(context.Background(), nil, bytes.NewReader(mutated), ImportOptions{
 		RecordTypes: []any{&exportTestRecord{}},
@@ -551,25 +549,96 @@ func TestImportSearchCustomTokenizerFails(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
-// sectionEndOffset returns the byte offset just after the nth section.end line,
-// or 0 when the container has fewer sections.
+// frameOffsets returns the (offset, totalLength, payload) of every frame.
+func frameOffsets(t *testing.T, data []byte) [][3]int {
+	t.Helper()
+	var out [][3]int
+	offset := 0
+	for offset < len(data) {
+		require.GreaterOrEqual(t, len(data)-offset, 8, "truncated frame header")
+		length := int(binary.BigEndian.Uint64(data[offset : offset+8]))
+		require.GreaterOrEqual(t, len(data)-offset-8, length, "truncated frame")
+		out = append(out, [3]int{offset, 8 + length, length})
+		offset += 8 + length
+	}
+	return out
+}
+
+// sectionEndOffset returns the byte offset just after the nth section.end
+// frame, or 0 when the container has fewer sections.
 func sectionEndOffset(data []byte, n int) int {
 	offset, seen := 0, 0
 	for offset < len(data) {
-		i := bytes.IndexByte(data[offset:], '\n')
-		if i < 0 {
+		if len(data)-offset < 8 {
 			return 0
 		}
-		line := data[offset : offset+i+1]
-		offset += i + 1
-		if bytes.Contains(line, []byte(`"kind":"section.end"`)) {
+		length := int(binary.BigEndian.Uint64(data[offset : offset+8]))
+		if length < 0 || length > len(data)-offset-8 {
+			return 0
+		}
+		payload := data[offset+8 : offset+8+length]
+		var rec exportRecord
+		if record.UnmarshalDynamic(payload, &rec) == nil && rec.Kind == exportKindSectionEnd {
 			seen++
 			if seen == n {
-				return offset
+				return offset + 8 + length
 			}
 		}
+		offset += 8 + length
 	}
 	return 0
+}
+
+// mutateFrame decodes each frame, applies mutate while kind matches, and
+// rebuilds the container.
+func mutateFrame(t *testing.T, data []byte, kind string, mutate func(*exportRecord) bool) []byte {
+	t.Helper()
+	var out []byte
+	offset := 0
+	changed := false
+	for offset < len(data) {
+		length := int(binary.BigEndian.Uint64(data[offset : offset+8]))
+		frame := data[offset : offset+8+length]
+		payload := frame[8:]
+		var rec exportRecord
+		require.NoError(t, record.UnmarshalDynamic(payload, &rec))
+		if !changed && rec.Kind == kind && mutate(&rec) {
+			rebuilt, err := encodeExportFrame(rec)
+			require.NoError(t, err)
+			out = append(out, rebuilt...)
+			changed = true
+		} else {
+			out = append(out, frame...)
+		}
+		offset += 8 + length
+	}
+	require.True(t, changed, "no %s frame matched", kind)
+	return out
+}
+
+// flipPayloadNeedle flips one byte of the first occurrence of needle inside a
+// frame payload, keeping every frame length unchanged.
+func flipPayloadNeedle(t *testing.T, data []byte, needle string) []byte {
+	t.Helper()
+	out := append([]byte(nil), data...)
+	offset := 0
+	for offset < len(out) {
+		length := int(binary.BigEndian.Uint64(out[offset : offset+8]))
+		start := offset + 8
+		at := bytes.Index(out[start:start+length], []byte(needle))
+		if at >= 0 {
+			pos := start + at
+			if out[pos] == 'a' {
+				out[pos] = 'b'
+			} else {
+				out[pos] = 'a'
+			}
+			return out
+		}
+		offset += 8 + length
+	}
+	t.Fatalf("needle %q not found in any frame", needle)
+	return nil
 }
 
 func TestExportFileResumeSkipsCompletedSections(t *testing.T) {
@@ -668,15 +737,7 @@ func TestExportFileResumeRejectsTamperedSection(t *testing.T) {
 
 	// A completed section whose bytes no longer match its checksum is never
 	// copied forward: resume fails instead of trusting it.
-	tampered := append([]byte(nil), data[:cut]...)
-	at := bytes.Index(tampered, []byte(`"data":"`))
-	require.Positive(t, at)
-	at += len(`"data":"`)
-	if tampered[at] == 'A' {
-		tampered[at] = 'B'
-	} else {
-		tampered[at] = 'A'
-	}
+	tampered := flipPayloadNeedle(t, data[:cut], "alice")
 	partial := filepath.Join(dir, "partial.ndjson")
 	require.NoError(t, os.WriteFile(partial, tampered, 0o600))
 
@@ -797,17 +858,18 @@ func TestExportIncludeLedgerRoundTripsVerifiable(t *testing.T) {
 
 func TestImportDryRunRejectsTamperedSection(t *testing.T) {
 	data := exportTestData(t)
-	at := bytes.Index(data, []byte(`"kind":"section.end"`))
-	require.Positive(t, at)
-	sum := bytes.Index(data[at:], []byte(`"sha256":"`))
-	require.Positive(t, sum)
-	pos := at + sum + len(`"sha256":"`)
-	tampered := append([]byte(nil), data...)
-	if tampered[pos] == 'a' {
-		tampered[pos] = 'b'
-	} else {
-		tampered[pos] = 'a'
-	}
+	tampered := mutateFrame(t, data, exportKindSectionEnd, func(rec *exportRecord) bool {
+		if rec.Checksum == "" {
+			return false
+		}
+		first := rec.Checksum[0]
+		if first == 'a' {
+			rec.Checksum = "b" + rec.Checksum[1:]
+		} else {
+			rec.Checksum = "a" + rec.Checksum[1:]
+		}
+		return true
+	})
 
 	_, err := Import(context.Background(), nil, bytes.NewReader(tampered), ImportOptions{
 		RecordTypes: []any{&exportTestRecord{}},

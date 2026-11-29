@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
@@ -68,9 +67,14 @@ type BackupOptions struct {
 
 // backupManifest is the sidecar record written next to a backup.
 type backupManifest struct {
+	// ManifestVersion identifies the sidecar encoding.
+	ManifestVersion int
 	BackupInfo
-	Formats map[string]string `json:"formats"`
+	Formats map[string]string
 }
+
+// backupManifestVersion is the sidecar revision this build writes.
+const backupManifestVersion = 2
 
 // manifestPath returns the sidecar path for a backup.
 func manifestPath(path string) string { return path + ".manifest.json" }
@@ -292,7 +296,8 @@ func RestoreAt(ctx context.Context, dir, dst, password string, at time.Time, opt
 // writeBackupManifest writes the sidecar atomically.
 func writeBackupManifest(path string, info BackupInfo) error {
 	m := backupManifest{
-		BackupInfo: info,
+		ManifestVersion: backupManifestVersion,
+		BackupInfo:      info,
 		Formats: map[string]string{
 			internal.RECORD: record.Version,
 			internal.FSTREE: fmt.Sprint(fstree.FormatVersion),
@@ -303,7 +308,7 @@ func writeBackupManifest(path string, info BackupInfo) error {
 			internal.OBJECT: fmt.Sprint(object.FormatVersion),
 		},
 	}
-	raw, err := json.MarshalIndent(m, "", "  ")
+	raw, err := record.MarshalDynamic(m)
 	if err != nil {
 		return fmt.Errorf("tempest: encode backup manifest: %w", err)
 	}
@@ -344,8 +349,11 @@ func readBackupManifest(path string) (backupManifest, bool, error) {
 		return backupManifest{}, false, fmt.Errorf("tempest: read backup manifest: %w", err)
 	}
 	var m backupManifest
-	if err := json.Unmarshal(raw, &m); err != nil {
+	if err := record.UnmarshalDynamic(raw, &m); err != nil {
 		return backupManifest{}, false, fmt.Errorf("tempest: decode backup manifest: %w", err)
+	}
+	if m.ManifestVersion != backupManifestVersion {
+		return backupManifest{}, false, fmt.Errorf("%w: manifest version %d", ErrBackupManifest, m.ManifestVersion)
 	}
 	return m, true, nil
 }

@@ -66,7 +66,7 @@ and `snapshots/` for snapshots. The tempest replica lives at `StorePath`.
 `raft.db` is written by a bolt-backed store defined in this package
 (`raftstore.go`) rather than by `hashicorp/raft-boltdb`, so the module carries no
 extra dependency. It keeps that library's layout — the `logs` bucket keyed by
-the 8-byte big-endian raft index with msgpack-encoded entries, and the `conf`
+the 8-byte big-endian raft index with the raft store's own entry encoding, and the `conf`
 bucket for the stable key/value pairs — so an existing `raft.db` stays readable.
 
 ## Replicated writes
@@ -155,7 +155,7 @@ between `OpenWriter` and `Close` are not observed: the buffer replaces the
 content.
 
 Records and raw key/value writes are encoded on the leader and applied
-verbatim, so all nodes must run the same codec. Keys use the same
+verbatim, so all nodes must register the same record serializers. Keys use the same
 type-sensitive encoding as direct access, so an int key and a string key never
 collide. Directory times are pinned into `Mkdir`/`MkdirAll` commands, and
 snapshots drain the vector buffer first, so buffered points survive a restore.

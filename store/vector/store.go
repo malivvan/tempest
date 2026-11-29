@@ -324,10 +324,10 @@ func (s *Store) AdoptTransaction(view *Store) {
 	}
 }
 
-// payloadJSONKey is the reserved stored-payload key that carries one JSON
+// payloadJSONKey is the reserved stored-payload key that carries one binco
 // document for every complex payload value of a point. It keeps the wire
 // format backward compatible: records written by older versions simply have
-// per-key KindJSON values instead.
+// per-key KindDynamic values instead.
 const payloadJSONKey = "\x00__tempest_json_payload__"
 
 func toStoredPoint(p *PointStruct) (*StoredPoint, error) {
@@ -374,7 +374,7 @@ func toStoredPoint(p *PointStruct) (*StoredPoint, error) {
 				value.BytesValue = val
 			default:
 				// Complex values (maps, slices, ...) are collected and encoded
-				// once into a single JSON document below.
+				// once into a single dynamic document below.
 				complexValues[k] = val
 				continue
 			}
@@ -416,7 +416,7 @@ func fromStoredPoint(stored *StoredPoint) *PointStruct {
 	if stored.Payload != nil {
 		p.Payload = make(Payload, len(stored.Payload))
 
-		// One JSON document holds every complex value of this point.
+		// One dynamic document holds every complex value of this point.
 		if blob, ok := stored.Payload[payloadJSONKey]; ok && blob != nil && blob.Kind == KindDynamic {
 			if decoded, err := binco.Decode(binco.AnyBinco, blob.BytesValue); err == nil {
 				if values, ok := binco.To(decoded).(map[string]any); ok {

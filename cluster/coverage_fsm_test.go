@@ -3,7 +3,6 @@ package cluster
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"path/filepath"
 	"reflect"
@@ -14,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/malivvan/tempest"
+	binco2 "github.com/malivvan/tempest/internal/binco"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/series"
@@ -38,9 +38,16 @@ func newStoreNode(t *testing.T) *Node {
 	return n
 }
 
-func mustJSON(t *testing.T, v any) json.RawMessage {
+func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
-	raw, err := json.Marshal(v)
+	raw, err := record.MarshalDynamic(v)
+	require.NoError(t, err)
+	return raw
+}
+
+func mustCommandBytes(t *testing.T, c Command) []byte {
+	t.Helper()
+	raw, err := binco2.Encode(CommandBinco, c)
 	require.NoError(t, err)
 	return raw
 }
@@ -136,7 +143,7 @@ func TestFsmApplyRejectsBadArgs(t *testing.T) {
 	f := &fsm{node: n}
 
 	// A record command naming an unregistered type.
-	resp := applyLog(t, f, 1, opRecordSave, recordChange{Type: "consensus.ghost", Data: json.RawMessage(`{}`)})
+	resp := applyLog(t, f, 1, opRecordSave, recordChange{Type: "consensus.ghost", Data: mustJSON(t, struct{}{})})
 	require.Error(t, resp.(error))
 
 	// UpdateField for a field that does not exist on the type.
@@ -159,7 +166,7 @@ func TestFsmApplyRejectsBadArgs(t *testing.T) {
 		{opVectorUpsert, `{"collection":42}`},
 		{opFstreeMkdir, `{"fstree":42}`},
 	} {
-		data := mustJSON(t, Command{Op: tc.op, Arg: json.RawMessage(tc.raw)})
+		data := mustCommandBytes(t, Command{Op: tc.op, Arg: []byte(tc.raw)})
 		resp := f.Apply(&raft.Log{Index: uint64(10 + i), Data: data})
 		require.Error(t, resp.(error), tc.op)
 	}
@@ -175,7 +182,7 @@ func TestFsmApplyClosedStore(t *testing.T) {
 		op  string
 		arg any
 	}{
-		{opRecordSave, recordChange{Type: "x", Data: json.RawMessage(`{}`)}},
+		{opRecordSave, recordChange{Type: "x", Data: mustJSON(t, struct{}{})}},
 		{opSeriesInsert, seriesInsertArg{Series: "s"}},
 		{opVectorCreateCollection, vectorCreateArg{Name: "v", VectorLen: 1}},
 		{opFstreeMkdir, fstreePathArg{Fstree: "data", Name: "/d"}},
@@ -222,7 +229,7 @@ func TestFsmApplyReportsMetrics(t *testing.T) {
 		Type: reflect.TypeOf(testUser{}).String(),
 		Data: mustJSON(t, &testUser{ID: "u1", Name: "a"}),
 	})
-	applyLog(t, f, 2, opRecordSave, recordChange{Type: "consensus.ghost", Data: json.RawMessage(`{}`)})
+	applyLog(t, f, 2, opRecordSave, recordChange{Type: "consensus.ghost", Data: mustJSON(t, struct{}{})})
 
 	require.Equal(t, 1, obs.ok)
 	require.Equal(t, 1, obs.fail)
@@ -262,7 +269,7 @@ func TestFsmRecordDecodeErrors(t *testing.T) {
 	name := registerType(reflect.TypeOf(testUser{}))
 
 	// Type is registered but the payload is not an object.
-	resp := applyLog(t, f, 1, opRecordSave, recordChange{Type: name, Data: json.RawMessage(`"notanobject"`)})
+	resp := applyLog(t, f, 1, opRecordSave, recordChange{Type: name, Data: mustJSON(t, "notanobject")})
 	require.Error(t, resp.(error))
 
 	// UpdateField value cannot unmarshal into a string field.
@@ -270,7 +277,7 @@ func TestFsmRecordDecodeErrors(t *testing.T) {
 		Type:  name,
 		Data:  mustJSON(t, &testUser{ID: "u1"}),
 		Field: "Name",
-		Value: json.RawMessage(`123`),
+		Value: mustJSON(t, 123),
 	})
 	require.Error(t, resp.(error))
 }
