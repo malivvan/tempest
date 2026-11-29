@@ -1,409 +1,458 @@
 package vector
 
 import (
-	"bytes"
-	"encoding/binary"
 	"fmt"
-	"math"
 	"sort"
+
+	"github.com/malivvan/binco"
+	"github.com/malivvan/binco/scalar"
+	"github.com/malivvan/binco/values"
+	"github.com/malivvan/binco/varint"
 )
 
-// The persisted vector format is hand-written so the project does not depend
-// on a code generator or an external serialization package. It is positional
-// and deterministic:
+// The persisted vector format uses binco codecs for every value component. It
+// stays positional and deterministic:
 //
-//	StoredPoint: string(ID) | uvarint(len(Vector)) | float32[BE]... |
-//	             uvarint(len(Payload)) |
-//	             (string(key) | 0x00 for nil)...
-//	             (string(key) | 0x01 | Value)... |
-//	             uvarint(Version)
-//	Value:       kind[1] | string(StringValue) | varint(IntValue) |
-//	             float64[BE](DoubleValue) | bool[1] | bytes(BytesValue)
+//	StoredPoint: string(ID) | vector | payload | uvarint(Version) | named
+//	vector:      kind[1] | (dense floats | sorted sparse pairs)
+//	payload:     uvarint(count) | (string(key) | 0x00 | 0x01 Value)...
+//	named:       0x00 for none, 0x01 | uvarint(count) |
+//	             (string(name) | vector)...
+//	Value:       kind[1] | the field selected by kind
 //
-// Strings and byte slices are a uvarint length followed by the bytes. Payload
-// keys are sorted, so the same point always produces the same bytes. Every
-// length is bounds-checked before allocating, and decoding requires the input
-// to be consumed exactly.
+// Floats use the fixed-width little-endian codecs, map keys are sorted, and
+// decoding requires the input to be consumed exactly.
 
 var errCorruptPoint = fmt.Errorf("vector: corrupt stored point")
 
 // ValueSchemaFingerprint identifies the wire layout of Value. The format is
 // positional, so a layout change must change this value.
-const ValueSchemaFingerprint = "b4b9e1b8e7c5d4dfd8b7b7b6e1f2a3c4d5e6f708192a3b4c5d6e7f8091a2b3c4"
+const ValueSchemaFingerprint = "6d1c8f5a2e9b7c4d3a0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566"
 
 // StoredPointSchemaFingerprint identifies the wire layout of StoredPoint.
-const StoredPointSchemaFingerprint = "7f3c2a1b0e9d8c7b6a594837261504f3e2d1c0b9a8978675645342312010ff"
+const StoredPointSchemaFingerprint = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"
 
-func appendUvarint(dst []byte, v uint64) []byte {
-	var buf [binary.MaxVarintLen64]byte
-	n := binary.PutUvarint(buf[:], v)
-	return append(dst, buf[:n]...)
-}
+// valueBinco serializes one payload value.
+var valueBinco binco.Serializer[Value] = valueCodec{}
 
-func readUvarint(data []byte) (uint64, int, error) {
-	v, n := binary.Uvarint(data)
-	if n <= 0 {
-		return 0, 0, fmt.Errorf("%w: invalid uvarint", errCorruptPoint)
+type valueCodec struct{}
+
+func (valueCodec) Size(v Value) int {
+	size := 1 // kind
+	switch v.Kind {
+	case KindNone:
+		return size
+	case KindString:
+		return size + values.String.Size(v.StringValue)
+	case KindInt:
+		return size + varint.Int64.Size(v.IntValue)
+	case KindDouble:
+		return size + scalar.Float64.Size(v.DoubleValue)
+	case KindBool:
+		return size + 1
+	case KindBytes, KindDynamic:
+		return size + values.ByteSlice.Size(v.BytesValue)
+	default:
+		return size
 	}
-	return v, n, nil
 }
 
-func uvarintLen(v uint64) int {
-	var buf [binary.MaxVarintLen64]byte
-	return binary.PutUvarint(buf[:], v)
-}
-
-func appendString(dst []byte, s string) []byte {
-	dst = appendUvarint(dst, uint64(len(s)))
-	return append(dst, s...)
-}
-
-func readString(data []byte) (string, int, error) {
-	n, m, err := readUvarint(data)
-	if err != nil {
-		return "", 0, err
+func (valueCodec) Marshal(v Value, bs []byte) int {
+	bs[0] = byte(v.Kind)
+	n := 1
+	switch v.Kind {
+	case KindNone:
+		return n
+	case KindString:
+		return n + values.String.Marshal(v.StringValue, bs[n:])
+	case KindInt:
+		return n + varint.Int64.Marshal(v.IntValue, bs[n:])
+	case KindDouble:
+		return n + scalar.Float64.Marshal(v.DoubleValue, bs[n:])
+	case KindBool:
+		if v.BoolValue {
+			bs[n] = 1
+		} else {
+			bs[n] = 0
+		}
+		return n + 1
+	case KindBytes, KindDynamic:
+		return n + values.ByteSlice.Marshal(v.BytesValue, bs[n:])
+	default:
+		return n
 	}
-	if n > uint64(len(data)-m) {
-		return "", 0, fmt.Errorf("%w: string length %d exceeds %d remaining bytes", errCorruptPoint, n, len(data)-m)
-	}
-	end := m + int(n)
-	return string(data[m:end]), end, nil
 }
 
-func appendBytes(dst, b []byte) []byte {
-	dst = appendUvarint(dst, uint64(len(b)))
-	return append(dst, b...)
-}
-
-func readBytes(data []byte) ([]byte, int, error) {
-	n, m, err := readUvarint(data)
-	if err != nil {
-		return nil, 0, err
-	}
-	if n > uint64(len(data)-m) {
-		return nil, 0, fmt.Errorf("%w: byte length %d exceeds %d remaining bytes", errCorruptPoint, n, len(data)-m)
-	}
-	end := m + int(n)
-	if n == 0 {
-		return nil, end, nil
-	}
-	out := make([]byte, n)
-	copy(out, data[m:end])
-	return out, end, nil
-}
-
-func appendVarint(dst []byte, v int64) []byte {
-	var buf [binary.MaxVarintLen64]byte
-	n := binary.PutVarint(buf[:], v)
-	return append(dst, buf[:n]...)
-}
-
-func readVarint(data []byte) (int64, int, error) {
-	v, n := binary.Varint(data)
-	if n <= 0 {
-		return 0, 0, fmt.Errorf("%w: invalid varint", errCorruptPoint)
-	}
-	return v, n, nil
-}
-
-func varintLen(v int64) int {
-	var buf [binary.MaxVarintLen64]byte
-	return binary.PutVarint(buf[:], v)
-}
-
-func valueSize(v *Value) int {
-	if v == nil {
-		return 1 // nil marker
-	}
-	// present marker + kind + string + varint + float64 + bool + bytes
-	return 2 + uvarintLen(uint64(len(v.StringValue))) + len(v.StringValue) +
-		varintLen(v.IntValue) + 8 + 1 +
-		uvarintLen(uint64(len(v.BytesValue))) + len(v.BytesValue)
-}
-
-func appendValue(dst []byte, v Value) []byte {
-	dst = append(dst, byte(v.Kind))
-	dst = appendString(dst, v.StringValue)
-	dst = appendVarint(dst, v.IntValue)
-	var f [8]byte
-	binary.BigEndian.PutUint64(f[:], math.Float64bits(v.DoubleValue))
-	dst = append(dst, f[:]...)
-	if v.BoolValue {
-		dst = append(dst, 1)
-	} else {
-		dst = append(dst, 0)
-	}
-	return appendBytes(dst, v.BytesValue)
-}
-
-func decodeValue(data []byte) (Value, int, error) {
-	var v Value
-	if len(data) < 1 {
+func (valueCodec) Unmarshal(bs []byte) (v Value, n int, err error) {
+	if len(bs) == 0 {
 		return v, 0, fmt.Errorf("%w: truncated value", errCorruptPoint)
 	}
-	v.Kind = ValueKind(data[0])
-	n := 1
-
-	s, m, err := readString(data[n:])
-	if err != nil {
-		return v, 0, err
-	}
-	v.StringValue = s
-	n += m
-
-	iv, m, err := readVarint(data[n:])
-	if err != nil {
-		return v, 0, err
-	}
-	v.IntValue = iv
-	n += m
-
-	if len(data)-n < 8 {
-		return v, 0, fmt.Errorf("%w: truncated float64", errCorruptPoint)
-	}
-	v.DoubleValue = math.Float64frombits(binary.BigEndian.Uint64(data[n:]))
-	n += 8
-
-	if len(data)-n < 1 {
-		return v, 0, fmt.Errorf("%w: truncated bool", errCorruptPoint)
-	}
-	switch data[n] {
-	case 0:
-		v.BoolValue = false
-	case 1:
-		v.BoolValue = true
+	v.Kind = ValueKind(bs[0])
+	n = 1
+	var n1 int
+	switch v.Kind {
+	case KindNone:
+		return v, n, nil
+	case KindString:
+		v.StringValue, n1, err = values.String.Unmarshal(bs[n:])
+	case KindInt:
+		v.IntValue, n1, err = varint.Int64.Unmarshal(bs[n:])
+	case KindDouble:
+		v.DoubleValue, n1, err = scalar.Float64.Unmarshal(bs[n:])
+	case KindBool:
+		if n >= len(bs) {
+			return v, 0, fmt.Errorf("%w: truncated bool", errCorruptPoint)
+		}
+		switch bs[n] {
+		case 0:
+			v.BoolValue = false
+		case 1:
+			v.BoolValue = true
+		default:
+			return v, 0, fmt.Errorf("%w: invalid bool %d", errCorruptPoint, bs[n])
+		}
+		n1 = 1
+	case KindBytes, KindDynamic:
+		v.BytesValue, n1, err = values.ByteSlice.Unmarshal(bs[n:])
 	default:
-		return v, 0, fmt.Errorf("%w: invalid bool %d", errCorruptPoint, data[n])
+		return v, 0, fmt.Errorf("%w: unknown value kind %d", errCorruptPoint, v.Kind)
 	}
-	n++
-
-	b, m, err := readBytes(data[n:])
 	if err != nil {
-		return v, 0, err
+		return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
 	}
-	v.BytesValue = b
-	n += m
-	return v, n, nil
+	return v, n + n1, nil
 }
 
-// The named-vector section is an optional tail after the classic point layout,
-// so a point that only has the default vector is encoded exactly as it was before
-// named vectors existed. A decoder that does not know the section rejects it
-// instead of dropping the vectors.
-var namedVectorMagic = []byte{0x00, 'N', 'V', '1'}
+func (c valueCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
 
-// Named-vector kinds.
+// vectorBinco serializes one dense or sparse vector.
+var vectorBinco binco.Serializer[Vector] = vectorCodec{}
+
+type vectorCodec struct{}
+
 const (
-	namedVectorDense  byte = 0
-	namedVectorSparse byte = 1
+	vectorDense  byte = 0
+	vectorSparse byte = 1
 )
 
-// namedVectorSize returns the encoded size of one named vector.
-func namedVectorSize(v Vector) int {
-	if len(v.Sparse) > 0 {
-		return uvarintLen(uint64(len(v.Sparse))) + len(v.Sparse)*(uvarintLen(1)+4)
+func sortedSparseKeys(v map[uint32]float32) []uint32 {
+	keys := make([]uint32, 0, len(v))
+	for k := range v {
+		keys = append(keys, k)
 	}
-	return uvarintLen(uint64(len(v.Dense))) + 4*len(v.Dense)
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	return keys
 }
 
-// namedSectionSize returns the size of the whole named-vector tail.
-func namedSectionSize(named map[string]Vector) int {
-	if len(named) == 0 {
-		return 0
+func (vectorCodec) Size(v Vector) int {
+	if len(v.Sparse) > 0 {
+		size := 1 + varint.Uint64.Size(uint64(len(v.Sparse)))
+		for _, k := range sortedSparseKeys(v.Sparse) {
+			size += varint.Uint64.Size(uint64(k)) + scalar.Float32.Size(0)
+		}
+		return size
 	}
-	size := len(namedVectorMagic) + uvarintLen(uint64(len(named)))
-	for name, v := range named {
-		size += uvarintLen(uint64(len(name))) + len(name) + 1 + namedVectorSize(v)
+	return 1 + varint.Uint64.Size(uint64(len(v.Dense))) + len(v.Dense)*scalar.Float32.Size(0)
+}
+
+func (vectorCodec) Marshal(v Vector, bs []byte) int {
+	if len(v.Sparse) > 0 {
+		bs[0] = vectorSparse
+		n := 1
+		n += varint.Uint64.Marshal(uint64(len(v.Sparse)), bs[n:])
+		for _, k := range sortedSparseKeys(v.Sparse) {
+			n += varint.Uint64.Marshal(uint64(k), bs[n:])
+			n += scalar.Float32.Marshal(v.Sparse[k], bs[n:])
+		}
+		return n
+	}
+	bs[0] = vectorDense
+	n := 1
+	n += varint.Uint64.Marshal(uint64(len(v.Dense)), bs[n:])
+	for _, x := range v.Dense {
+		n += scalar.Float32.Marshal(x, bs[n:])
+	}
+	return n
+}
+
+func (vectorCodec) Unmarshal(bs []byte) (v Vector, n int, err error) {
+	if len(bs) == 0 {
+		return v, 0, fmt.Errorf("%w: truncated vector", errCorruptPoint)
+	}
+	kind := bs[0]
+	n = 1
+	switch kind {
+	case vectorDense:
+		count, n1, err := varint.Uint64.Unmarshal(bs[n:])
+		if err != nil {
+			return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+		}
+		n += n1
+		if count > uint64(len(bs)-n)/uint64(scalar.Float32.Size(0)) {
+			return v, 0, fmt.Errorf("%w: vector count %d exceeds input", errCorruptPoint, count)
+		}
+		if count > 0 {
+			v.Dense = make([]float32, count)
+			for i := range v.Dense {
+				v.Dense[i], n1, err = scalar.Float32.Unmarshal(bs[n:])
+				if err != nil {
+					return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+				}
+				n += n1
+			}
+		}
+		return v, n, nil
+	case vectorSparse:
+		count, n1, err := varint.Uint64.Unmarshal(bs[n:])
+		if err != nil {
+			return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+		}
+		n += n1
+		if count > uint64(len(bs)-n)/(uint64(varint.Uint64.Size(0))+uint64(scalar.Float32.Size(0))) {
+			return v, 0, fmt.Errorf("%w: sparse count %d exceeds input", errCorruptPoint, count)
+		}
+		if count > 0 {
+			v.Sparse = make(map[uint32]float32, count)
+			for i := uint64(0); i < count; i++ {
+				idx, n1, err := varint.Uint64.Unmarshal(bs[n:])
+				if err != nil {
+					return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+				}
+				n += n1
+				weight, n1, err := scalar.Float32.Unmarshal(bs[n:])
+				if err != nil {
+					return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+				}
+				n += n1
+				v.Sparse[uint32(idx)] = weight
+			}
+		}
+		return v, n, nil
+	default:
+		return v, 0, fmt.Errorf("%w: unknown vector kind %d", errCorruptPoint, kind)
+	}
+}
+
+func (c vectorCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
+
+// storedPointBinco serializes one persisted point.
+var storedPointBinco binco.Serializer[StoredPoint] = storedPointCodec{}
+
+type storedPointCodec struct{}
+
+func sortedPayloadKeys(v map[string]*Value) []string {
+	keys := make([]string, 0, len(v))
+	for k := range v {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func sortedNamedKeys(v map[string]Vector) []string {
+	keys := make([]string, 0, len(v))
+	for k := range v {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func (storedPointCodec) Size(v StoredPoint) int {
+	size := values.String.Size(v.ID)
+	size += varint.Uint64.Size(uint64(len(v.Vector))) + len(v.Vector)*scalar.Float32.Size(0)
+	size += varint.Uint64.Size(uint64(len(v.Payload)))
+	for _, k := range sortedPayloadKeys(v.Payload) {
+		size += values.String.Size(k) + 1
+		if val := v.Payload[k]; val != nil {
+			size += valueBinco.Size(*val)
+		}
+	}
+	size += varint.Uint64.Size(v.Version)
+	if len(v.Named) == 0 {
+		return size + 1
+	}
+	size += 1 + varint.Uint64.Size(uint64(len(v.Named)))
+	for _, name := range sortedNamedKeys(v.Named) {
+		size += values.String.Size(name) + vectorBinco.Size(v.Named[name])
 	}
 	return size
 }
 
-// appendNamedSection writes the named-vector tail, sorted by name so the
-// encoding is deterministic.
-func appendNamedSection(dst []byte, named map[string]Vector) []byte {
-	if len(named) == 0 {
-		return dst
+func (storedPointCodec) Marshal(v StoredPoint, bs []byte) int {
+	n := values.String.Marshal(v.ID, bs)
+	n += varint.Uint64.Marshal(uint64(len(v.Vector)), bs[n:])
+	for _, x := range v.Vector {
+		n += scalar.Float32.Marshal(x, bs[n:])
 	}
-	dst = append(dst, namedVectorMagic...)
-	dst = appendUvarint(dst, uint64(len(named)))
-
-	names := make([]string, 0, len(named))
-	for name := range named {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	var f [4]byte
-	for _, name := range names {
-		v := named[name]
-		dst = appendString(dst, name)
-		if len(v.Sparse) > 0 {
-			dst = append(dst, namedVectorSparse)
-			idxs := make([]uint32, 0, len(v.Sparse))
-			for idx := range v.Sparse {
-				idxs = append(idxs, idx)
-			}
-			sort.Slice(idxs, func(i, j int) bool { return idxs[i] < idxs[j] })
-			dst = appendUvarint(dst, uint64(len(idxs)))
-			for _, idx := range idxs {
-				dst = appendUvarint(dst, uint64(idx))
-				binary.BigEndian.PutUint32(f[:], math.Float32bits(v.Sparse[idx]))
-				dst = append(dst, f[:]...)
-			}
+	keys := sortedPayloadKeys(v.Payload)
+	n += varint.Uint64.Marshal(uint64(len(keys)), bs[n:])
+	for _, k := range keys {
+		n += values.String.Marshal(k, bs[n:])
+		if val := v.Payload[k]; val != nil {
+			bs[n] = 1
+			n++
+			n += valueBinco.Marshal(*val, bs[n:])
 			continue
 		}
-		dst = append(dst, namedVectorDense)
-		dst = appendUvarint(dst, uint64(len(v.Dense)))
-		for _, x := range v.Dense {
-			binary.BigEndian.PutUint32(f[:], math.Float32bits(x))
-			dst = append(dst, f[:]...)
-		}
-	}
-	return dst
-}
-
-// decodeNamedSection reads the tail that starts at data.
-func decodeNamedSection(data []byte) (map[string]Vector, error) {
-	if len(data) < len(namedVectorMagic) || !bytes.Equal(data[:len(namedVectorMagic)], namedVectorMagic) {
-		return nil, fmt.Errorf("%w: unknown point tail", errCorruptPoint)
-	}
-	n := len(namedVectorMagic)
-	count, m, err := readUvarint(data[n:])
-	if err != nil {
-		return nil, err
-	}
-	n += m
-	if count == 0 {
-		return nil, nil
-	}
-	if count > uint64(len(data)-n) {
-		return nil, fmt.Errorf("%w: named vector count %d exceeds input", errCorruptPoint, count)
-	}
-
-	out := make(map[string]Vector, count)
-	for i := uint64(0); i < count; i++ {
-		name, m, err := readString(data[n:])
-		if err != nil {
-			return nil, err
-		}
-		n += m
-		if len(data) <= n {
-			return nil, fmt.Errorf("%w: truncated named vector", errCorruptPoint)
-		}
-		kind := data[n]
+		bs[n] = 0
 		n++
-		switch kind {
-		case namedVectorDense:
-			dense, m, err := readDense(data[n:])
-			if err != nil {
-				return nil, err
-			}
-			n += m
-			out[name] = Vector{Dense: dense}
-		case namedVectorSparse:
-			cnt, m, err := readUvarint(data[n:])
-			if err != nil {
-				return nil, err
-			}
-			n += m
-			if cnt > uint64((len(data)-n)/(4+1)) {
-				return nil, fmt.Errorf("%w: sparse count %d exceeds input", errCorruptPoint, cnt)
-			}
-			sparse := make(map[uint32]float32, cnt)
-			for j := uint64(0); j < cnt; j++ {
-				idx, m, err := readUvarint(data[n:])
-				if err != nil {
-					return nil, err
-				}
-				n += m
-				if len(data)-n < 4 {
-					return nil, fmt.Errorf("%w: truncated sparse weight", errCorruptPoint)
-				}
-				sparse[uint32(idx)] = math.Float32frombits(binary.BigEndian.Uint32(data[n:]))
-				n += 4
-			}
-			out[name] = Vector{Sparse: sparse}
-		default:
-			return nil, fmt.Errorf("%w: unknown named vector kind %d", errCorruptPoint, kind)
-		}
 	}
-	if n != len(data) {
-		return nil, fmt.Errorf("%w: %d trailing bytes in the named vector section", errCorruptPoint, len(data)-n)
+	n += varint.Uint64.Marshal(v.Version, bs[n:])
+	if len(v.Named) == 0 {
+		bs[n] = 0
+		return n + 1
 	}
-	return out, nil
+	bs[n] = 1
+	n++
+	names := sortedNamedKeys(v.Named)
+	n += varint.Uint64.Marshal(uint64(len(names)), bs[n:])
+	for _, name := range names {
+		n += values.String.Marshal(name, bs[n:])
+		n += vectorBinco.Marshal(v.Named[name], bs[n:])
+	}
+	return n
 }
 
-// readDense reads a length-prefixed dense vector.
-func readDense(data []byte) ([]float32, int, error) {
-	count, m, err := readUvarint(data)
+func (storedPointCodec) Unmarshal(bs []byte) (v StoredPoint, n int, err error) {
+	if v.ID, n, err = values.String.Unmarshal(bs); err != nil {
+		return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+	}
+	count, n1, err := varint.Uint64.Unmarshal(bs[n:])
 	if err != nil {
-		return nil, 0, err
+		return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
 	}
-	n := m
-	if count > uint64((len(data)-n)/4) {
-		return nil, 0, fmt.Errorf("%w: vector count %d exceeds input", errCorruptPoint, count)
+	n += n1
+	if count > uint64(len(bs)-n)/uint64(scalar.Float32.Size(0)) {
+		return v, 0, fmt.Errorf("%w: vector count %d exceeds input", errCorruptPoint, count)
 	}
-	if count == 0 {
-		return nil, n, nil
+	if count > 0 {
+		v.Vector = make([]float32, count)
+		for i := range v.Vector {
+			v.Vector[i], n1, err = scalar.Float32.Unmarshal(bs[n:])
+			if err != nil {
+				return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+			}
+			n += n1
+		}
 	}
-	out := make([]float32, count)
-	for i := range out {
-		out[i] = math.Float32frombits(binary.BigEndian.Uint32(data[n:]))
-		n += 4
+	pcount, n1, err := varint.Uint64.Unmarshal(bs[n:])
+	if err != nil {
+		return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
 	}
-	return out, n, nil
+	n += n1
+	if pcount > uint64(len(bs)-n) {
+		return v, 0, fmt.Errorf("%w: payload count %d exceeds input", errCorruptPoint, pcount)
+	}
+	if pcount > 0 {
+		v.Payload = make(map[string]*Value, pcount)
+		for i := uint64(0); i < pcount; i++ {
+			key, n1, err := values.String.Unmarshal(bs[n:])
+			if err != nil {
+				return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+			}
+			n += n1
+			if n >= len(bs) {
+				return v, 0, fmt.Errorf("%w: truncated payload marker", errCorruptPoint)
+			}
+			present := bs[n]
+			n++
+			switch present {
+			case 0:
+				v.Payload[key] = nil
+			case 1:
+				val, n1, err := valueBinco.Unmarshal(bs[n:])
+				if err != nil {
+					return v, 0, err
+				}
+				n += n1
+				v.Payload[key] = &val
+			default:
+				return v, 0, fmt.Errorf("%w: invalid payload marker %d", errCorruptPoint, present)
+			}
+		}
+	}
+	if v.Version, n1, err = varint.Uint64.Unmarshal(bs[n:]); err != nil {
+		return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+	}
+	n += n1
+	if n >= len(bs) {
+		return v, 0, fmt.Errorf("%w: missing named-vector marker", errCorruptPoint)
+	}
+	present := bs[n]
+	n++
+	switch present {
+	case 0:
+		return v, n, nil
+	case 1:
+	default:
+		return v, 0, fmt.Errorf("%w: invalid named-vector marker %d", errCorruptPoint, present)
+	}
+	ncount, n1, err := varint.Uint64.Unmarshal(bs[n:])
+	if err != nil {
+		return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+	}
+	n += n1
+	if ncount > uint64(len(bs)-n) {
+		return v, 0, fmt.Errorf("%w: named vector count %d exceeds input", errCorruptPoint, ncount)
+	}
+	if ncount > 0 {
+		v.Named = make(map[string]Vector, ncount)
+		for i := uint64(0); i < ncount; i++ {
+			name, n1, err := values.String.Unmarshal(bs[n:])
+			if err != nil {
+				return v, 0, fmt.Errorf("%w: %v", errCorruptPoint, err)
+			}
+			n += n1
+			vec, n1, err := vectorBinco.Unmarshal(bs[n:])
+			if err != nil {
+				return v, 0, err
+			}
+			n += n1
+			v.Named[name] = vec
+		}
+	}
+	return v, n, nil
+}
+
+func (c storedPointCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
+
+func valueSize(v *Value) int {
+	if v == nil {
+		return 1
+	}
+	return valueBinco.Size(*v)
+}
+
+func appendValue(dst []byte, v Value) []byte {
+	return append(dst, binco.Encode(valueBinco, v)...)
+}
+
+func decodeValue(data []byte) (Value, int, error) {
+	return valueBinco.Unmarshal(data)
 }
 
 func storedPointSize(p StoredPoint) int {
-	size := uvarintLen(uint64(len(p.ID))) + len(p.ID)
-	size += uvarintLen(uint64(len(p.Vector))) + 4*len(p.Vector)
-	size += uvarintLen(uint64(len(p.Payload)))
-	for k, v := range p.Payload {
-		size += uvarintLen(uint64(len(k))) + len(k)
-		size += valueSize(v)
-	}
-	size += uvarintLen(p.Version)
-	return size + namedSectionSize(p.Named)
+	return storedPointBinco.Size(p)
 }
 
 func appendStoredPoint(dst []byte, p StoredPoint) []byte {
-	dst = appendString(dst, p.ID)
-	dst = appendUvarint(dst, uint64(len(p.Vector)))
-	var f [4]byte
-	for _, v := range p.Vector {
-		binary.BigEndian.PutUint32(f[:], math.Float32bits(v))
-		dst = append(dst, f[:]...)
-	}
-
-	keys := make([]string, 0, len(p.Payload))
-	for k := range p.Payload {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	dst = appendUvarint(dst, uint64(len(keys)))
-	for _, k := range keys {
-		dst = appendString(dst, k)
-		v := p.Payload[k]
-		if v == nil {
-			dst = append(dst, 0)
-			continue
-		}
-		dst = append(dst, 1)
-		dst = appendValue(dst, *v)
-	}
-
-	dst = appendUvarint(dst, p.Version)
-	return appendNamedSection(dst, p.Named)
+	return append(dst, encodeStoredPoint(p)...)
 }
 
 func encodeStoredPoint(p StoredPoint) []byte {
-	return appendStoredPoint(make([]byte, 0, storedPointSize(p)), p)
+	return binco.Encode(storedPointBinco, p)
 }
 
-// encodePointsDigest returns a canonical encoding of a point batch, used only
-// to digest a written batch for the ledger log. Points are sorted by ID and
-// encoded with the same positional format as storage, so the digest is stable
-// regardless of the caller's slice order.
 func encodePointsDigest(points []PointStruct) []byte {
 	sorted := make([]PointStruct, len(points))
 	copy(sorted, points)
@@ -421,84 +470,9 @@ func encodePointsDigest(points []PointStruct) []byte {
 }
 
 func decodeStoredPoint(data []byte) (StoredPoint, error) {
-	var p StoredPoint
-	n := 0
-
-	id, m, err := readString(data[n:])
+	p, err := binco.DecodeExact(storedPointBinco, data)
 	if err != nil {
-		return p, err
-	}
-	p.ID = id
-	n += m
-
-	count, m, err := readUvarint(data[n:])
-	if err != nil {
-		return p, err
-	}
-	n += m
-	if count > uint64((len(data)-n)/4) {
-		return p, fmt.Errorf("%w: vector count %d exceeds input", errCorruptPoint, count)
-	}
-	if count > 0 {
-		p.Vector = make([]float32, count)
-		for i := range p.Vector {
-			p.Vector[i] = math.Float32frombits(binary.BigEndian.Uint32(data[n:]))
-			n += 4
-		}
-	}
-
-	pcount, m, err := readUvarint(data[n:])
-	if err != nil {
-		return p, err
-	}
-	n += m
-	// Each entry needs at least a uvarint key length and a marker byte.
-	if pcount > uint64(len(data)-n) {
-		return p, fmt.Errorf("%w: payload count %d exceeds input", errCorruptPoint, pcount)
-	}
-	if pcount > 0 {
-		p.Payload = make(map[string]*Value, pcount)
-		for i := uint64(0); i < pcount; i++ {
-			key, m, err := readString(data[n:])
-			if err != nil {
-				return p, err
-			}
-			n += m
-			if len(data)-n < 1 {
-				return p, fmt.Errorf("%w: truncated payload marker", errCorruptPoint)
-			}
-			marker := data[n]
-			n++
-			switch marker {
-			case 0:
-				p.Payload[key] = nil
-			case 1:
-				value, m, err := decodeValue(data[n:])
-				if err != nil {
-					return p, err
-				}
-				n += m
-				p.Payload[key] = &value
-			default:
-				return p, fmt.Errorf("%w: invalid payload marker %d", errCorruptPoint, marker)
-			}
-		}
-	}
-
-	version, m, err := readUvarint(data[n:])
-	if err != nil {
-		return p, err
-	}
-	p.Version = version
-	n += m
-
-	if n != len(data) {
-		// Everything after the version is the optional named-vector section.
-		named, err := decodeNamedSection(data[n:])
-		if err != nil {
-			return p, err
-		}
-		p.Named = named
+		return StoredPoint{}, fmt.Errorf("%w: %v", errCorruptPoint, err)
 	}
 	return p, nil
 }

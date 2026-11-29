@@ -172,7 +172,7 @@ type CollectionMeta struct {
 // CollectionFormatVersion is the on-disk collection metadata revision this
 // build writes and accepts. The first release has a single version 1; a newer
 // value fails the load with ErrInvalidConfig.
-const CollectionFormatVersion uint32 = 2
+const CollectionFormatVersion uint32 = 3
 
 // MatchFilter evaluates whether a given payload matches the filter criteria.
 // It returns true if:

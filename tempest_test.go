@@ -883,7 +883,7 @@ func TestBincoFormatVersions(t *testing.T) {
 	require.Equal(t, "2.0.0", record.Version)
 	require.Equal(t, uint64(2), fstree.FormatVersion)
 	require.Equal(t, uint64(2), series.FormatVersion)
-	require.Equal(t, uint32(2), vector.CollectionFormatVersion)
+	require.Equal(t, uint32(3), vector.CollectionFormatVersion)
 	require.Equal(t, 2, ledger.FormatVersion)
 }
 

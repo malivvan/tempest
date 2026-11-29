@@ -1,7 +1,6 @@
 package vector
 
 import (
-	"bytes"
 	"context"
 	"path/filepath"
 	"testing"
@@ -19,7 +18,9 @@ func TestDefaultVectorByteIdentical(t *testing.T) {
 	stored, err := toStoredPoint(&base)
 	require.NoError(t, err)
 	blob := encodeStoredPoint(*stored)
-	require.False(t, bytes.Contains(blob, namedVectorMagic), "a default-only point carries no named-vector tail")
+	decodedDefault, err := decodeStoredPoint(blob)
+	require.NoError(t, err)
+	require.Empty(t, decodedDefault.Named, "a default-only point carries no named section")
 
 	// The same point written through the named API is the same bytes.
 	alias := PointStruct{
@@ -54,7 +55,9 @@ func TestNamedVectorRoundTrip(t *testing.T) {
 	stored, err := toStoredPoint(&point)
 	require.NoError(t, err)
 	blob := encodeStoredPoint(*stored)
-	require.True(t, bytes.Contains(blob, namedVectorMagic))
+	decodedNamed, err := decodeStoredPoint(blob)
+	require.NoError(t, err)
+	require.Len(t, decodedNamed.Named, 2)
 
 	// The size estimator must agree with the encoder, or the write path would
 	// allocate a short arena.

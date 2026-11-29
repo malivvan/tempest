@@ -304,8 +304,9 @@ __collections_meta__/         collection metadata records
     graph                     sealed HNSW topology and vectors
 ```
 
-- Point values use the hand-written, positional binary format documented in
-  `store/vector/binary.go`. Payload keys are sorted so the encoding is deterministic.
+- Point values use the binco-based positional format in
+  `store/vector/binary.go` (fixed-width floats, sorted payload/named-vector
+  maps). Payload keys are sorted so the encoding is deterministic.
 - Each point carries a store-managed `Version`; caller-provided versions are
   not trusted.
 - `CollectionMeta` persists the vector dimension, metric, index type, HNSW
@@ -335,12 +336,10 @@ __collections_meta__/         collection metadata records
   When the buffer reaches `DefaultFlushThreshold` (64 points), the batch is
   written in one transaction; `Flush` forces the same path.
 - A point may carry named vectors (`PointStruct.Vectors`). They are encoded as
-  an optional tail after the classic layout (magic `\x00NV1`, sorted names, a
-  kind byte, then a dense length-prefixed vector or sparse index/weight pairs), so
-  a default-only point keeps the original bytes and `Vectors["default"]` folds
-  into `Vector`; `StoredPoint.Named` carries them in memory. The first such point
-  is part of the single collection v1; the default-only point keeps the original
-  bytes. `SearchVector`/`SearchVectors` score by name and weight: the
+  an optional, presence-tagged tail (sorted names, then a dense or sparse
+  vector), so a default-only point carries no named section and
+  `Vectors["default"]` folds into `Vector`; `StoredPoint.Named` carries them in
+  memory. `SearchVector`/`SearchVectors` score by name and weight: the
   default name uses the index, every other name is an exact scan over the
   filtered points (the Flat and HNSW indexes cover the default vector only).
   Sparse vectors round-trip but only the dense part is scored.

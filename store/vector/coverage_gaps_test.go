@@ -89,7 +89,7 @@ func TestStringAndRegexHelpers(t *testing.T) {
 }
 
 func TestStoredPointCodec(t *testing.T) {
-	value := Value{Kind: KindString, StringValue: "payload", BytesValue: []byte{1, 2}}
+	value := Value{Kind: KindString, StringValue: "payload"}
 	valueBytes := appendValue(nil, value)
 	decodedValue, n, err := decodeValue(valueBytes)
 	require.NoError(t, err)
