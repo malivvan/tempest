@@ -4,6 +4,22 @@ This document is a complete, executable plan. It is written for a coding agent
 (e.g. Reasonix + deepseek-flash) to implement phase by phase, each phase landing
 as one or a few reviewable commits.
 
+## Progress
+
+| Step | State |
+|------|-------|
+| 0. bip39 import fix + `go-tpm` dependency | done |
+| 1. Seed derivation (platform factor, mode-bound salt) | pending |
+| 2. Header fields, validation and framing | pending |
+| 3. `internal/tpm` (Seal/Unseal/Available) | pending |
+| 4. Public API (`Options.Platform`, `ErrPlatformUnavailable`) | pending |
+| 5. Enable-platform and bootstrap (one-time mnemonic) | pending |
+| 6. Rotation across the four modes | pending |
+| 7. Recovery and re-sealing | pending |
+| 8. Tests | pending |
+| 9. Docs | pending |
+| 10. Single-version cleanup | pending |
+
 ## Goal
 
 Add the **local platform TPM** as a third factor in a tempest store's seed

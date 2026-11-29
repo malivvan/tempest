@@ -6,7 +6,6 @@ package bip39
 
 import (
 	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -15,8 +14,6 @@ import (
 	"strings"
 
 	"crypto/rand"
-
-	"github.com/malivvan/crypto/pbkdf2"
 )
 
 var (
@@ -256,22 +253,6 @@ func MnemonicToByteArray(mnemonic string, raw ...bool) ([]byte, error) {
 	}
 
 	return checksummedEntropyBytes, nil
-}
-
-// NewSeedWithErrorChecking creates a hashed seed output given the mnemonic string and a password.
-// An error is returned if the mnemonic is not convertible to a byte array.
-func NewSeedWithErrorChecking(mnemonic string, password string) ([]byte, error) {
-	_, err := MnemonicToByteArray(mnemonic)
-	if err != nil {
-		return nil, err
-	}
-	return NewSeed(mnemonic, password), nil
-}
-
-// NewSeed creates a hashed seed output given a provided string and password.
-// No checking is performed to validate that the string provided is a valid mnemonic.
-func NewSeed(mnemonic string, password string) []byte {
-	return pbkdf2.Key([]byte(mnemonic), []byte("mnemonic"+password), 2048, 64, sha512.New)
 }
 
 // IsMnemonicValid attempts to verify that the provided mnemonic is valid.
