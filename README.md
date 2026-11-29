@@ -1946,6 +1946,8 @@ go test -run '^$' -bench . -benchmem ./vec ./ts
 
 ## Documentation
 
+- [CRYPTO.md](CRYPTO.md) — primitives, key hierarchy, accounts, signing, rotation,
+  field policies and the threat model.
 - [store/record/README.md](store/record/README.md) — models, tags, CRUD, queries, transactions,
   key/value access, and codecs.
 - [store/fstree/README.md](store/fstree/README.md) — file systems, snapshots, external content, and

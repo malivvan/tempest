@@ -1355,6 +1355,9 @@ See [.github/workflows/ci.yml](.github/workflows/ci.yml).
   usage for every store, encryption behavior, lifecycle and performance.
 - `AGENTS.md` (this file) is developer/agent-facing: architecture, on-disk
   layouts, encryption internals, invariants, development workflow.
+- [CRYPTO.md](CRYPTO.md) is the cryptography reference: primitives, the key
+  hierarchy, accounts and grants, signing, rotation, field policies and the
+  threat model.
 - Per-package guides live in `store/record/README.md`, `store/fstree/README.md`, `store/series/README.md`,
   `store/vector/README.md`, `store/ledger/README.md`,
   `cluster/README.md`, `store/README.md`, `store/object/README.md`,
