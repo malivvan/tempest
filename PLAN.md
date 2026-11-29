@@ -11,7 +11,7 @@ as one or a few reviewable commits.
 | 0. bip39 import fix + `go-tpm` dependency | done |
 | 1. Seed derivation (platform factor, mode-bound salt) | done |
 | 2. Header fields, validation and framing | done (landed with step 1: the canary needs the flag) |
-| 3. `internal/tpm` (Seal/Unseal/Available) | pending |
+| 3. `internal/tpm` (Seal/Unseal/Available) | done (end-to-end test is device-gated, see §12) |
 | 4. Public API (`Options.Platform`, `ErrPlatformUnavailable`) | pending |
 | 5. Enable-platform and bootstrap (one-time mnemonic) | pending |
 | 6. Rotation across the four modes | pending |
@@ -567,10 +567,16 @@ Document this in `README.md` (quick start + encryption section) and `CRYPTO.md`
 
 ## 12. Tests
 
-- **TPM (simulator):** use `github.com/google/go-tpm/tpm2/transport/simulator`
-  (in-process software TPM) so CI needs no hardware. `Seal`/`Unseal` round-trip,
-  wrong-TPM `Unseal` of a foreign blob fails, `Available` returns false for a
-  bogus path.
+- **TPM (device or simulator):** `Seal`/`Unseal` round-trip, a tampered blob is
+  refused, `Available` returns false for a bogus path.
+
+  Implementation note: the simulator route needs `go-tpm-tools`, which builds
+  the Microsoft reference TPM through **cgo and the OpenSSL headers**. That
+  breaks the `CGO_ENABLED=0` matrix this repository gates on, so the end-to-end
+  seal/unseal test is gated on a real device instead: it runs when
+  `TEMPTEST_TPM_DEVICE` is set or `/dev/tpmrm0` / `/dev/tpm0` exists, and skips
+  otherwise. Everything else in the package (blob codec, PCR bitmap, seal
+  template, unavailability paths) is pure Go and always runs.
 - **BIP39:** 256-bit entropy → 24 words → same entropy; checksum rejection on a
   tampered word; `ErrInvalidMnemonic` on a bad length.
 - **Modes:** create and reopen each of the four modes against the simulator;
