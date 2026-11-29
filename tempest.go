@@ -924,7 +924,7 @@ func (p *PlatformOptions) create() (secret, sealed []byte, err error) {
 			return nil, nil, fmt.Errorf("tempest: platform recovery phrase callback: %w", err)
 		}
 	}
-	sealed, err = tpm.Seal(p.Device, secret, p.PCRs)
+	sealed, err = sealPlatform(p.Device, secret, p.PCRs)
 	if err != nil {
 		wipeSecret(secret)
 		return nil, nil, fmt.Errorf("%w: %w", ErrPlatformUnavailable, err)

@@ -16,7 +16,7 @@ as one or a few reviewable commits.
 | 5. Enable-platform and bootstrap (one-time mnemonic) | done for creation; `Store.EnablePlatform` lands with step 6 (enabling on an existing store is a re-key) |
 | 6. Rotation across the four modes | done (`EnablePlatform` landed here too) |
 | 7. Recovery and re-sealing | done |
-| 8. Tests | pending |
+| 8. Tests | done (hermetic, through the TPM seam) |
 | 9. Docs | pending |
 | 10. Single-version cleanup | pending |
 

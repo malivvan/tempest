@@ -409,6 +409,16 @@ func prepareRotatedHeader(old system.Header, oldSeed []byte, opts RotateOptions,
 	case !h.Password:
 		h.Salt = nil
 		h.KDFTime, h.KDFMemory, h.KDFThreads = 0, 0, 0
+	case old.Password && opts.NewPassword == opts.CurrentPassword:
+		// The password did not change, so its salt and costs stay: the seed then
+		// only moves when a factor does.
+		h.Salt = append([]byte(nil), old.Salt...)
+		if opts.KDFTime != 0 || opts.KDFMemory != 0 || opts.KDFThreads != 0 {
+			if err := system.ValidateKDFParams(opts.KDFTime, opts.KDFMemory, opts.KDFThreads, ErrInvalidOptions); err != nil {
+				return system.Header{}, nil, err
+			}
+			h.KDFTime, h.KDFMemory, h.KDFThreads = opts.KDFTime, opts.KDFMemory, opts.KDFThreads
+		}
 	default:
 		salt, err := system.NewSalt()
 		if err != nil {
