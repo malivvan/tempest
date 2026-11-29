@@ -1,9 +1,9 @@
-package blobutil_test
+package fsutil_test
 
 import (
 	"fmt"
 
-	"github.com/malivvan/tempest/blobutil"
+	"github.com/malivvan/tempest/fsutil"
 )
 
 // Example demonstrates basic usage of creating a filesystem
@@ -12,7 +12,7 @@ func Example() {
 	// filer := &MyFiler{}
 
 	// Extend it to get full FileSystem interface
-	// fs := blobutil.ExtendFiler(filer)
+	// fs := fsutil.ExtendFiler(filer)
 
 	fmt.Println("See individual examples for specific operations")
 	// Output: See individual examples for specific operations
@@ -25,7 +25,7 @@ func ExampleExtendFiler() {
 	// filer := &MyCustomFiler{}
 
 	// Extend it to get all convenience methods
-	// fs := blobutil.ExtendFiler(filer)
+	// fs := fsutil.ExtendFiler(filer)
 
 	// Now you can use convenience methods like:
 	// fs.Create("/file.txt")
@@ -39,7 +39,7 @@ func ExampleExtendFiler() {
 // ExampleFileSystem_Create demonstrates creating a file
 func ExampleFileSystem_Create() {
 	// Assuming you have a FileSystem instance
-	// fs := blobutil.ExtendFiler(yourFiler)
+	// fs := fsutil.ExtendFiler(yourFiler)
 
 	// Create a new file (simplified for example)
 	// file, err := fs.Create("/example.txt")
@@ -56,7 +56,7 @@ func ExampleFileSystem_Create() {
 
 // ExampleFileSystem_MkdirAll demonstrates creating nested directories
 func ExampleFileSystem_MkdirAll() {
-	// fs := blobutil.ExtendFiler(yourFiler)
+	// fs := fsutil.ExtendFiler(yourFiler)
 
 	// Create nested directories in one call
 	// err := fs.MkdirAll("/path/to/deep/directory", 0755)
@@ -70,7 +70,7 @@ func ExampleFileSystem_MkdirAll() {
 
 // ExampleFileSystem_Chdir demonstrates changing directory
 func ExampleFileSystem_Chdir() {
-	// fs := blobutil.ExtendFiler(yourFiler)
+	// fs := fsutil.ExtendFiler(yourFiler)
 
 	// Change to a directory
 	// err := fs.Chdir("/home/user")
@@ -88,7 +88,7 @@ func ExampleFileSystem_Chdir() {
 
 // ExampleParseFileMode demonstrates parsing Unix file mode strings
 func ExampleParseFileMode() {
-	mode, err := blobutil.ParseFileMode("drwxr-xr-x")
+	mode, err := fsutil.ParseFileMode("drwxr-xr-x")
 	if err != nil {
 		panic(err)
 	}
@@ -99,7 +99,7 @@ func ExampleParseFileMode() {
 
 // ExampleParseFlags demonstrates parsing file open flags
 func ExampleParseFlags() {
-	flags, err := blobutil.ParseFlags("O_RDWR|O_CREATE|O_TRUNC")
+	flags, err := fsutil.ParseFlags("O_RDWR|O_CREATE|O_TRUNC")
 	if err != nil {
 		panic(err)
 	}
@@ -110,7 +110,7 @@ func ExampleParseFlags() {
 
 // ExampleFlags_String demonstrates converting flags to string
 func ExampleFlags_String() {
-	flags := blobutil.Flags(blobutil.O_RDWR | blobutil.O_APPEND)
+	flags := fsutil.Flags(fsutil.O_RDWR | fsutil.O_APPEND)
 	fmt.Println(flags.String())
 	// Output: O_RDWR|O_APPEND
 }
@@ -121,7 +121,7 @@ func ExampleExtendSeekable() {
 	// ReadAt, WriteAt, Truncate, etc., you can extend it:
 
 	// seekable := &MySeekable{}
-	// file := blobutil.ExtendSeekable(seekable)
+	// file := fsutil.ExtendSeekable(seekable)
 
 	// Now file implements the full File interface with:
 	// - ReadAt/WriteAt
@@ -134,7 +134,7 @@ func ExampleExtendSeekable() {
 
 // ExampleFileSystem_Open demonstrates opening a file for reading
 func ExampleFileSystem_Open() {
-	// fs := blobutil.ExtendFiler(yourFiler)
+	// fs := fsutil.ExtendFiler(yourFiler)
 
 	// Open file for reading
 	// file, err := fs.Open("/example.txt")
@@ -153,7 +153,7 @@ func ExampleFileSystem_Open() {
 
 // ExampleFileSystem_Stat demonstrates getting file information
 func ExampleFileSystem_Stat() {
-	// fs := blobutil.ExtendFiler(yourFiler)
+	// fs := fsutil.ExtendFiler(yourFiler)
 
 	// Get file information
 	// info, err := fs.Stat("/example.txt")
@@ -191,9 +191,9 @@ func ExampleFile_ReadAt() {
 // Example_permissionConstants demonstrates using permission constants
 func Example_permissionConstants() {
 	// Use permission constants for clarity
-	// fs.Mkdir("/public", blobutil.OS_ALL_RWX) // 0777
-	// fs.Mkdir("/private", blobutil.OS_USER_RWX) // 0700
+	// fs.Mkdir("/public", fsutil.OS_ALL_RWX) // 0777
+	// fs.Mkdir("/private", fsutil.OS_USER_RWX) // 0700
 
-	fmt.Printf("OS_ALL_RWX = 0%o\n", blobutil.OS_ALL_RWX)
+	fmt.Printf("OS_ALL_RWX = 0%o\n", fsutil.OS_ALL_RWX)
 	// Output: OS_ALL_RWX = 0777
 }

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/malivvan/tempest/blobutil"
+	"github.com/malivvan/tempest/fsutil"
 )
 
 // Walk walks the file tree rooted at path in depth-first pre-order, calling fn
@@ -17,9 +17,9 @@ import (
 // [filepath.SkipDir] for a directory, its contents are skipped. Any other
 // non-nil error stops the walk and is returned.
 //
-// Walk accepts any [blobutil.Filer], including [FS] and the snapshots
+// Walk accepts any [fsutil.Filer], including [FS] and the snapshots
 // created by [FS.CreateSnapshot].
-func Walk(filer blobutil.Filer, path string, fn filepath.WalkFunc) error {
+func Walk(filer fsutil.Filer, path string, fn filepath.WalkFunc) error {
 	info, err := filer.Stat(path)
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ type dirReader interface {
 }
 
 // walkChildren returns the entries of e's directory in reverse lexical order.
-func walkChildren(filer blobutil.Filer, e *walkEntry) ([]*walkEntry, error) {
+func walkChildren(filer fsutil.Filer, e *walkEntry) ([]*walkEntry, error) {
 	dir := e.path()
 
 	// Prefer ReadDir: it avoids a file handle per directory and, for tempest's

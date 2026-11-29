@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/malivvan/tempest/blobutil"
+	"github.com/malivvan/tempest/fsutil"
 )
 
 // dirWriteFlags represents the flag combination (07200 octal) for a directory
@@ -20,7 +20,7 @@ const dirWriteFlags = 3712
 // int arithmetic or trigger an enormous allocation.
 const maxFileSize int64 = 1 << 40
 
-// File implements the blobutil.File interface, providing a file interface for boltdb
+// File implements the fsutil.File interface, providing a file interface for boltdb
 type File struct {
 	fs *FS
 	// db *bolt.DB
@@ -57,7 +57,7 @@ func (f *File) Read(p []byte) (int, error) {
 	if f.flags == dirWriteFlags {
 		return 0, io.EOF
 	}
-	if f.flags&blobutil.O_ACCESS == os.O_WRONLY {
+	if f.flags&fsutil.O_ACCESS == os.O_WRONLY {
 		return 0, &os.PathError{Op: "read", Path: f.name, Err: syscall.EBADF} //os.ErrPermission
 	}
 	if f.node.IsDir() && f.node.Size == 0 {
@@ -158,7 +158,7 @@ func (f *File) ReadAt(b []byte, off int64) (n int, err error) {
 	if f.closed {
 		return 0, os.ErrClosed
 	}
-	if f.flags&blobutil.O_ACCESS == os.O_WRONLY {
+	if f.flags&fsutil.O_ACCESS == os.O_WRONLY {
 		return 0, os.ErrPermission
 	}
 	if off < 0 {
@@ -182,7 +182,7 @@ func (f *File) Write(p []byte) (int, error) {
 	f.fs.mu.Lock()
 	defer f.fs.mu.Unlock()
 
-	if f.flags&blobutil.O_ACCESS == os.O_RDONLY {
+	if f.flags&fsutil.O_ACCESS == os.O_RDONLY {
 		return 0, &os.PathError{Op: "write", Path: f.name, Err: syscall.EBADF}
 	}
 	if f.flags&os.O_APPEND != 0 {
@@ -332,7 +332,7 @@ func (f *File) Stat() (os.FileInfo, error) {
 
 // Sync does nothing because Write always completes before returning
 func (f *File) Sync() error {
-	// if f.flags&blobutil.O_ACCESS == os.O_RDONLY {
+	// if f.flags&fsutil.O_ACCESS == os.O_RDONLY {
 	// 	return nil
 	// }
 	// f.fs.data[int(f.node.Ino)] = f.data
@@ -360,7 +360,7 @@ func (f *File) Readdir(n int) ([]os.FileInfo, error) {
 	if f.closed {
 		return nil, os.ErrClosed
 	}
-	if f.flags&blobutil.O_ACCESS == os.O_WRONLY {
+	if f.flags&fsutil.O_ACCESS == os.O_WRONLY {
 		return nil, os.ErrPermission
 	}
 	if !f.node.IsDir() {
@@ -421,7 +421,7 @@ func (f *File) Readdirnames(n int) ([]string, error) {
 	if f.closed {
 		return nil, os.ErrClosed
 	}
-	if f.flags&blobutil.O_ACCESS == os.O_WRONLY {
+	if f.flags&fsutil.O_ACCESS == os.O_WRONLY {
 		return nil, os.ErrPermission
 	}
 	if !f.node.IsDir() {
@@ -468,7 +468,7 @@ func (f *File) Truncate(size int64) error {
 	f.fs.mu.Lock()
 	defer f.fs.mu.Unlock()
 
-	if f.flags&blobutil.O_ACCESS == os.O_RDONLY {
+	if f.flags&fsutil.O_ACCESS == os.O_RDONLY {
 		return os.ErrPermission
 	}
 	if size < 0 {
@@ -503,7 +503,7 @@ func (f *File) ReadDir(n int) ([]fs.DirEntry, error) {
 	if f.closed {
 		return nil, os.ErrClosed
 	}
-	if f.flags&blobutil.O_ACCESS == os.O_WRONLY {
+	if f.flags&fsutil.O_ACCESS == os.O_WRONLY {
 		return nil, os.ErrPermission
 	}
 	if !f.node.IsDir() {

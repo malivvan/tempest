@@ -1,4 +1,4 @@
-// Package s3fs implements an [blobutil.Filer] backed by S3-compatible object storage.
+// Package s3fs implements an [fsutil.Filer] backed by S3-compatible object storage.
 //
 // Directories are represented as zero-byte objects with a trailing slash.
 // Write operations are buffered in memory and uploaded to S3 on [S3File.Close].
@@ -7,7 +7,7 @@
 //
 // S3 does not support POSIX permissions, ownership, or timestamps, so
 // [S3FS.Chmod], [S3FS.Chtimes], and [S3FS.Chown] return
-// [blobutil.ErrNotImplemented].
+// [fsutil.ErrNotImplemented].
 package fstree
 
 import (
@@ -24,7 +24,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/malivvan/tempest/blobutil"
+	"github.com/malivvan/tempest/fsutil"
 )
 
 // DefaultPartSize is the buffer threshold for switching to multipart upload.
@@ -34,7 +34,7 @@ const DefaultPartSize = 5 * 1024 * 1024 // 5MB
 // maxObjectSize bounds in-memory buffers and offsets for one object.
 const maxObjectSize int64 = 1 << 40
 
-// S3FS implements blobutil.Filer for S3 object storage.
+// S3FS implements fsutil.Filer for S3 object storage.
 type S3FS struct {
 	client   S3Client
 	bucket   string
@@ -163,7 +163,7 @@ func wrapError(op, path string, err error) error {
 // When O_APPEND is set, existing content is loaded and new writes append to it.
 // When O_TRUNC is set (or O_CREATE for a new file), the file starts empty.
 // Paths are sanitized to prevent traversal attacks.
-func (fs *S3FS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
+func (fs *S3FS) OpenFile(name string, flag int, perm os.FileMode) (fsutil.File, error) {
 	var err error
 	name, err = sanitizePath(name)
 	if err != nil {
@@ -570,17 +570,17 @@ func (fs *S3FS) Stat(name string) (os.FileInfo, error) {
 
 // Chmod is not supported for S3.
 func (fs *S3FS) Chmod(name string, mode os.FileMode) error {
-	return blobutil.ErrNotImplemented
+	return fsutil.ErrNotImplemented
 }
 
 // Chtimes is not supported for S3.
 func (fs *S3FS) Chtimes(name string, atime time.Time, mtime time.Time) error {
-	return blobutil.ErrNotImplemented
+	return fsutil.ErrNotImplemented
 }
 
 // Chown is not supported for S3.
 func (fs *S3FS) Chown(name string, uid, gid int) error {
-	return blobutil.ErrNotImplemented
+	return fsutil.ErrNotImplemented
 }
 
 // Truncate truncates a file to the specified size.
@@ -781,5 +781,5 @@ func (fs *S3FS) ReadFile(name string) ([]byte, error) {
 // Sub returns an fs.FS corresponding to the subtree rooted at dir.
 func (fs *S3FS) Sub(dir string) (iosfs.FS, error) {
 	dir = strings.TrimPrefix(dir, "/")
-	return blobutil.FilerToFS(fs, dir)
+	return fsutil.FilerToFS(fs, dir)
 }

@@ -1,4 +1,4 @@
-package blobutil
+package fsutil
 
 import (
 	"io/fs"

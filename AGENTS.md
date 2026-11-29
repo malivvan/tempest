@@ -31,7 +31,7 @@ separate `docs/` tree.
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. The scheduler can be queue-backed (`Scheduler.Queue`), which makes the schedule durable and lets several processes run each interval exactly once. |
 | `.../internal/compress` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
 | `.../codec/msgp` | The MessagePack codec: the vendored reflection encoder with tempest's deterministic profile (sorted map keys, `msgp`/`json` struct tags). Public on purpose, so another project can encode with the same rules. |
-| `.../blobutil` | The whole-object file-system abstraction behind fstree, its snapshots/walk helpers and the remote content targets, including the optional-capability interfaces a backend may implement. Public on purpose, so a caller implementing a content backend builds against the same types. |
+| `.../fsutil` | The whole-object file-system abstraction behind fstree, its snapshots/walk helpers and the remote content targets, including the optional-capability interfaces a backend may implement. Public on purpose, so a caller implementing a content backend builds against the same types. |
 | `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, the Zstandard codec (`zstd`), shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, the SLIP-0010/0021 derivations and CPU feature detection. Not public API. |
 
 The stores are independent. The root package is a convenience composition,
@@ -40,7 +40,7 @@ not a required layer: each store can be opened directly with a caller-owned
 
 `store/` holds only packages that implement a store: one that owns buckets and
 is opened over the shared handle. Any other package goes flat at the repository
-root when it is part of the public API (`codec/msgp` for the codec, `blobutil`
+root when it is part of the public API (`codec/msgp` for the codec, `fsutil`
 for the file-system abstraction), or under `internal/` when it is not
 (`internal`, `internal/compress`, and `internal/crypto` with its `slip10`, `slip21`
 and `blake2b` sub-packages). Do not nest a helper inside `store/` again.
@@ -815,9 +815,9 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
 - There is no plaintext ↔ encrypted in-place migration; use `Export`/`Import`
   or rotate through sub-stores opened with caller-managed keys.
 
-## blobutil
+## fsutil
 
-`blobutil` is the vendored abstraction layer behind `fstree`,
+`fsutil` is the vendored abstraction layer behind `fstree`,
 `fstree.Snapshot`, and `fstree.Walk`/`FastWalk`. It is internal: other modules cannot
 import it. The external-content hook is not part of it: `fstree.ContentFS` is an
 exported whole-object interface using standard library types only. The old
@@ -986,7 +986,7 @@ Platform summary:
   `Chmod` for isolation.
 - The abstraction layer does not encrypt data and does not ledger operations.
   Encryption belongs to the tempest stores (`record`, `fstree`, `series`, `vector`); the
-  `blobutil` layer must remain a transparent pass-through.
+  `fsutil` layer must remain a transparent pass-through.
 - Apply resource limits where untrusted paths or sizes are accepted; do not log
   file contents, credentials or keys.
 - Permission constants are security-relevant. `OS_ALL_RWX` must be `0777`; a

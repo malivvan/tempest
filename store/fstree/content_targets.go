@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/malivvan/tempest/blobutil"
+	"github.com/malivvan/tempest/fsutil"
 )
 
 // The ContentFS seam accepts anything that stores whole objects. These helpers
@@ -157,10 +157,10 @@ func (c *httpContentFS) Remove(name string) error {
 	return nil
 }
 
-// FilerContentFS adapts any blobutil.Filer, including the in-package S3FS and
+// FilerContentFS adapts any fsutil.Filer, including the in-package S3FS and
 // OSFS, to the content seam: WriteFile creates the parents it needs, reads and
 // removes go straight through.
-func FilerContentFS(filer blobutil.Filer) ContentFS {
+func FilerContentFS(filer fsutil.Filer) ContentFS {
 	if filer == nil {
 		return nil
 	}
@@ -168,7 +168,7 @@ func FilerContentFS(filer blobutil.Filer) ContentFS {
 }
 
 type filerContentFS struct {
-	filer blobutil.Filer
+	filer fsutil.Filer
 }
 
 func (c *filerContentFS) ReadFile(name string) ([]byte, error) {

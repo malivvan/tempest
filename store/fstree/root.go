@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/malivvan/tempest/blobutil"
+	"github.com/malivvan/tempest/fsutil"
 	"golang.org/x/sys/unix"
 )
 
@@ -21,7 +21,7 @@ import (
 // at 8; OSRootFS follows a longer chain itself, up to 40 links, as Linux does.
 const maxRootLinks = 40
 
-// OSRootFS is an blobutil.SymlinkFileSystem confined to one host directory, its
+// OSRootFS is an fsutil.SymlinkFileSystem confined to one host directory, its
 // root, by os.Root. It takes the names osfs does, absolute host paths or
 // names relative to its working directory, and refuses a name outside the
 // root with an error wrapping ErrPathEscapes: an *os.PathError, or an
@@ -61,7 +61,7 @@ type OSRootFS struct {
 	escape error  // os.Root's own error for a name that leaves the root
 }
 
-var _ blobutil.SymlinkFileSystem = (*OSRootFS)(nil)
+var _ fsutil.SymlinkFileSystem = (*OSRootFS)(nil)
 
 // NewOSRootFS opens dir as the root of a OSRootFS. A relative dir is taken from
 // the process's working directory. The working directory of the OSRootFS
@@ -90,7 +90,7 @@ func NewOSRootFS(dir string) (*OSRootFS, error) {
 }
 
 // openRoot is OSFS.OpenRoot for a native directory.
-func openRoot(dir string) (blobutil.SymlinkFileSystem, error) {
+func openRoot(dir string) (fsutil.SymlinkFileSystem, error) {
 	r, err := NewOSRootFS(dir)
 	if err != nil {
 		return nil, err
@@ -328,7 +328,7 @@ func (r *OSRootFS) do2(op, oldname, newname string, f func(oldrel, newrel string
 	return &os.LinkError{Op: op, Old: oldname, New: newname, Err: err}
 }
 
-func (r *OSRootFS) file(f *os.File, err error) (blobutil.File, error) {
+func (r *OSRootFS) file(f *os.File, err error) (fsutil.File, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +365,7 @@ func (r *OSRootFS) TempDir() string {
 }
 
 // Open opens the named file for reading.
-func (r *OSRootFS) Open(name string) (blobutil.File, error) {
+func (r *OSRootFS) Open(name string) (fsutil.File, error) {
 	var f *os.File
 	err := r.do("open", name, true, func(rel string) (err error) {
 		f, err = r.root.Open(rel)
@@ -375,7 +375,7 @@ func (r *OSRootFS) Open(name string) (blobutil.File, error) {
 }
 
 // Create creates or truncates the named file.
-func (r *OSRootFS) Create(name string) (blobutil.File, error) {
+func (r *OSRootFS) Create(name string) (fsutil.File, error) {
 	var f *os.File
 	err := r.do("open", name, true, func(rel string) (err error) {
 		f, err = r.root.Create(rel)
@@ -388,7 +388,7 @@ func (r *OSRootFS) Create(name string) (blobutil.File, error) {
 // O_NOFOLLOW, the kernel opens the final element itself, relative to its
 // directory, so a final symlink fails (with ELOOP on most systems) as it does
 // for os.OpenFile, even if it is swapped in while OpenFile runs.
-func (r *OSRootFS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
+func (r *OSRootFS) OpenFile(name string, flag int, perm os.FileMode) (fsutil.File, error) {
 	if flag&syscall.O_NOFOLLOW != 0 {
 		return r.openNoFollow(name, flag, perm)
 	}
@@ -406,7 +406,7 @@ func (r *OSRootFS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.F
 // directory on the way is followed, and then the final element with openat
 // and O_NOFOLLOW, which the kernel applies atomically. The final element is
 // one name in that directory, so it cannot leave the root.
-func (r *OSRootFS) openNoFollow(name string, flag int, perm os.FileMode) (blobutil.File, error) {
+func (r *OSRootFS) openNoFollow(name string, flag int, perm os.FileMode) (fsutil.File, error) {
 	rel, err := r.rel("open", name)
 	if err != nil {
 		return nil, err
@@ -605,5 +605,5 @@ func (r *OSRootFS) ReadFile(name string) ([]byte, error) {
 
 // Sub returns an fs.FS for the subtree rooted at dir.
 func (r *OSRootFS) Sub(dir string) (fs.FS, error) {
-	return blobutil.FilerToFS(r, dir)
+	return fsutil.FilerToFS(r, dir)
 }

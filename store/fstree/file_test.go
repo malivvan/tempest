@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/malivvan/tempest/blobutil"
+	"github.com/malivvan/tempest/fsutil"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -35,7 +35,7 @@ func TestFile(t *testing.T) {
 	}
 
 	// test interface compatibility
-	var _ blobutil.FileSystem = fs
+	var _ fsutil.FileSystem = fs
 
 	message := "Hello, world!\n"
 	testfile := "file test"
@@ -199,7 +199,7 @@ func TestFile(t *testing.T) {
 
 		for i, test := range tests {
 
-			f, err := fs.OpenFile(filename, blobutil.O_RDWR, 0666)
+			f, err := fs.OpenFile(filename, fsutil.O_RDWR, 0666)
 			if err != nil {
 				t.Error(err)
 				continue

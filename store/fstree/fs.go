@@ -18,7 +18,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/malivvan/tempest/blobutil"
+	"github.com/malivvan/tempest/fsutil"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
 )
@@ -37,7 +37,7 @@ const formatVersionKey = "formatVersion"
 // the open with ErrIncompatibleVersion instead of being reinterpreted.
 const FormatVersion uint64 = 1
 
-// FS implements blobutil.FileSystem on top of bbolt.
+// FS implements fsutil.FileSystem on top of bbolt.
 type FS struct {
 	db *bolt.DB
 	// tx, when non-nil, binds every operation to a caller-owned transaction.
@@ -561,7 +561,7 @@ func (fs *FS) Sub(dir string) (fs.FS, error) {
 	}
 
 	// Pass "/" as root since subFS is already rooted at the subdirectory
-	return blobutil.FilerToFS(&subFS{fs: fs, dir: path.Clean(p)}, "/")
+	return fsutil.FilerToFS(&subFS{fs: fs, dir: path.Clean(p)}, "/")
 }
 
 // dirEntry implements fs.DirEntry
@@ -598,7 +598,7 @@ func (s *subFS) fullPath(name string) string {
 	return path.Join(s.dir, clean)
 }
 
-func (s *subFS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
+func (s *subFS) OpenFile(name string, flag int, perm os.FileMode) (fsutil.File, error) {
 	return s.fs.OpenFile(s.fullPath(name), flag, perm)
 }
 
@@ -649,7 +649,7 @@ func (s *subFS) Sub(dir string) (fs.FS, error) {
 	}
 	// The wrapper already prefixes paths with fullDir; the adapter root is
 	// relative to it, so "/" addresses the subtree itself.
-	return blobutil.FilerToFS(&subFS{fs: s.fs, dir: path.Clean(fullDir)}, "/")
+	return fsutil.FilerToFS(&subFS{fs: s.fs, dir: path.Clean(fullDir)}, "/")
 }
 
 var errInvalidIno = errors.New("invalid ino")
@@ -1410,13 +1410,13 @@ func (fs *FS) Getwd() (dir string, err error) {
 }
 
 // Open is a convenience function that opens a file in read only mode.
-func (fs *FS) Open(name string) (blobutil.File, error) {
+func (fs *FS) Open(name string) (fsutil.File, error) {
 	return fs.OpenFile(name, os.O_RDONLY, 0)
 }
 
 // Create is a convenience function that opens a file for reading and writing.
 // If the file does not exist it is created, if it does then it is truncated.
-func (fs *FS) Create(name string) (blobutil.File, error) {
+func (fs *FS) Create(name string) (fsutil.File, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	return fs.openFile(name, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0777, 0)
@@ -1509,7 +1509,7 @@ const (
 // perm (before umask), if applicable. If successful, methods on the returned
 // File can be used for I/O. If there is an error, it will be of type
 // *os.PathError.
-func (fs *FS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, error) {
+func (fs *FS) OpenFile(name string, flag int, perm os.FileMode) (fsutil.File, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	return fs.openFile(name, flag, perm, 0)
@@ -1517,8 +1517,8 @@ func (fs *FS) OpenFile(name string, flag int, perm os.FileMode) (blobutil.File, 
 
 // openFile is the implementation of OpenFile. depth tracks how many symlinks
 // have been followed so cyclic links cannot recurse without bound.
-func (fs *FS) openFile(name string, flag int, perm os.FileMode, depth int) (blobutil.File, error) {
-	file := &blobutil.InvalidFile{Path: name}
+func (fs *FS) openFile(name string, flag int, perm os.FileMode, depth int) (fsutil.File, error) {
+	file := &fsutil.InvalidFile{Path: name}
 	pathErr := &os.PathError{Op: "open", Path: name}
 
 	if depth > maxSymlinkDepth {
@@ -1534,7 +1534,7 @@ func (fs *FS) openFile(name string, flag int, perm os.FileMode, depth int) (blob
 		return file, pathErr
 	}
 
-	access := flag & blobutil.O_ACCESS
+	access := flag & fsutil.O_ACCESS
 	if dir == "/" && filename == "" {
 		child = parent
 	}
@@ -1598,9 +1598,9 @@ func (fs *FS) openFile(name string, flag int, perm os.FileMode, depth int) (blob
 	}
 
 	if flag&os.O_CREATE == 0 {
-		if access == os.O_RDONLY && child.Mode&blobutil.OS_ALL_R == 0 ||
-			access == os.O_WRONLY && child.Mode&blobutil.OS_ALL_W == 0 ||
-			access == os.O_RDWR && child.Mode&(blobutil.OS_ALL_W|blobutil.OS_ALL_R) == 0 {
+		if access == os.O_RDONLY && child.Mode&fsutil.OS_ALL_R == 0 ||
+			access == os.O_WRONLY && child.Mode&fsutil.OS_ALL_W == 0 ||
+			access == os.O_RDWR && child.Mode&(fsutil.OS_ALL_W|fsutil.OS_ALL_R) == 0 {
 			pathErr.Err = os.ErrPermission
 			return file, pathErr
 		}
