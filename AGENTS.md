@@ -627,6 +627,25 @@ not used as a persistence format anywhere. The only remaining JSON-shaped
 surfaces are caller data: an application can store arbitrary JSON in fstree or
 object content, and the session examples do.
 
+The following binary layouts stay hand-written on purpose; they are not value
+serialization opportunities:
+
+- **Keys and counters.** Record revisions, expiry and tombstone keys, event
+  sequence keys and metadata counters, series point keys, search expiry keys,
+  property-index keys, chunk-reference counters, inode numbers in `dirents`, and
+  the 8-byte raft index/stable-store values. Their byte order is the lookup or
+  range contract, so replacing them with a schema codec would break ordering.
+- **Security framing.** `store/system/header.go`, the `DENC`/`FENC`/`TENC`/
+  `VENC` markers, the `CENC` content envelope and the `ZCMP` compression
+  envelope. These are versioned, authenticated layouts where every byte is
+  checked by an existing invariant.
+- **Single fixed-width values.** A non-block series point is exactly one
+  big-endian float64 under an ordered timestamp key; the fixed width is what
+  makes the point value indistinguishable from a torn record and keeps the hot
+  path allocation-free.
+- **Container framing.** Export frame lengths/checksums, event CRC prefixes and
+  raft log keys are framing around a binco payload, not payload serialization.
+
 Bucket and index keys are *not* encoded by the value serializer. `toBytes` gives
 integers, unsigned integers and floats a fixed-width big-endian encoding whose
 byte order matches their numeric order, and encodes `time.Time` as UnixNano, so
