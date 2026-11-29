@@ -42,8 +42,9 @@ not a required layer: each store can be opened directly with a caller-owned
 is opened over the shared handle. Any other package goes flat at the repository
 root when it is part of the public API (`codec/msgp` for the codec, `fsutil`
 for the file-system abstraction), or under `internal/` when it is not
-(`internal`, `internal/compress`, and `internal/crypto` with its `slip10`, `slip21`
-and `blake2b` sub-packages). Do not nest a helper inside `store/` again.
+(`internal`, `internal/compress`, `internal/tpm` and `internal/crypto` with its
+`slip10`, `slip21`, `bip39` and `blake2b` sub-packages). Do not nest a helper
+inside `store/` again.
 
 ## Architecture
 
@@ -164,18 +165,20 @@ forbidden, so a scoped store cannot be used to probe another scope's IDs. Search
 and object do the same (`ErrNotFound`/`os.ErrNotExist`). The predicate is shared
 by every store, so one `scope.With` context drives a cross-store write.
 
-### Header, secret and password
+### Header, secret, password and platform
 
 A database has one unencrypted header and no credential records. Every
 per-store key derives from one 32-byte store seed, and the seed derives from
-the header secret plus, when a password is set, the Argon2id-derived password
-key.
+the header secret plus two optional factors: the Argon2id-derived password key
+and a platform secret sealed to the local TPM.
 
 ```text
 system/header              plaintext: magic TEMP | version | flags | secret(32)
                            | salt + KDF costs (when a password is set)
+                           | PCR list + sealed platform blob (when the platform
+                             factor is set)
                            | sealed canary | previous ledger identities
-system/pending_rotation    only while a password change is in flight
+system/pending_rotation    only while a factor rotation is in flight
 ```
 
 - `tempest.Open` creates the header when the database has none: it generates a
@@ -187,6 +190,14 @@ system/pending_rotation    only while a password change is in flight
   and it is optional: without one the seed derives from the public secret alone,
   which is obfuscation rather than confidentiality. A password can be added,
   changed or removed later with `Store.Rotate`.
+- The platform factor is the second optional input: `Store.EnablePlatform`
+  generates a 32-byte secret, shows it once as a 24-word BIP39 phrase and seals
+  it to the TPM (`internal/tpm`). The header keeps only the sealed blob and the
+  PCR binding, so the secret is never at rest in the clear. An open resolves it
+  by unsealing, or from `Options.Platform.Recovery`/`RecoverySecret` when the TPM
+  is gone, and a store that needs it and cannot get it fails with
+  `ErrPlatformUnavailable`. `Store.ReSealPlatform` re-seals after a TPM change
+  without touching the seed.
 - Every sub-store still receives its own derived key, so a compromised store key
   does not open another store. `Store.Flags()` reports the encryption selection
   in the `EncryptAll`/`EncryptNone` vocabulary `Options.Encrypt` accepts.
@@ -1047,14 +1058,14 @@ A tempest password never reaches the database, and a store without one derives
 everything from the public header secret. The hierarchy is:
 
 ```text
-optional password
-   │  Argon2id(header salt, stored costs)
-   ▼
-password key
-   │                                   (empty when the store has no password)
-   ▼
+optional password                      optional platform secret
+   │  Argon2id(header salt, costs)        │  TPM-sealed blob, or the BIP39
+   ▼                                      │  phrase that reproduces it
+password key (or empty)                   │  platform secret (32 B)
+   └──────────────┬───────────────────────┘
+                  ▼
 header secret (random 32 B, plaintext, once per database)
-   │  HKDF-SHA256(secret, salt = password key)
+   │  HKDF-SHA256(secret, salt = mode byte || present factors)
    ▼
 store seed (32 B)
    └── system.DeriveFromSeed
@@ -1062,9 +1073,11 @@ store seed (32 B)
         └── SLIP-10  m/0'                → the ledger identity
 ```
 
-- `system.DeriveStoreSeed` is the only place the two inputs meet. It is the
-  only derivation that changes when the password changes, which is why a
-  password change re-derives every store key.
+- `system.DeriveStoreSeed` is the only place the inputs meet. The HKDF salt
+  starts with a mode byte (`0x01` password, `0x02` platform, `0x03` both)
+  followed by each present factor, so the four combinations derive four
+  different seeds. It is the only derivation that changes when a factor changes,
+  which is why a rotation re-derives every store key.
 - The header's salt and cost parameters are public: they are needed before the
   password key exists. They are stored only when the store has a password.
 - A wrong password yields a different seed, so opening the sealed canary fails
@@ -1096,9 +1109,10 @@ There is no credential registry. The header carries one canary sealed with a
 key derived from the store seed, and its plaintext records whether the store
 expects a password:
 
-- `system.SealStoreCanary` seals `tempest/store/v1/0x00` for a passwordless
-  store and `tempest/store/v1/0x01` for one with a password, so a canary cannot
-  be replayed across the two modes.
+- `system.SealStoreCanary` seals `tempest/store/v1/0x00`, `/0x01` (password),
+  `/0x02` (platform) or `/0x03` (both), so a canary cannot be replayed under a
+  different combination of factors, and a store that requires the platform
+  factor cannot be opened by leaving it out.
 - Opening the canary proves the supplied password (or its absence) derives the
   expected seed; a failure is `crypto.ErrAuthFailed` and the open returns
   `ErrInvalidPassword`.
@@ -1190,32 +1204,45 @@ There is no plaintext ↔ encrypted in-place migration. Export and re-import.
 
 ### Security invariants
 
-- The header secret, salt and KDF parameters are public; the seed they derive is
-  the only secret, and a store without a password has no secret at all.
+- The header secret, salt, KDF parameters, PCR list and sealed platform blob are
+  public; the seed they derive is the only secret, and a store with neither
+  factor has no secret at all.
+- The platform secret is never written in the clear. It exists as the TPM-sealed
+  blob and as the one-time BIP39 phrase, which is the same 256 bits: treat the
+  phrase as the key it is, and never store it.
+- A sealed blob without PCR binding unseals on any boot of that machine, so its
+  factor is possession of the machine, not measured-boot integrity. Do not
+  document PCR binding as protection a blob does not have.
 - The sealed header canary is the authentication primitive. Never weaken it
-  without versioning the on-disk format, and keep the password/no-password
-  marker bound into the canary plaintext.
+  without versioning the on-disk format, and keep the factor bits bound into the
+  canary plaintext.
 - A sealed empty value is distinguishable from an empty payload at rest.
 - Deterministic encryption is only used for values that must be looked up by
   ciphertext; never use it for free-form data with low entropy unless the
   leakage is acceptable.
 - Metadata leakage (bucket structure, counts, sizes, timestamps) is documented
   in [README.md](README.md#threat-model). Do not add stronger claims to docs.
-- The root package derives keys from the secret and the password and rotates
-  them with `Store.Rotate` (see "Password rotation" below); raw-key rotation
-  stays a sub-store operation because the root can only reopen what a password
-  change re-derives.
+- The root package derives keys from the secret and the two optional factors and
+  rotates them with `Store.Rotate` (see "Factor rotation" below); raw-key
+  rotation stays a sub-store operation because the root can only reopen what a
+  factor change re-derives.
 
-### Password rotation
+### Factor rotation
 
-`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, KDFTime, KDFMemory, KDFThreads, Verify})`
-adds, changes or removes the store's one password. It takes `txMu` with
-`TryLock` (refusing inside a transaction with `ErrRotateInTransaction`), proves
-the current password against the header canary, and — with `Verify` — runs
-`VerifyAll` on every encrypted sub-store before anything is rewritten.
+`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, KDFTime, KDFMemory, KDFThreads, Platform, PlatformSecret, Verify})`
+adds, changes or removes the store's password and its platform factor. It takes
+`txMu` with `TryLock` (refusing inside a transaction with
+`ErrRotateInTransaction`), proves the current factors against the header canary,
+and — with `Verify` — runs `VerifyAll` on every encrypted sub-store before
+anything is rewritten.
 
-A password change re-derives the store seed, so every encrypted sub-store is
-re-keyed; the header secret itself does not change.
+A factor change re-derives the store seed, so every encrypted sub-store is
+re-keyed; the header secret itself does not change. `RotateOptions.Platform`
+adds the factor (generating and sealing a secret, and handing the phrase to
+`Mnemonic`) or removes it, and `PCRs` re-seals under a new binding. Two cases
+skip the re-key because the seed does not move: a seal-only change (the same
+secret under a new PCR binding, or a recovered secret), and a rotation that
+repeats the current password, which keeps its salt and costs.
 
 1. `system.WritePendingRotation` stores the next header plus both seeds, each
    sealed under the other seed's canary key.
@@ -1228,8 +1255,9 @@ re-keyed; the header secret itself does not change.
    re-derives the key set and reopens its sub-stores.
 
 A failure after step 1 leaves `ErrRotationIncomplete`: reopening the database
-with either the old or the new password finds the checkpoint, finishes the
-re-key and commits the pending header, so no password is ever stranded. The
+with either the old or the new factors finds the checkpoint, finishes the
+re-key and commits the pending header, so no factor combination is ever
+stranded. The
 ledger identity derives from the seed, so a rotation re-signs with a new key;
 the header's `PreviousIdentities` keeps earlier events verifiable.
 
@@ -1268,8 +1296,10 @@ once.
 read transaction after flushing vec buffers. `BackupFile` hashes the stream,
 returns `BackupInfo` and can write a JSON sidecar
 (`<path>.manifest.json`). `VerifyBackup` reopens the copy with
-`bolt.Options{ReadOnly: true}`, derives the store seed from the copy's header
-and the supplied password, verifies its canary and validates each sub-store's
+`bolt.Options{ReadOnly: true}`, derives the store seed from the copy's header,
+the supplied password and the platform factor `opts.resolvePlatformSecret`
+resolves (the TPM, or the recovery phrase in `Options.Platform`), verifies the
+canary and validates each sub-store's
 marker and version through the normal
 `record.Open`/`fstree.Open`/`series.Open`/`vector.Open` paths. The manifest
 records the encryption selection `Store.Flags()` reports, and verification

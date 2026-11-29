@@ -66,6 +66,10 @@ also be used directly with its own `*bolt.DB`.
   `Store.Rotate` adds, changes or removes the password later. The zero value of
   `Options.Encrypt`/`Options.Ledger` means "all", and their `*None` values are
   the maximum `uint16`.
+- **Optional TPM factor.** A store seed can additionally depend on a 32-byte
+  secret sealed to the local platform TPM, shown once as a 24-word recovery
+  phrase and reproduced from that phrase when the TPM is gone. It combines with
+  the password: either factor alone, both, or neither.
 - **Encryption is built in, not bolted on.** XChaCha20-Poly1305 seals records,
   files, points and documents; deterministic AES-SIV keeps exact lookups working
   when keys themselves must be hidden.
@@ -1226,10 +1230,11 @@ model and deployment notes.
 
 ## Encryption
 
-Values are sealed with XChaCha20-Poly1305 by default. The password is never
-stored: Argon2id stretches it, the result is mixed into the store seed derived
-from the header's random secret, and that seed derives an independent key per
-store. A wrong password derives a different seed, so opening the sealed header
+Values are sealed with XChaCha20-Poly1305 by default. The store seed derives
+from the header's random secret plus, optionally, an Argon2id-stretched
+password and a TPM-sealed platform secret; it derives an independent key per
+store. The password is never stored, and the platform secret is stored only
+sealed to the TPM. A wrong password derives a different seed, so opening the sealed header
 canary fails with `ErrAuthFailed`, and a store's own marker catches an
 encryption-mode mismatch, so neither returns garbage.
 
@@ -1265,6 +1270,59 @@ components whose bits are set. `Store.Flags()` reports the selection in the same
 vocabulary, so it can be passed straight back into `Options.Encrypt`. The
 selection is per open and must match the stored data, because it is not
 persisted.
+
+### Platform factor (TPM)
+
+A store can make its seed depend on the machine as well as on a password. The
+platform factor is a random 32-byte secret sealed to the local TPM; the header
+keeps only the sealed blob, so the secret itself is never written in the clear.
+
+| Password | `Platform.Enabled` | Seed inputs |
+|---|---|---|
+| no | no | header secret |
+| yes | no | header secret + password key |
+| no | yes | header secret + platform secret |
+| yes | yes | header secret + platform secret + password key |
+
+```go
+store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
+	Password: "correct horse battery staple",
+	Platform: &tempest.PlatformOptions{
+		Enabled: true,
+		PCRs:    []int{0, 7}, // optional: bind the seal to measured boot
+		// The phrase is shown exactly once, here.
+		Mnemonic: func(phrase string) error {
+			return yourUI.ShowOnce(phrase)
+		},
+	},
+})
+```
+
+- **The phrase is the only recovery.** It is a 24-word BIP39 mnemonic that maps
+  back to the exact 32-byte secret, so losing it means losing everything the
+  TPM holds. It cannot be read back from the store: `Mnemonic` fires once, when
+  the secret is generated.
+- **Opening without the TPM** uses `Platform.Recovery` (the phrase) or
+  `Platform.RecoverySecret` (the raw 32 bytes). A store that needs its factor
+  and cannot get it fails with `ErrPlatformUnavailable`, never with a wrong-seed
+  error, so the caller knows to ask for the phrase.
+- **`Store.EnablePlatform`** adds the factor to an existing store and returns the
+  phrase; **`Store.ReSealPlatform`** re-seals the secret after a TPM is
+  replaced, cleared or re-provisioned, without touching the seed or the data.
+  `Store.Rotate` can add or remove the factor as part of a rotation, and a
+  rotation that only moves the PCR binding does not re-key anything.
+- **PCR binding is opt-in tamper evidence.** With `PCRs` the secret unseals only
+  while those registers hold the values they had at seal time; a firmware or
+  kernel update changes them, so the phrase is required and a re-seal restores
+  the TPM path. Without `PCRs` the TPM is a key store, not a boot measurement.
+- **No elevated privileges.** The client is pure Go and talks to the kernel
+  device directly, preferring `/dev/tpmrm0` (the resource manager) and falling
+  back to `/dev/tpm0`; `Platform.Device` overrides both. Access to the node is
+  an OS policy decision — typically the `tss` group or a udev rule — and a
+  missing or unreadable device is reported, never a panic.
+- **The sealed blob is TPM-bound.** It will not unseal on another machine, which
+  is the point: the factor is possession of that machine, and the phrase is the
+  way to move or recover.
 
 ### Opening modes
 
@@ -1321,6 +1379,11 @@ err := store.Rotate(ctx, tempest.RotateOptions{
 - `CurrentPassword` may be empty to add a password to a passwordless store, and
   `NewPassword` may be empty to remove it. `KDFTime`, `KDFMemory` and
   `KDFThreads` select the costs for a new password.
+- `RotateOptions.Platform` moves the platform factor the same way: `Enabled`
+  adds it (generating a secret and handing the phrase to `Mnemonic`) or removes
+  it, and `PCRs` re-seals under a new binding. Only a change that alters the seed
+  re-keys; a seal-only change, and a rotation that repeats the current password,
+  write the header and leave the data alone.
 - The rewrite is restartable: a checkpoint is written first, each store is
   re-keyed, and only then is the new header committed. A crash in between
   leaves `ErrRotationIncomplete`, and reopening with either password finishes

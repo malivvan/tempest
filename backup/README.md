@@ -5,7 +5,7 @@ objects and restores them.
 
 The core is written against a narrow `ObjectStore` interface (List/Get/Put/Delete/
 Stat over prefix-keyed objects), so it has no opinion about where bytes live. The
-`blobstore` subpackage adapts it to [`object`](../../store/object).
+`blobstore` subpackage adapts it to [`object`](../store/object).
 
 ```go
 import (

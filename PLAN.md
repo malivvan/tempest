@@ -17,7 +17,7 @@ as one or a few reviewable commits.
 | 6. Rotation across the four modes | done (`EnablePlatform` landed here too) |
 | 7. Recovery and re-sealing | done |
 | 8. Tests | done (hermetic, through the TPM seam) |
-| 9. Docs | pending |
+| 9. Docs | done |
 | 10. Single-version cleanup | pending |
 
 ## Goal

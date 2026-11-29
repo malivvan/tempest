@@ -427,7 +427,12 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	if !found {
 		return info, fmt.Errorf("%w: %s holds no tempest header", ErrInvalidBackup, path)
 	}
-	seed, err := system.DeriveStoreSeed(header.Secret[:], password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads, nil)
+	platformSecret, err := opts.resolvePlatformSecret(header)
+	if err != nil {
+		return info, fmt.Errorf("tempest: verify backup: %w", err)
+	}
+	defer wipeSecret(platformSecret)
+	seed, err := system.DeriveStoreSeed(header.Secret[:], password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads, platformSecret)
 	if err != nil {
 		return info, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
 	}

@@ -16,11 +16,14 @@ drift between stores.
 ```text
 magic "TEMP"(4) | version(1) | flags(1) | secret(32)
                 | salt length(1) | salt | time(4) | memory(4) | threads(1)
+                | PCR count(1) | PCRs(int8 each)
+                | platform sealed length(2) | platform sealed blob
                 | canary length(2) | canary
                 | identity count(2) | previous identities (32 bytes each)
 ```
 
-The fixed part is 47 bytes; the salt, the canary and the identity list follow.
+The fixed part is 53 bytes; the salt, the PCR list, the sealed blob, the canary
+and the identity list follow.
 The record is plaintext and leans on no key, so `tempest.Open` can read it
 before it has derived anything. `ReadHeader` reports `found = false` for a
 database that has not been created yet, `CreateHeader` refuses a second
@@ -32,33 +35,45 @@ bootstrap with `ErrAlreadyInitialized`, and a malformed record fails with
 - `Secret`, a random 32-byte value generated per database. It is public and is
   the baseline every derivation starts from.
 - `Password`, `Salt` and the three KDF costs. They are present only when the
-  store has a password, and they are public because the KEK cannot exist
-  without them.
-- `Canary`, sealed with the store seed. Opening it proves the supplied password
-  (or its absence) derives the expected seed.
+  store has a password, and they are public because the password key cannot
+  exist without them.
+- `Platform`, `PlatformSealed` and `PlatformPCRs`. The platform secret is a
+  random 32-byte value sealed to the local TPM; the header keeps only the sealed
+  blob and the PCR binding it was sealed under, never the secret. Each PCR index
+  must be in `0..MaxPCR` (23) and must not repeat.
+- `Canary`, sealed with the store seed. Opening it proves the supplied factors
+  derive the expected seed; its plaintext binds the factor combination
+  (`0x01` password, `0x02` platform).
 - `PreviousIdentities`, the ledger identities used before past password
   changes, so events signed earlier stay verifiable.
 
-A password is optional. With one, Argon2id stretches it and the result is mixed
-into the seed, so the seed is not derivable from the file. Without one the seed
-derives from the public secret alone, which is obfuscation rather than
+Both factors are optional and combine freely: the header secret alone, plus a
+password, plus the platform secret, or both. A password is stretched with
+Argon2id; the platform secret is a value the machine holds. Without either the
+seed derives from the public secret alone, which is obfuscation rather than
 confidentiality: anyone holding the file can derive the keys. `Header.Validate`
-still requires a salt and sane costs whenever `Password` is set.
+still requires a salt and sane costs whenever `Password` is set, and requires a
+sealed blob whenever `Platform` is.
 
 ## Key derivation
 
 ```text
 optional password ──Argon2id(salt, time, memory, threads)──▶ password key
-secret(32) ──HKDF-SHA256(secret, salt = password key)──▶ store seed(32)
+platform secret(32) ──────────────────────────────────────▶ platform factor
+
+secret(32) ──HKDF-SHA256(secret, salt = mode byte || present factors)──▶ store seed(32)
 
 store seed ── system.DeriveFromSeed
    ├── SLIP-0021 tempest/<store>/v1 ──▶ per-store AEAD key
    └── SLIP-10  m/0'                ──▶ the ledger identity
 ```
 
-`DeriveStoreSeed` is the only place the two inputs meet: it validates that the
-secret is exactly `KeySize` bytes and, when a password is set, that the stored
-salt and costs are usable, then derives the seed. `DeriveFromSeed` gives the
+`DeriveStoreSeed` is the only place the inputs meet: it validates that the
+secret and any supplied platform secret are exactly `KeySize` bytes and, when a
+password is set, that the stored salt and costs are usable, then derives the
+seed. The HKDF salt is a one-byte mode tag (`0x01` password, `0x02` platform,
+`0x03` both) followed by each present 32-byte factor, so the four combinations
+derive four different seeds and the order is never ambiguous. `DeriveFromSeed` gives the
 `Keys` value the root hands to each sub-store; `Keys.Wipe` overwrites the
 material once the sub-stores have copied it.
 
@@ -67,12 +82,12 @@ The deterministic AES-SIV domain binds the store and the sub-domain:
 
 ```go
 seed, err := system.DeriveStoreSeed(header.Secret[:], password, header.Salt,
-	header.KDFTime, header.KDFMemory, header.KDFThreads)
+	header.KDFTime, header.KDFMemory, header.KDFThreads, platformSecret)
 if err != nil {
 	return err
 }
-if err := system.VerifyStoreCanary(seed, header.Password, header.Canary); err != nil {
-	return fmt.Errorf("wrong password: %w", err)
+if err := system.VerifyStoreCanary(seed, header.Password, header.Platform, header.Canary); err != nil {
+	return fmt.Errorf("wrong factor: %w", err)
 }
 keys, err := system.DeriveFromSeed(seed)
 if err != nil {

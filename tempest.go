@@ -169,23 +169,27 @@ func (p *PlatformOptions) validate() error {
 // The header decides whether one is required: recovery inputs are only
 // meaningful for a store that has the factor, and are refused otherwise.
 func (o *Options) resolvePlatformSecret(header system.Header) ([]byte, error) {
-	hasRecovery := o.Platform != nil && (o.Platform.Recovery != "" || len(o.Platform.RecoverySecret) != 0)
+	var platform *PlatformOptions
+	if o != nil {
+		platform = o.Platform
+	}
+	hasRecovery := platform != nil && (platform.Recovery != "" || len(platform.RecoverySecret) != 0)
 	if !header.Platform {
 		if hasRecovery {
 			return nil, fmt.Errorf("%w: store has no platform factor", ErrInvalidOptions)
 		}
-		if o.Platform != nil && o.Platform.Enabled {
+		if platform != nil && platform.Enabled {
 			return nil, fmt.Errorf("%w: store has no platform factor; use Store.Rotate to add it", ErrInvalidOptions)
 		}
 		return nil, nil
 	}
 
-	if o.Platform != nil {
-		if len(o.Platform.RecoverySecret) != 0 {
-			return append([]byte(nil), o.Platform.RecoverySecret...), nil
+	if platform != nil {
+		if len(platform.RecoverySecret) != 0 {
+			return append([]byte(nil), platform.RecoverySecret...), nil
 		}
-		if o.Platform.Recovery != "" {
-			secret, err := bip39.EntropyFromMnemonic(o.Platform.Recovery)
+		if platform.Recovery != "" {
+			secret, err := bip39.EntropyFromMnemonic(platform.Recovery)
 			if err != nil {
 				return nil, fmt.Errorf("%w: platform recovery phrase: %w", ErrInvalidPassword, err)
 			}
@@ -197,8 +201,8 @@ func (o *Options) resolvePlatformSecret(header system.Header) ([]byte, error) {
 	}
 
 	device := ""
-	if o.Platform != nil {
-		device = o.Platform.Device
+	if platform != nil {
+		device = platform.Device
 	}
 	secret, err := unsealPlatform(device, header.PlatformSealed)
 	if err != nil {

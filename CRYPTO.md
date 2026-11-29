@@ -19,18 +19,19 @@ through their `Config` values; they never derive keys themselves.
 3. [Password KDF](#password-kdf)
 4. [Key derivation](#key-derivation)
 5. [Store header and authentication](#store-header-and-authentication)
-6. [Value encryption](#value-encryption)
-7. [Deterministic AES-SIV](#deterministic-aes-siv)
-8. [Store-specific encryption](#store-specific-encryption)
-9. [Markers and canaries](#markers-and-canaries)
-10. [Field-level policies](#field-level-policies)
-11. [Ledger signing](#ledger-signing)
-12. [Rotation](#rotation)
-13. [Backups, restore and export](#backups-restore-and-export)
-14. [Compression and deduplication](#compression-and-deduplication)
-15. [Key material lifecycle](#key-material-lifecycle)
-16. [Threat model](#threat-model)
-17. [Primitive inventory](#primitive-inventory)
+6. [Platform factor](#platform-factor)
+7. [Value encryption](#value-encryption)
+8. [Deterministic AES-SIV](#deterministic-aes-siv)
+9. [Store-specific encryption](#store-specific-encryption)
+10. [Markers and canaries](#markers-and-canaries)
+11. [Field-level policies](#field-level-policies)
+12. [Ledger signing](#ledger-signing)
+13. [Rotation](#rotation)
+14. [Backups, restore and export](#backups-restore-and-export)
+15. [Compression and deduplication](#compression-and-deduplication)
+16. [Key material lifecycle](#key-material-lifecycle)
+17. [Threat model](#threat-model)
+18. [Primitive inventory](#primitive-inventory)
 
 ---
 
@@ -60,16 +61,18 @@ working.
 
 ## Key hierarchy
 
-One public secret, one optional password, one seed per database:
+One public secret, two optional factors, one seed per database:
 
 ```text
-optional password
-   │  Argon2id(header salt, stored costs)
-   ▼
-password key (32 B, empty when the store has no password)
-
+optional password                  optional platform secret
+   │  Argon2id(header salt, costs)     │  TPM-sealed blob in the header
+   ▼                                   │  (or the BIP39 phrase that reproduces it)
+password key (32 B)                    │  platform secret (32 B)
+   └──────────────┬────────────────────┘
+                  ▼
 header secret (32 B, random, plaintext, once per database)
-   │  HKDF-SHA256(ikm = secret, salt = password key, info = "tempest/store/seed/v1")
+   │  HKDF-SHA256(ikm = secret, salt = mode tag || present factors,
+   │              info = "tempest/store/seed/v1")
    ▼
 store seed (32 B)
    └── system.DeriveFromSeed
@@ -77,16 +80,21 @@ store seed (32 B)
         └── SLIP-0010  m/0'                 → the ledger identity
 ```
 
+The HKDF salt starts with a mode byte (`0x01` password, `0x02` platform, `0x03`
+both) followed by each present 32-byte factor, so the four combinations derive
+four different seeds and the order is never ambiguous.
+
 - **Nothing that decrypts data is stored in plaintext.** The header holds the
   secret and, with a password, its public KDF parameters and the sealed canary.
 - **The seed never appears on disk.** It exists only in the process that just
-  derived it, and `Store.Rotate` re-derives it when the password changes.
+  derived it, and `Store.Rotate` re-derives it when a factor changes.
 - **Authentication is key possession.** A correct password derives the expected
   seed, which opens the canary; a wrong one derives a different seed and the
   AEAD open fails with `crypto.ErrAuthFailed`.
-- **Without a password there is no secret input.** The seed follows from the
+- **Without either factor there is no secret input.** The seed follows from the
   public header, so the file is the key: the header documents this as
-  obfuscation rather than confidentiality.
+  obfuscation rather than confidentiality. The platform factor closes that gap
+  the way the password does, with a secret the machine holds.
 
 ## Password KDF
 
@@ -156,15 +164,20 @@ plaintext:
 ```text
 "TEMP"(4) | version(1) | flags(1) | secret(32)
           | saltLen(1) | salt | time(4) | memory(4) | threads(1)
+          | pcrCount(1) | pcrs(int8 each) | platformSealedLen(2) | platformSealed
           | canaryLen(2) | canary
           | prevCount(2) | previous identities (32 B each)
 ```
 
-- `flags` has one defined bit: whether the store has a password.
+- `flags` has two defined bits: whether the store has a password, and whether
+  it has a platform factor.
 - `secret` is a random 32-byte value generated when the database is created. It
   is public, and it is the baseline every derivation starts from.
 - `salt`, `time`, `memory` and `threads` are present only when a password is
   set: they are needed before the password key exists, so they cannot be secret.
+- `pcrs` and `platformSealed` are present only with the platform factor: the PCR
+  binding the blob was sealed under and the TPM-sealed secret. Together they are
+  the only copy of the platform secret on disk, and they are ciphertext.
 - `canary` is the sealed authentication record described below.
 - `previous identities` are the ledger identities used before past password
   changes.
@@ -190,19 +203,20 @@ complete re-key, because the seed changes.
 ### The canary
 
 ```go
-plain := system.CanaryPlaintext(header.Password) // "tempest/store/v1/0x01"
-err := system.VerifyStoreCanary(seed, header.Password, header.Canary)
+plain := system.CanaryPlaintext(header.Password, header.Platform) // "tempest/store/v1/0x03"
+err := system.VerifyStoreCanary(seed, header.Password, header.Platform, header.Canary)
 ```
 
-The canary plaintext binds the password/no-password mode, so a canary taken from
-a passwordless store cannot be replayed into one that expects a password. A
-wrong password derives a different seed, the AEAD open fails with
-`crypto.ErrAuthFailed`, and `tempest.Open` reports `ErrInvalidPassword`:
-authentication and decryption are one operation. There is no username, so there
-is nothing to enumerate.
+The canary plaintext binds both factor bits (`0x01` password, `0x02` platform),
+so a canary taken from a passwordless store cannot be replayed into one that
+expects a password, and a store that requires the platform factor cannot be
+opened by leaving it out. A wrong factor derives a different seed, the AEAD open
+fails with `crypto.ErrAuthFailed`, and `tempest.Open` reports
+`ErrInvalidPassword`: authentication and decryption are one operation. There is
+no username, so there is nothing to enumerate.
 
-A passwordless store verifies the canary with the seed derived from the public
-secret, which is why anyone holding the file can open it.
+A store with neither factor verifies the canary with the seed derived from the
+public secret, which is why anyone holding the file can open it.
 
 ### What the header reveals
 
@@ -219,6 +233,50 @@ could be recovered from, and every per-store key derives from it, so a lost
 password means every encrypted value is permanently unreadable while its bytes
 stay on disk. Back up the password with the data, and note that a passwordless
 store's seed follows from the file itself.
+
+## Platform factor
+
+The platform factor makes the seed depend on the machine as well as on
+knowledge (the password). It is a random 32-byte secret sealed to the local TPM
+under a storage primary key (`TPM_RH_OWNER`, the TCG ECC SRK template).
+
+```text
+enable:
+  platformSecret ← CSPRNG(32)
+  mnemonic       ← BIP39(platformSecret)      shown once, never stored
+  sealed         ← TPM2_Create(SRK, platformSecret, authPolicy = PCR policy)
+  header         ← flags |= platform, pcrCount, pcrs, sealed
+
+open:
+  platformSecret ← TPM2_Unseal(TPM2_Load(SRK, sealed))   or  BIP39(mnemonic)
+  seed           ← HKDF-SHA256(secret, mode || factors, "tempest/store/seed/v1")
+```
+
+- **The secret is never stored in the clear.** The header keeps the sealed blob;
+  the phrase exists only in the caller's hands, handed to
+  `Options.Platform.Mnemonic` (or returned by `Store.EnablePlatform`) exactly
+  once, at generation time.
+- **The mnemonic is the secret.** `bip39.NewMnemonic` and
+  `bip39.EntropyFromMnemonic` map 256 bits to 24 words and back with no BIP39
+  passphrase, so the phrase reproduces the exact 32 bytes. It is not a weaker
+  recovery path: it is the same key material, and losing it means losing the
+  factor.
+- **The blob is TPM-bound.** The private half is sealed under that TPM's SRK
+  primary seed, so it does not unseal elsewhere. Moving or recovering a store is
+  the phrase's job, and `Store.ReSealPlatform` re-seals the recovered secret to
+  the new TPM without touching the seed.
+- **PCR binding is opt-in measured-boot evidence.** With `PCRs` the auth policy
+  is a `TPM2_PolicyPCR` digest over the selected registers, computed through a
+  trial session at seal time and recorded in the blob. Any change to those
+  registers makes the policy check fail, so the secret stops unsealing until the
+  phrase is used and the blob re-sealed. Without `PCRs` the policy is empty and
+  the TPM is a key store, not a boot measurement — say so, never the reverse.
+- **Failures are distinguishable.** A store that needs its factor and cannot
+  unseal it reports `ErrPlatformUnavailable`, so a caller knows to ask for the
+  phrase instead of assuming a wrong password.
+- **Device access is OS policy.** The client is pure Go and talks to
+  `/dev/tpmrm0` (the kernel resource manager, least privilege) or `/dev/tpm0`.
+  It needs no root and no daemon; the caller needs read/write on the node.
 
 ## Value encryption
 
@@ -470,10 +528,10 @@ persisted.
 
 ## Rotation
 
-### Store password rotation
+### Factor rotation
 
-`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, KDFTime, KDFMemory, KDFThreads, Verify})`
-adds, changes or removes the store's one password:
+`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, KDFTime, KDFMemory, KDFThreads, Platform, PlatformSecret, Verify})`
+adds, changes or removes the store's password and its platform factor:
 
 1. Takes `txMu` with `TryLock` (`ErrRotateInTransaction` inside a transaction).
 2. Derives the current seed from the header and `CurrentPassword`, and verifies
@@ -488,7 +546,15 @@ adds, changes or removes the store's one password:
    the new keys.
 
 Because the seed changes, **every encrypted value is re-encrypted**; the header
-secret does not change. The ledger identity also changes, so events signed after
+secret does not change.
+
+The platform factor follows the same path. `RotateOptions.Platform.Enabled`
+adds it (generating and sealing a secret, and handing the phrase to
+`Mnemonic`) or removes it; `PCRs` re-seals under a new binding. Two cases skip
+the re-key because the seed does not move: a seal-only change (the same secret
+under a new PCR binding, or a secret the caller recovered), and a rotation that
+repeats the current password, which keeps its salt and costs. Those write the
+header and leave every sub-store alone. The ledger identity also changes, so events signed after
 the rotation use the new key and the header keeps the old ones in
 `PreviousIdentities`.
 
@@ -611,10 +677,22 @@ It does **not** protect against:
 - deduplication under encryption, which leaks plaintext equality.
 
 Metadata that remains visible includes: the header (the 32-byte secret, whether
-a password is set, its salt and costs, the canary and the previous ledger
-identities), bucket names, record counts, and the sizes and timestamps of
-encrypted values. A passwordless store is not confidential at all: its seed
-follows from the header. Markers reveal the store kind, format version, cipher and
+a password or platform factor is set, the salt and costs, the PCR list, the
+sealed blob, the canary and the previous ledger identities), bucket names,
+record counts, and the sizes and timestamps of encrypted values. A store with
+neither factor is not confidential at all: its seed follows from the header.
+
+The platform factor adds possession of the machine, not secrecy from it:
+
+- without PCR binding the TPM will unseal the secret on any boot of that
+  machine, so the factor defends against a copied file, not against code
+  running as a user who can reach the TPM device;
+- with PCR binding it also refuses once the measured boot state changes, which
+  is tamper evidence, not tamper prevention;
+- the recovery phrase is the full 256-bit secret: anyone who reads it holds the
+  factor, so treat it exactly like the key it is;
+- a store opened through the phrase is served without the TPM's protection for
+  that session. Markers reveal the store kind, format version, cipher and
 feature flags. Database file permissions (for example `0600`) remain the
 caller's responsibility.
 
@@ -632,7 +710,10 @@ new signing identity and keeps old events verifiable through
 | Password KDF | Argon2id v0x13 | password + per-store salt | 32-byte output; costs capped |
 | Store secret | CSPRNG | — | 32 random bytes in the plaintext header |
 | Store seed | HKDF-SHA256 | secret, salted with the password key | label `tempest/store/seed/v1` |
-| Header canary | XChaCha20-Poly1305 | key derived from the store seed | binds the password bit |
+| Header canary | XChaCha20-Poly1305 | key derived from the store seed | binds both factor bits |
+| Platform seal | TPM 2.0 (`TPM2_Create`/`Load`/`Unseal`) | SRK under `TPM_RH_OWNER` | optional `TPM2_PolicyPCR` auth policy |
+| Platform secret | CSPRNG | — | 32 random bytes, sealed to the TPM only |
+| Recovery phrase | BIP39 (256-bit) | — | 24 words, entropy ↔ mnemonic, no passphrase |
 | Per-store AEAD key | SLIP-0021 | store seed | `tempest/<store>/v1` |
 | Ledger identity | SLIP-0010 Ed25519 | store seed | path `m/0'` |
 | Value encryption | XChaCha20-Poly1305 | per-store secret | 24-byte nonce, 16-byte tag |
