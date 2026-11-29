@@ -279,9 +279,9 @@ __ts_meta__/                  series metadata, keyed by series name
   sorts int64 timestamps chronologically. Values are the 8-byte IEEE-754 bits
   of the `float64`, or a sealed value when `EncryptValues` is enabled.
 - With `BlockDuration`, points are grouped into blocks keyed by the block start
-  timestamp. Each block carries a small header and 16-byte `(timestamp, value)`
-  records, and the whole block is sealed once. Reads of a single point locate
-  and open its block.
+  timestamp. Each block is a binco summary followed by a binco point list, and
+  the whole block is sealed once. Reads of a single point locate and open its
+  block.
 - `__ts_meta__` stores labels, retention policy and a live point count. The
   count lets `Count` and satisfied retention policies avoid decoding data.
 - `EncryptSeriesNames` derives the physical bucket and metadata names with
@@ -795,8 +795,9 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
   `record.Version` (`"2.0.0"`), `fstree.FormatVersion`, `series.FormatVersion`,
   `vector.CollectionFormatVersion`, `search.FormatVersion`,
   `graphs.FormatVersion`, `object.FormatVersion`, `queues.FormatVersion` and
-  `ledger.FormatVersion`; `fstree.FormatVersion` moved to 3 when its chunk-hash
-  list became binco, the others are 2, and `record.Version` is a string.
+  `ledger.FormatVersion`; `fstree.FormatVersion` and `series.FormatVersion`
+  moved to 3 when their last hand-written value formats became binco, the
+  others are 2, and `record.Version` is a string.
 - `record.Version` is stored in `__database`. Opening a different version returns
   `ErrIncompatibleVersion`; file, series and vector likewise check their persisted
   revision on open and fail closed.

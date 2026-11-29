@@ -2,9 +2,7 @@ package series
 
 import (
 	"context"
-	"encoding/binary"
 	"github.com/malivvan/tempest/internal"
-	"math"
 	"sync"
 	"testing"
 	"time"
@@ -100,19 +98,10 @@ func TestSetNowConcurrent(t *testing.T) {
 	wg.Wait()
 }
 
-// TestUnpackBlockRejectsOverflowingCount covers the uint32 count guard that
-// replaced the dead "count < 0" check.
+// TestUnpackBlockRejectsOverflowingCount covers the point-count bound: a count
+// larger than the remaining input must fail without a huge allocation.
 func TestUnpackBlockRejectsOverflowingCount(t *testing.T) {
-	header := make([]byte, blockHeaderSize)
-	binary.LittleEndian.PutUint32(header, math.MaxUint32)
-	_, err := unpackBlock(header)
-	require.ErrorIs(t, err, errCorruptPoint)
-
-	// A count that overflows a 32-bit int when multiplied by 16 must also be
-	// rejected rather than triggering a bogus size match.
-	header2 := make([]byte, blockHeaderSize)
-	binary.LittleEndian.PutUint32(header2, math.MaxUint32/16+1)
-	_, err = unpackBlock(header2)
+	_, err := unpackBlock([]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f})
 	require.ErrorIs(t, err, errCorruptPoint)
 }
 

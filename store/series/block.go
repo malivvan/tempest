@@ -2,14 +2,122 @@ package series
 
 import (
 	"context"
-	"encoding/binary"
-	"math"
 	"sort"
 
+	"github.com/malivvan/binco"
+	"github.com/malivvan/binco/scalar"
+	"github.com/malivvan/binco/varint"
 	bolt "go.etcd.io/bbolt"
 )
 
-const blockHeaderSize = 4
+// pointsBinco serializes the point list of one block. Timestamps are varints
+// and values use the fixed-width float codec.
+var pointsBinco binco.Serializer[[]Point] = pointsCodec{}
+
+type pointsCodec struct{}
+
+func (pointsCodec) Size(points []Point) int {
+	size := varint.Uint64.Size(uint64(len(points)))
+	for _, p := range points {
+		size += varint.Int64.Size(p.Timestamp) + scalar.Float64.Size(p.Value)
+	}
+	return size
+}
+
+func (pointsCodec) Marshal(points []Point, bs []byte) int {
+	n := varint.Uint64.Marshal(uint64(len(points)), bs)
+	for _, p := range points {
+		n += varint.Int64.Marshal(p.Timestamp, bs[n:])
+		n += scalar.Float64.Marshal(p.Value, bs[n:])
+	}
+	return n
+}
+
+func (pointsCodec) Unmarshal(bs []byte) (points []Point, n int, err error) {
+	count, n, err := varint.Uint64.Unmarshal(bs)
+	if err != nil {
+		return nil, 0, err
+	}
+	if count > uint64(len(bs)-n) {
+		return nil, 0, errCorruptPoint
+	}
+	if count == 0 {
+		return nil, n, nil
+	}
+	points = make([]Point, count)
+	for i := range points {
+		ts, used, err := varint.Int64.Unmarshal(bs[n:])
+		if err != nil {
+			return nil, 0, err
+		}
+		n += used
+		points[i].Timestamp = ts
+		points[i].Value, used, err = scalar.Float64.Unmarshal(bs[n:])
+		if err != nil {
+			return nil, 0, err
+		}
+		n += used
+	}
+	return points, n, nil
+}
+
+func (c pointsCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
+
+// summaryBinco serializes the block summary. It is stored before the points so
+// an aggregate can read it without decoding the point payload.
+var summaryBinco binco.Serializer[blockSummary] = summaryCodec{}
+
+type summaryCodec struct{}
+
+func (summaryCodec) Size(s blockSummary) int {
+	return varint.Int64.Size(s.Count) + 5*scalar.Float64.Size(0)
+}
+
+func (summaryCodec) Marshal(s blockSummary, bs []byte) int {
+	n := varint.Int64.Marshal(s.Count, bs)
+	n += scalar.Float64.Marshal(s.Sum, bs[n:])
+	n += scalar.Float64.Marshal(s.Min, bs[n:])
+	n += scalar.Float64.Marshal(s.Max, bs[n:])
+	n += scalar.Float64.Marshal(s.First, bs[n:])
+	n += scalar.Float64.Marshal(s.Last, bs[n:])
+	return n
+}
+
+func (summaryCodec) Unmarshal(bs []byte) (s blockSummary, n int, err error) {
+	if s.Count, n, err = varint.Int64.Unmarshal(bs); err != nil {
+		return s, 0, err
+	}
+	var used int
+	if s.Sum, used, err = scalar.Float64.Unmarshal(bs[n:]); err != nil {
+		return s, 0, err
+	}
+	n += used
+	if s.Min, used, err = scalar.Float64.Unmarshal(bs[n:]); err != nil {
+		return s, 0, err
+	}
+	n += used
+	if s.Max, used, err = scalar.Float64.Unmarshal(bs[n:]); err != nil {
+		return s, 0, err
+	}
+	n += used
+	if s.First, used, err = scalar.Float64.Unmarshal(bs[n:]); err != nil {
+		return s, 0, err
+	}
+	n += used
+	if s.Last, used, err = scalar.Float64.Unmarshal(bs[n:]); err != nil {
+		return s, 0, err
+	}
+	n += used
+	return s, n, nil
+}
+
+func (c summaryCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
 
 // blockStart returns the start timestamp of the block containing ts.
 func blockStart(ts, duration int64) int64 {
@@ -20,39 +128,16 @@ func blockStart(ts, duration int64) int64 {
 	return ts - remainder
 }
 
-// packBlock encodes points as little-endian records.
+// packBlock encodes a point list with the binco point codec.
 func packBlock(points []Point) []byte {
-	out := make([]byte, blockHeaderSize+len(points)*16)
-	binary.LittleEndian.PutUint32(out[:blockHeaderSize], uint32(len(points)))
-	offset := blockHeaderSize
-	for _, point := range points {
-		binary.LittleEndian.PutUint64(out[offset:], uint64(point.Timestamp))
-		binary.LittleEndian.PutUint64(out[offset+8:], math.Float64bits(point.Value))
-		offset += 16
-	}
-	return out
+	return binco.Encode(pointsBinco, points)
 }
 
 // unpackBlock decodes points produced by packBlock.
 func unpackBlock(data []byte) ([]Point, error) {
-	if len(data) < blockHeaderSize {
-		return nil, errCorruptPoint
-	}
-	count := binary.LittleEndian.Uint32(data[:blockHeaderSize])
-	// Compare in uint64 so a 32-bit int overflow of count*16 cannot wrap into a
-	// bogus "valid" size.
-	if uint64(len(data)) != uint64(blockHeaderSize)+uint64(count)*16 {
-		return nil, errCorruptPoint
-	}
-
-	points := make([]Point, count)
-	offset := blockHeaderSize
-	for i := range points {
-		points[i] = Point{
-			Timestamp: int64(binary.LittleEndian.Uint64(data[offset:])),
-			Value:     math.Float64frombits(binary.LittleEndian.Uint64(data[offset+8:])),
-		}
-		offset += 16
+	points, err := binco.DecodeExact(pointsBinco, data)
+	if err != nil {
+		return nil, err
 	}
 	return points, nil
 }
@@ -182,31 +267,18 @@ func summarize(points []Point) blockSummary {
 	return s
 }
 
-// packSummary encodes a summary in a fixed-size little-endian record.
+// packSummary encodes a block summary with the binco summary codec.
 func packSummary(s blockSummary) []byte {
-	out := make([]byte, blockSummarySize)
-	binary.LittleEndian.PutUint64(out[0:], uint64(s.Count))
-	binary.LittleEndian.PutUint64(out[8:], math.Float64bits(s.Sum))
-	binary.LittleEndian.PutUint64(out[16:], math.Float64bits(s.Min))
-	binary.LittleEndian.PutUint64(out[24:], math.Float64bits(s.Max))
-	binary.LittleEndian.PutUint64(out[32:], math.Float64bits(s.First))
-	binary.LittleEndian.PutUint64(out[40:], math.Float64bits(s.Last))
-	return out
+	return binco.Encode(summaryBinco, s)
 }
 
 // unpackSummary decodes a summary produced by packSummary.
 func unpackSummary(data []byte) (blockSummary, error) {
-	if len(data) != blockSummarySize {
-		return blockSummary{}, errCorruptPoint
+	s, err := binco.DecodeExact(summaryBinco, data)
+	if err != nil {
+		return blockSummary{}, err
 	}
-	return blockSummary{
-		Count: int64(binary.LittleEndian.Uint64(data[0:])),
-		Sum:   math.Float64frombits(binary.LittleEndian.Uint64(data[8:])),
-		Min:   math.Float64frombits(binary.LittleEndian.Uint64(data[16:])),
-		Max:   math.Float64frombits(binary.LittleEndian.Uint64(data[24:])),
-		First: math.Float64frombits(binary.LittleEndian.Uint64(data[32:])),
-		Last:  math.Float64frombits(binary.LittleEndian.Uint64(data[40:])),
-	}, nil
+	return s, nil
 }
 
 // encodeBlock builds the stored block value: the summary followed by the point
@@ -214,9 +286,7 @@ func unpackSummary(data []byte) (blockSummary, error) {
 // intact: corrupting any byte, including the point payload, fails the AEAD
 // open. The summary still lets an aggregate skip per-point parsing.
 func (s *Store) encodeBlock(points []Point) ([]byte, error) {
-	plain := make([]byte, 0, blockSummarySize+blockHeaderSize+len(points)*16)
-	plain = append(plain, packSummary(summarize(points))...)
-	plain = append(plain, packBlock(points)...)
+	plain := append(packSummary(summarize(points)), packBlock(points)...)
 	return s.sealBytes(plain)
 }
 
@@ -226,14 +296,11 @@ func (s *Store) decodeBlock(value []byte) (blockSummary, []Point, error) {
 	if err != nil {
 		return blockSummary{}, nil, err
 	}
-	if len(plain) < blockSummarySize {
+	sum, used, err := summaryBinco.Unmarshal(plain)
+	if err != nil {
 		return blockSummary{}, nil, errCorruptPoint
 	}
-	sum, err := unpackSummary(plain[:blockSummarySize])
-	if err != nil {
-		return blockSummary{}, nil, err
-	}
-	points, err := unpackBlock(plain[blockSummarySize:])
+	points, err := unpackBlock(plain[used:])
 	if err != nil {
 		return blockSummary{}, nil, err
 	}
@@ -247,12 +314,9 @@ func (s *Store) decodeBlockSummaryValue(value []byte) (blockSummary, bool, error
 	if err != nil {
 		return blockSummary{}, false, err
 	}
-	if len(plain) < blockSummarySize {
-		return blockSummary{}, false, errCorruptPoint
-	}
-	sum, err := unpackSummary(plain[:blockSummarySize])
+	sum, _, err := summaryBinco.Unmarshal(plain)
 	if err != nil {
-		return blockSummary{}, false, err
+		return blockSummary{}, false, errCorruptPoint
 	}
 	return sum, true, nil
 }
