@@ -28,7 +28,7 @@ type ClassicNoTags struct {
 
 type ClassicBadTags struct {
 	ID          string
-	PublicField int `db:"mrots"`
+	PublicField int `tempest:"mrots"`
 	//lint:ignore U1000 Private fields are deliberate reflection fixtures.
 	privateField string
 	Date         time.Time
@@ -41,49 +41,49 @@ type ClassicBadTags struct {
 
 type ClassicUnique struct {
 	ID          string
-	PublicField int `db:"unique"`
+	PublicField int `tempest:"unique"`
 	//lint:ignore U1000 Private tagged fields verify reflection visibility rules.
-	privateField string `db:"unique"`
+	privateField string `tempest:"unique"`
 	//lint:ignore U1000 Private tagged fields verify reflection visibility rules.
-	privateField2 string    `db:"unique"`
-	Date          time.Time `db:"unique"`
+	privateField2 string    `tempest:"unique"`
+	Date          time.Time `tempest:"unique"`
 	InlineStruct  struct {
 		A float32
 		B float64
-	} `db:"unique"`
-	Interf io.Writer `db:"unique"`
+	} `tempest:"unique"`
+	Interf io.Writer `tempest:"unique"`
 }
 
 type ClassicIndex struct {
 	ID          string
-	PublicField int `db:"index"`
+	PublicField int `tempest:"index"`
 	//lint:ignore U1000 Private tagged fields verify reflection visibility rules.
-	privateField string    `db:"index"`
-	Date         time.Time `db:"index"`
+	privateField string    `tempest:"index"`
+	Date         time.Time `tempest:"index"`
 	InlineStruct struct {
 		a float32
 		B float64
-	} `db:"index"`
-	InlineStructPtr *UserWithNoID `db:"index"`
-	Interf          io.Writer     `db:"index"`
+	} `tempest:"index"`
+	InlineStructPtr *UserWithNoID `tempest:"index"`
+	Interf          io.Writer     `tempest:"index"`
 }
 
 type ClassicInline struct {
-	PublicField  int `db:"unique"`
-	ClassicIndex `db:"inline"`
-	*ToEmbed     `db:"inline"`
-	Date         time.Time `db:"unique"`
+	PublicField  int `tempest:"unique"`
+	ClassicIndex `tempest:"inline"`
+	*ToEmbed     `tempest:"inline"`
+	Date         time.Time `tempest:"unique"`
 }
 
 type User struct {
-	ID          int       `db:"id,increment"`
-	Name        string    `db:"index"`
-	Age         int       `db:"index,increment"`
-	DateOfBirth time.Time `db:"index"`
+	ID          int       `tempest:"id,increment"`
+	Name        string    `tempest:"index"`
+	Age         int       `tempest:"index,increment"`
+	DateOfBirth time.Time `tempest:"index"`
 	Group       string
 	//lint:ignore U1000 Private fields are deliberate reflection fixtures.
 	unexportedField int
-	Slug            string `db:"unique"`
+	Slug            string `tempest:"unique"`
 }
 
 type ToEmbed struct {
@@ -91,12 +91,12 @@ type ToEmbed struct {
 }
 
 type NestedID struct {
-	ToEmbed `db:"inline"`
+	ToEmbed `tempest:"inline"`
 	Name    string
 }
 
 type SimpleUser struct {
-	ID   int `db:"id"`
+	ID   int `tempest:"id"`
 	Name string
 	age  int
 }
@@ -121,34 +121,34 @@ type UserWithStringIDField struct {
 }
 
 type UserWithEmbeddedIDField struct {
-	UserWithIDField `db:"inline"`
+	UserWithIDField `tempest:"inline"`
 	Age             int
 }
 
 type UserWithEmbeddedField struct {
-	UserWithNoID `db:"inline"`
+	UserWithNoID `tempest:"inline"`
 	ID           uint64
 }
 
 type UserWithIncrementField struct {
 	ID   int
 	Name string
-	Age  int `db:"unique,increment"`
+	Age  int `tempest:"unique,increment"`
 }
 
 type IndexedNameUser struct {
-	ID          int    `db:"id"`
-	Name        string `db:"index"`
-	Score       int    `db:"index,increment"`
+	ID          int    `tempest:"id"`
+	Name        string `tempest:"index"`
+	Score       int    `tempest:"index,increment"`
 	age         int
-	DateOfBirth time.Time `db:"index"`
+	DateOfBirth time.Time `tempest:"index"`
 	Group       string
 }
 
 type UniqueNameUser struct {
-	ID   int    `db:"id"`
-	Name string `db:"unique"`
-	Age  int    `db:"index,increment"`
+	ID   int    `tempest:"id"`
+	Name string `tempest:"unique"`
+	Age  int    `tempest:"index,increment"`
 }
 
 // ===================================================
@@ -157,8 +157,8 @@ type UniqueNameUser struct {
 
 // CustomBucketUser demonstrates a struct with a custom bucket name.
 type CustomBucketUser struct {
-	ID   int    `db:"id,increment"`
-	Name string `db:"index"`
+	ID   int    `tempest:"id,increment"`
+	Name string `tempest:"index"`
 }
 
 func (c CustomBucketUser) TempestBucketName() string {
@@ -167,9 +167,9 @@ func (c CustomBucketUser) TempestBucketName() string {
 
 // NamerUser is used for update/updatefield tests with BucketNamer.
 type NamerUser struct {
-	ID    int    `db:"id,increment"`
-	Name  string `db:"index"`
-	Email string `db:"unique"`
+	ID    int    `tempest:"id,increment"`
+	Name  string `tempest:"index"`
+	Email string `tempest:"unique"`
 }
 
 func (n NamerUser) TempestBucketName() string {
@@ -178,8 +178,8 @@ func (n NamerUser) TempestBucketName() string {
 
 // DropUser is used for drop tests with BucketNamer.
 type DropUser struct {
-	ID   int    `db:"id"`
-	Name string `db:"index"`
+	ID   int    `tempest:"id"`
+	Name string `tempest:"index"`
 }
 
 func (d DropUser) TempestBucketName() string {
@@ -197,8 +197,8 @@ func TestBucketNamerSaveAndOne(t *testing.T) {
 	ctx := context.Background()
 
 	type User struct {
-		ID   int    `db:"id,increment"`
-		Name string `db:"index"`
+		ID   int    `tempest:"id,increment"`
+		Name string `tempest:"index"`
 	}
 
 	u := User{Name: "Alice"}
@@ -223,17 +223,17 @@ func TestDynamicStructSaveAndOneViaFrom(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Build a runtime struct: { ID int `db:"id,increment"`, Name string `db:"index"` }
+	// Build a runtime struct: { ID int `tempest:"id,increment"`, Name string `tempest:"index"` }
 	dynType := reflect.StructOf([]reflect.StructField{
 		{
 			Name: "ID",
 			Type: reflect.TypeOf(0),
-			Tag:  reflect.StructTag(`db:"id,increment"`),
+			Tag:  reflect.StructTag(`tempest:"id,increment"`),
 		},
 		{
 			Name: "Name",
 			Type: reflect.TypeOf(""),
-			Tag:  reflect.StructTag(`db:"index"`),
+			Tag:  reflect.StructTag(`tempest:"index"`),
 		},
 	})
 
@@ -265,17 +265,17 @@ func TestDynamicStructAllViaFrom(t *testing.T) {
 		{
 			Name: "ID",
 			Type: reflect.TypeOf(0),
-			Tag:  reflect.StructTag(`db:"id,increment"`),
+			Tag:  reflect.StructTag(`tempest:"id,increment"`),
 		},
 		{
 			Name: "Name",
 			Type: reflect.TypeOf(""),
-			Tag:  reflect.StructTag(`db:"index"`),
+			Tag:  reflect.StructTag(`tempest:"index"`),
 		},
 		{
 			Name: "Score",
 			Type: reflect.TypeOf(0),
-			Tag:  reflect.StructTag(`db:"index"`),
+			Tag:  reflect.StructTag(`tempest:"index"`),
 		},
 	})
 
@@ -317,17 +317,17 @@ func TestDynamicStructFindByIndexViaFrom(t *testing.T) {
 		{
 			Name: "ID",
 			Type: reflect.TypeOf(0),
-			Tag:  reflect.StructTag(`db:"id,increment"`),
+			Tag:  reflect.StructTag(`tempest:"id,increment"`),
 		},
 		{
 			Name: "Name",
 			Type: reflect.TypeOf(""),
-			Tag:  reflect.StructTag(`db:"index"`),
+			Tag:  reflect.StructTag(`tempest:"index"`),
 		},
 		{
 			Name: "Score",
 			Type: reflect.TypeOf(0),
-			Tag:  reflect.StructTag(`db:"index"`),
+			Tag:  reflect.StructTag(`tempest:"index"`),
 		},
 	})
 
@@ -369,7 +369,7 @@ func TestDynamicStructBucketIsolation(t *testing.T) {
 		{
 			Name: "ID",
 			Type: reflect.TypeOf(0),
-			Tag:  reflect.StructTag(`db:"id,increment"`),
+			Tag:  reflect.StructTag(`tempest:"id,increment"`),
 		},
 		{
 			Name: "Value",
@@ -422,17 +422,17 @@ func TestDynamicStructSelectCombined(t *testing.T) {
 		{
 			Name: "ID",
 			Type: reflect.TypeOf(0),
-			Tag:  reflect.StructTag(`db:"id,increment"`),
+			Tag:  reflect.StructTag(`tempest:"id,increment"`),
 		},
 		{
 			Name: "Category",
 			Type: reflect.TypeOf(""),
-			Tag:  reflect.StructTag(`db:"index"`),
+			Tag:  reflect.StructTag(`tempest:"index"`),
 		},
 		{
 			Name: "Price",
 			Type: reflect.TypeOf(0),
-			Tag:  reflect.StructTag(`db:"index"`),
+			Tag:  reflect.StructTag(`tempest:"index"`),
 		},
 	})
 
@@ -486,7 +486,7 @@ func TestDynamicStructDelete(t *testing.T) {
 		{
 			Name: "ID",
 			Type: reflect.TypeOf(""),
-			Tag:  reflect.StructTag(`db:"id"`),
+			Tag:  reflect.StructTag(`tempest:"id"`),
 		},
 		{
 			Name: "Data",
@@ -526,17 +526,17 @@ func TestDynamicStructInit(t *testing.T) {
 		{
 			Name: "ID",
 			Type: reflect.TypeOf(""),
-			Tag:  reflect.StructTag(`db:"id"`),
+			Tag:  reflect.StructTag(`tempest:"id"`),
 		},
 		{
 			Name: "Email",
 			Type: reflect.TypeOf(""),
-			Tag:  reflect.StructTag(`db:"unique"`),
+			Tag:  reflect.StructTag(`tempest:"unique"`),
 		},
 		{
 			Name: "Group",
 			Type: reflect.TypeOf(""),
-			Tag:  reflect.StructTag(`db:"index"`),
+			Tag:  reflect.StructTag(`tempest:"index"`),
 		},
 	})
 
@@ -577,8 +577,8 @@ func TestExplicitBucketFromSave(t *testing.T) {
 	defer db.Close()
 
 	type User struct {
-		ID   int    `db:"id,increment"`
-		Name string `db:"index"`
+		ID   int    `tempest:"id,increment"`
+		Name string `tempest:"index"`
 	}
 
 	// Save with explicit bucket using db.From

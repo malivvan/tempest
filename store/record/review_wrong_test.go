@@ -9,14 +9,14 @@ import (
 )
 
 type orderedRecord struct {
-	ID   int     `db:"id"`
-	Age  int     `db:"index"`
-	Dist float64 `db:"index"`
+	ID   int     `tempest:"id"`
+	Age  int     `tempest:"index"`
+	Dist float64 `tempest:"index"`
 }
 
 type stringIDRecord struct {
-	ID  string `db:"id"`
-	Tag string `db:"index"`
+	ID  string `tempest:"id"`
+	Tag string `tempest:"index"`
 }
 
 func TestIndexOrderingForNegativeIntegersAndFloats(t *testing.T) {

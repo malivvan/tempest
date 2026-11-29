@@ -15,8 +15,8 @@ import (
 
 // policyRow is the record the field-policy tests write.
 type policyRow struct {
-	ID    int    `db:"id,increment"`
-	Name  string `db:"index"`
+	ID    int    `tempest:"id,increment"`
+	Name  string `tempest:"index"`
 	Email string
 	Note  string
 }

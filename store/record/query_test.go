@@ -15,7 +15,7 @@ import (
 )
 
 type Score struct {
-	ID    int `db:"increment"`
+	ID    int `tempest:"increment"`
 	Value int
 }
 
@@ -223,7 +223,7 @@ func TestSelectFindOrderBy(t *testing.T) {
 	ctx := context.Background()
 
 	type T struct {
-		ID  int `db:"increment"`
+		ID  int `tempest:"increment"`
 		Str string
 		Int int
 		Rnd int
@@ -378,7 +378,7 @@ func TestSelectFirstOrderBy(t *testing.T) {
 	ctx := context.Background()
 
 	type T struct {
-		ID  int `db:"increment"`
+		ID  int `tempest:"increment"`
 		Str string
 		Int int
 	}
@@ -1059,9 +1059,9 @@ func TestQueryDelete_CancellationRollsBackRecordsAndIndexes(t *testing.T) {
 
 	// Use a type with an index so we can verify index integrity.
 	type IndexedScore struct {
-		ID    int    `db:"id,increment"`
-		Value int    `db:"index"`
-		Name  string `db:"unique"`
+		ID    int    `tempest:"id,increment"`
+		Value int    `tempest:"index"`
+		Name  string `tempest:"unique"`
 	}
 	require.NoError(t, db.Init(ctx, &IndexedScore{}))
 
@@ -1118,7 +1118,7 @@ func TestQueryFind_CancellationDuringSortPreservesDestination(t *testing.T) {
 	ctx := context.Background()
 
 	type Sortable struct {
-		ID    int `db:"id,increment"`
+		ID    int `tempest:"id,increment"`
 		Value int
 	}
 	for i := 0; i < 20; i++ {
@@ -1153,7 +1153,7 @@ func TestQueryFind_SortErrorPreservesDestination(t *testing.T) {
 	ctx := context.Background()
 
 	type Simple struct {
-		ID    int `db:"id,increment"`
+		ID    int `tempest:"id,increment"`
 		Value int
 	}
 	for i := 0; i < 5; i++ {
@@ -1179,7 +1179,7 @@ func TestQueryFind_OrderedSuccessPublishesCompleteResult(t *testing.T) {
 	ctx := context.Background()
 
 	type Item struct {
-		ID    int `db:"id,increment"`
+		ID    int `tempest:"id,increment"`
 		Value int
 	}
 	for i := 0; i < 10; i++ {

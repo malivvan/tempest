@@ -14,7 +14,7 @@ import (
 )
 
 type revisionDoc struct {
-	ID   string `db:"id"`
+	ID   string `tempest:"id"`
 	Name string
 	N    int
 }

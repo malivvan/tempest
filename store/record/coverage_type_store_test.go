@@ -9,7 +9,7 @@ import (
 )
 
 type uninitializedRecord struct {
-	ID   int `db:"id"`
+	ID   int `tempest:"id"`
 	Name string
 }
 

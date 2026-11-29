@@ -41,12 +41,12 @@ func ExampleRe() {
 }
 
 type User struct {
-	ID        int    `db:"id,increment"`
-	Group     string `db:"index"`
-	Email     string `db:"unique"`
+	ID        int    `tempest:"id,increment"`
+	Group     string `tempest:"index"`
+	Email     string `tempest:"unique"`
 	Name      string
-	Age       int       `db:"index"`
-	CreatedAt time.Time `db:"index"`
+	Age       int       `tempest:"index"`
+	CreatedAt time.Time `tempest:"index"`
 }
 
 func prepareDB() (string, *tempest.Store, *bolt.DB) {

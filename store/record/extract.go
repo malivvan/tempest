@@ -244,7 +244,7 @@ func makeStructMeta(typ reflect.Type, cfg *structConfig) *structMeta {
 func cacheableType(typ reflect.Type) bool {
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
-		if !strings.Contains(f.Tag.Get("db"), tagInline) {
+		if !strings.Contains(f.Tag.Get("tempest"), tagInline) {
 			continue
 		}
 		if f.Type.Kind() == reflect.Pointer {
@@ -261,7 +261,7 @@ func extractField(value *reflect.Value, field *reflect.StructField, m *structCon
 	var f *fieldConfig
 	var err error
 
-	tag := field.Tag.Get("db")
+	tag := field.Tag.Get("tempest")
 	if tag != "" {
 		f = &fieldConfig{
 			Name:           field.Name,
@@ -359,7 +359,7 @@ func extractField(value *reflect.Value, field *reflect.StructField, m *structCon
 			}
 			m.Fields[field.Name] = f
 		} else {
-			// A tagged ID (for example `db:"increment"`) is still the
+			// A tagged ID (for example `tempest:"increment"`) is still the
 			// primary key: make it addressable by the direct key path.
 			f.IsID = true
 			f.Index = tagID

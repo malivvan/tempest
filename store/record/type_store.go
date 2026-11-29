@@ -534,7 +534,7 @@ func mergeUpdateStruct(ctx context.Context, src, dst reflect.Value, cfg *structC
 		sv := src.Field(i)
 		dv := dst.Field(i)
 
-		if strings.Contains(sf.Tag.Get("db"), tagInline) {
+		if strings.Contains(sf.Tag.Get("tempest"), tagInline) {
 			srcElem, dstElem, ok := inlineValues(sv, dv)
 			if !ok {
 				continue

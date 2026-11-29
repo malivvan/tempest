@@ -36,12 +36,12 @@ serializable by the configured codec.
 
 ```go
 type User struct {
-	ID        int       `db:"id,increment"`
-	Team      string    `db:"index"`
-	Email     string    `db:"unique"`
+	ID        int       `tempest:"id,increment"`
+	Team      string    `tempest:"index"`
+	Email     string    `tempest:"unique"`
 	Name      string
-	Age       int       `db:"index"`
-	CreatedAt time.Time `db:"index"`
+	Age       int       `tempest:"index"`
+	CreatedAt time.Time `tempest:"index"`
 }
 ```
 
@@ -62,11 +62,11 @@ is zero:
 
 ```go
 type Product struct {
-	ID           int    `db:"id,increment"`
+	ID           int    `tempest:"id,increment"`
 	Name         string
-	Count        uint64 `db:"increment"`
-	IndexedCount uint32 `db:"index,increment"`
-	UniqueCount  int16  `db:"unique,increment=100"`
+	Count        uint64 `tempest:"increment"`
+	IndexedCount uint32 `tempest:"index,increment"`
+	UniqueCount  int16  `tempest:"unique,increment=100"`
 }
 
 p := Product{Name: "Widget"}
@@ -78,14 +78,14 @@ err := records.Save(ctx, &p)
 
 ```go
 type Base struct {
-	Ident string `db:"id"`
+	Ident string `tempest:"id"`
 }
 
 type User struct {
-	Base      `db:"inline"`
-	Team      string `db:"index"`
-	Email     string `db:"unique"`
-	CreatedAt time.Time `db:"index"`
+	Base      `tempest:"inline"`
+	Team      string `tempest:"index"`
+	Email     string `tempest:"unique"`
+	CreatedAt time.Time `tempest:"index"`
 }
 ```
 
@@ -106,8 +106,8 @@ explicit bucket and reuse the same reconstructed type for later reads:
 
 ```go
 dynType := reflect.StructOf([]reflect.StructField{
-	{Name: "ID", Type: reflect.TypeOf(uint64(0)), Tag: `db:"id,increment"`},
-	{Name: "Name", Type: reflect.TypeOf(""), Tag: `db:"index"`},
+	{Name: "ID", Type: reflect.TypeOf(uint64(0)), Tag: `tempest:"id,increment"`},
+	{Name: "Name", Type: reflect.TypeOf(""), Tag: `tempest:"index"`},
 })
 
 record := reflect.New(dynType)
@@ -312,13 +312,13 @@ A field can declare a reference to a record in another bucket:
 
 ```go
 type Doc struct {
-	ID    string `db:"id"`
-	Title string `db:"index"`
+	ID    string `tempest:"id"`
+	Title string `tempest:"index"`
 }
 
 type Chunk struct {
-	ID    string `db:"id"`
-	DocID string `db:"index,ref=Doc,ondelete=cascade"`
+	ID    string `tempest:"id"`
+	DocID string `tempest:"index,ref=Doc,ondelete=cascade"`
 	Body  string
 }
 ```
@@ -580,11 +580,11 @@ reading scope.
 
 ```go
 type Note struct {
-    ID      string `db:"id"`
+    ID      string `tempest:"id"`
     Tenant  string          // ScopeFields.Tenant
     Subject string          // ScopeFields.Subject
     Visible string          // ScopeFields.Visible
-    Title   string `db:"index"`
+    Title   string `tempest:"index"`
 }
 
 store, err := record.Open(ctx, bdb, record.Config{

@@ -15,11 +15,11 @@ import (
 // scopeTodo is the generality test's model: a plain tenant-scoped todo list
 // with no domain vocabulary from any companion product.
 type scopeTodo struct {
-	ID      string `db:"id"`
+	ID      string `tempest:"id"`
 	Tenant  string
 	Subject string
 	Visible string
-	Title   string `db:"index"`
+	Title   string `tempest:"index"`
 	Done    bool
 }
 

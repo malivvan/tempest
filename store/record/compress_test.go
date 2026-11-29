@@ -14,7 +14,7 @@ import (
 )
 
 type compressDoc struct {
-	ID      int `db:"id,increment"`
+	ID      int `tempest:"id,increment"`
 	Content string
 }
 

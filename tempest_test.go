@@ -28,8 +28,8 @@ import (
 )
 
 type tempestRecord struct {
-	ID   int    `db:"id,increment"`
-	Name string `db:"index"`
+	ID   int    `tempest:"id,increment"`
+	Name string `tempest:"index"`
 }
 
 // testOptions keeps the tests quick: valid Argon2id parameters well below the
@@ -774,8 +774,8 @@ func TestLedgerWrongPasswordIsRejectedOnOpen(t *testing.T) {
 }
 
 type rootedRow struct {
-	ID   string `db:"id"`
-	Name string `db:"index"`
+	ID   string `tempest:"id"`
+	Name string `tempest:"index"`
 }
 
 // TestSchemasAreIsolatedAndPersist proves a schema with its own bucket path is

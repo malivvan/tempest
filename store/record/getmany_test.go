@@ -10,8 +10,8 @@ import (
 )
 
 type manyRow struct {
-	ID   string `db:"id"`
-	Name string `db:"index"`
+	ID   string `tempest:"id"`
+	Name string `tempest:"index"`
 }
 
 func TestGetManyOrderMissingDuplicates(t *testing.T) {

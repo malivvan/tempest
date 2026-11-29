@@ -10,8 +10,8 @@ import (
 )
 
 type changeUser struct {
-	ID   string `db:"id"`
-	Name string `db:"index"`
+	ID   string `tempest:"id"`
+	Name string `tempest:"index"`
 }
 
 func (changeUser) TempestBucketName() string { return "change_users" }

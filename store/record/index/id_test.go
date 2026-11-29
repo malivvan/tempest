@@ -15,13 +15,13 @@ import (
 
 // SimpleLogin represents a simple login model
 type SimpleLogin struct {
-	Email    string `db:"id"`
+	Email    string `tempest:"id"`
 	Password string
 }
 
 // SimpleProduct represents a simple product model
 type SimpleProduct struct {
-	Barcode     int `db:"id,increment"`
+	Barcode     int `tempest:"id,increment"`
 	Description string
 }
 

@@ -88,7 +88,7 @@ func (errorCodec) Unmarshal([]byte, any) error { return errors.New("unmarshal fa
 func (errorCodec) Name() string                { return "error-codec" }
 
 type marshalErrorRecord struct {
-	ID   int `db:"id"`
+	ID   int `tempest:"id"`
 	Name string
 }
 

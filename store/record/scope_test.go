@@ -12,12 +12,12 @@ import (
 )
 
 type scopeNote struct {
-	ID      string `db:"id"`
+	ID      string `tempest:"id"`
 	Tenant  string
 	Subject string
 	Visible string
-	Title   string `db:"index"`
-	Score   int    `db:"index"`
+	Title   string `tempest:"index"`
+	Score   int    `tempest:"index"`
 }
 
 func openScopeStore(t *testing.T) *Store {

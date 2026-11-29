@@ -15,9 +15,9 @@ import (
 
 // attachUser exercises the record, index, and unique-index paths.
 type attachUser struct {
-	ID   int    `db:"id"`
-	Name string `db:"index"`
-	Tag  string `db:"unique"`
+	ID   int    `tempest:"id"`
+	Name string `tempest:"index"`
+	Tag  string `tempest:"unique"`
 }
 
 // attachDB opens a tempest database in a temporary directory.

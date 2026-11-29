@@ -16,8 +16,8 @@ import (
 )
 
 type txRecord struct {
-	ID   string `db:"id"`
-	Name string `db:"index"`
+	ID   string `tempest:"id"`
+	Name string `tempest:"index"`
 }
 
 // txSeed writes one record, one fstree, one point and one vector through the live

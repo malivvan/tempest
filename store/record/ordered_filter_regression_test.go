@@ -13,9 +13,9 @@ import (
 // OrderBy("ID") returned the non-matching record, while the same query without
 // OrderBy returned the right one.
 type orderedFilterRec struct {
-	ID   string `db:"id"`
-	From string `db:"index"`
-	To   string `db:"index"`
+	ID   string `tempest:"id"`
+	From string `tempest:"index"`
+	To   string `tempest:"index"`
 }
 
 func TestOrderedQueryKeepsTheMatcher(t *testing.T) {

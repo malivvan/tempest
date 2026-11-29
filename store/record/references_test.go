@@ -13,25 +13,25 @@ import (
 )
 
 type refDoc struct {
-	ID    string `db:"id"`
-	Title string `db:"index"`
+	ID    string `tempest:"id"`
+	Title string `tempest:"index"`
 }
 
 type refChunk struct {
-	ID    string `db:"id"`
-	DocID string `db:"index,ref=refDoc"`
+	ID    string `tempest:"id"`
+	DocID string `tempest:"index,ref=refDoc"`
 	Body  string
 }
 
 type refChunkCascade struct {
-	ID    string `db:"id"`
-	DocID string `db:"index,ref=refDoc,ondelete=cascade"`
+	ID    string `tempest:"id"`
+	DocID string `tempest:"index,ref=refDoc,ondelete=cascade"`
 	Body  string
 }
 
 type refGrand struct {
-	ID      string `db:"id"`
-	ChunkID string `db:"index,ref=refChunkCascade,ondelete=cascade"`
+	ID      string `tempest:"id"`
+	ChunkID string `tempest:"index,ref=refChunkCascade,ondelete=cascade"`
 }
 
 func newRefStore(t *testing.T) *Store {
@@ -195,8 +195,8 @@ func TestValidateSchema(t *testing.T) {
 
 func TestReferenceTagRejectsBadOnDelete(t *testing.T) {
 	type badRef struct {
-		ID    string `db:"id"`
-		DocID string `db:"index,ref=refDoc,ondelete=explode"`
+		ID    string `tempest:"id"`
+		DocID string `tempest:"index,ref=refDoc,ondelete=explode"`
 	}
 	ctx := context.Background()
 	st := newRefStore(t)

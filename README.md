@@ -130,9 +130,9 @@ import (
 )
 
 type User struct {
-	ID    int    `db:"id,increment"`
-	Name  string `db:"index"`
-	Email string `db:"unique"`
+	ID    int    `tempest:"id,increment"`
+	Name  string `tempest:"index"`
+	Email string `tempest:"unique"`
 }
 
 func main() {
@@ -312,11 +312,11 @@ Declare a struct and describe indexes with the `db` struct-tag namespace:
 
 ```go
 type User struct {
-	ID        int       `db:"id,increment"`
-	Name      string    `db:"index"`
-	Email     string    `db:"unique"`
-	Team      string    `db:"index"`
-	CreatedAt time.Time `db:"index"`
+	ID        int       `tempest:"id,increment"`
+	Name      string    `tempest:"index"`
+	Email     string    `tempest:"unique"`
+	Team      string    `tempest:"index"`
+	CreatedAt time.Time `tempest:"index"`
 }
 ```
 
@@ -406,8 +406,8 @@ A `ref` tag ties a record to another bucket's primary key:
 
 ```go
 type Chunk struct {
-	ID    string `db:"id"`
-	DocID string `db:"index,ref=Doc,ondelete=cascade"`
+	ID    string `tempest:"id"`
+	DocID string `tempest:"index,ref=Doc,ondelete=cascade"`
 }
 ```
 
@@ -778,8 +778,8 @@ A `ref` tag ties a record to another bucket's primary key:
 
 ```go
 type Chunk struct {
-	ID    string `db:"id"`
-	DocID string `db:"index,ref=Doc,ondelete=cascade"`
+	ID    string `tempest:"id"`
+	DocID string `tempest:"index,ref=Doc,ondelete=cascade"`
 }
 ```
 

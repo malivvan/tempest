@@ -18,8 +18,8 @@ import (
 
 // testUser is a db record with a string primary key and an indexed field.
 type testUser struct {
-	ID   string `db:"id"`
-	Name string `db:"index"`
+	ID   string `tempest:"id"`
+	Name string `tempest:"index"`
 }
 
 func (testUser) TempestBucketName() string { return "users" }

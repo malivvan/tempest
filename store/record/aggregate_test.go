@@ -12,20 +12,20 @@ import (
 )
 
 type aggSale struct {
-	ID     int    `db:"id,increment"`
-	Kind   string `db:"index"`
-	Lang   string `db:"index"`
+	ID     int    `tempest:"id,increment"`
+	Kind   string `tempest:"index"`
+	Lang   string `tempest:"index"`
 	Amount float64
 	At     time.Time
 }
 
 type aggOptional struct {
-	ID     int     `db:"id,increment"`
+	ID     int     `tempest:"id,increment"`
 	Amount float64 `json:"Amount,omitempty"`
 }
 
 type aggMixed struct {
-	ID    int `db:"id,increment"`
+	ID    int `tempest:"id,increment"`
 	Value any
 }
 

@@ -57,8 +57,8 @@ func (strictCodec) Unmarshal(b []byte, v any) error {
 }
 
 type contractRow struct {
-	ID   int    `db:"id,increment"`
-	Name string `db:"index"`
+	ID   int    `tempest:"id,increment"`
+	Name string `tempest:"index"`
 }
 
 func newContractStore(t *testing.T) *Store {

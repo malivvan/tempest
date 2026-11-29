@@ -12,7 +12,7 @@ import (
 )
 
 type exportLedgerDoc struct {
-	ID   string `db:"id"`
+	ID   string `tempest:"id"`
 	Name string
 }
 

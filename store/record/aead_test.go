@@ -15,11 +15,11 @@ import (
 
 // aeadUser is the record type used by the encryption tests.
 type aeadUser struct {
-	ID    int    `db:"id,increment"`
-	Name  string `db:"index"`
-	Email string `db:"unique"`
+	ID    int    `tempest:"id,increment"`
+	Name  string `tempest:"index"`
+	Email string `tempest:"unique"`
 	Group string
-	Age   int `db:"index"`
+	Age   int `tempest:"index"`
 }
 
 // aeadPayload is the key/value payload used by the encryption tests.

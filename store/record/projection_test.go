@@ -13,9 +13,9 @@ import (
 )
 
 type projUser struct {
-	ID   int    `db:"id,increment"`
-	Name string `db:"index"`
-	Age  int    `db:"index"`
+	ID   int    `tempest:"id,increment"`
+	Name string `tempest:"index"`
+	Age  int    `tempest:"index"`
 	Bio  string
 }
 
@@ -92,7 +92,7 @@ func TestProjectUnknownField(t *testing.T) {
 
 func TestProjectJSONTagName(t *testing.T) {
 	type tagged struct {
-		ID   int    `db:"id,increment"`
+		ID   int    `tempest:"id,increment"`
 		Name string `json:"display_name"`
 		Age  int    `json:"age"`
 	}
@@ -123,7 +123,7 @@ func (plainCodec) Name() string { return "plain" }
 
 func TestProjectCodecFallback(t *testing.T) {
 	type row struct {
-		ID   int    `db:"id,increment"`
+		ID   int    `tempest:"id,increment"`
 		Name string `json:"Name"`
 		Age  int    `json:"Age"`
 	}

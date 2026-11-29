@@ -98,11 +98,11 @@ func BenchmarkOneByID(b *testing.B) {
 	defer cleanup()
 
 	type User struct {
-		ID          int       `db:"increment"`
-		Name        string    `db:"index"`
-		DateOfBirth time.Time `db:"index"`
+		ID          int       `tempest:"increment"`
+		Name        string    `tempest:"index"`
+		DateOfBirth time.Time `tempest:"index"`
 		Group       string
-		Slug        string `db:"unique"`
+		Slug        string `tempest:"unique"`
 	}
 
 	var u User

@@ -12,7 +12,7 @@ import (
 )
 
 type statsDoc struct {
-	ID   string `db:"id"`
+	ID   string `tempest:"id"`
 	Body string
 }
 

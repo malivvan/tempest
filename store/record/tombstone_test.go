@@ -11,8 +11,8 @@ import (
 )
 
 type softDoc struct {
-	ID       string `db:"id"`
-	Category string `db:"index"`
+	ID       string `tempest:"id"`
+	Category string `tempest:"index"`
 	Value    string
 }
 
@@ -185,7 +185,7 @@ func TestSoftDeleteHardDeleteStillRemovesBytes(t *testing.T) {
 
 func TestTombstoneGeneralityTodoList(t *testing.T) {
 	type todo struct {
-		ID   string `db:"id"`
+		ID   string `tempest:"id"`
 		Text string
 	}
 	store, _ := openTombstoneStore(t, Config{Tombstone: true})

@@ -75,7 +75,7 @@ func TestNodeWithCodec(t *testing.T) {
 
 		type User struct {
 			ID   int
-			Name string `db:"index"`
+			Name string `tempest:"index"`
 		}
 
 		requireBytesEqual := func(raw []byte, expected interface{}) {
@@ -177,8 +177,8 @@ func defaultTestOpenOptions() testOpenOptions {
 
 // testUser is used in external-package consumer tests.
 type testUser struct {
-	ID   int    `db:"id"`
-	Name string `db:"index"`
+	ID   int    `tempest:"id"`
+	Name string `tempest:"index"`
 }
 
 // TestNode_ConsumerCanUseNode verifies that an external consumer can declare

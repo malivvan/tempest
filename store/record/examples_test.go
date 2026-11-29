@@ -80,12 +80,12 @@ func ExampleStore_Save() {
 	ctx := context.Background()
 
 	type User struct {
-		ID        int    `db:"id,increment"` // the increment tag will auto-increment integer IDs without existing values.
-		Group     string `db:"index"`
-		Email     string `db:"unique"`
+		ID        int    `tempest:"id,increment"` // the increment tag will auto-increment integer IDs without existing values.
+		Group     string `tempest:"index"`
+		Email     string `tempest:"unique"`
 		Name      string
-		Age       int       `db:"index"`
-		CreatedAt time.Time `db:"index"`
+		Age       int       `tempest:"index"`
+		CreatedAt time.Time `tempest:"index"`
 	}
 
 	// Open the underlying bbolt database, then wrap it with a codec. JSON is
@@ -676,21 +676,21 @@ func ExampleNode_RangeScan() {
 }
 
 type User struct {
-	ID        int    `db:"id,increment"`
-	Group     string `db:"index"`
-	Email     string `db:"unique"`
+	ID        int    `tempest:"id,increment"`
+	Group     string `tempest:"index"`
+	Email     string `tempest:"unique"`
 	Name      string
-	Age       int       `db:"index"`
-	CreatedAt time.Time `db:"index"`
+	Age       int       `tempest:"index"`
+	CreatedAt time.Time `tempest:"index"`
 }
 
 type Account struct {
-	ID     int   `db:"id,increment"`
+	ID     int   `tempest:"id,increment"`
 	Amount int64 // amount in cents
 }
 
 type Note struct {
-	ID   string `db:"id"`
+	ID   string `tempest:"id"`
 	Text string
 }
 

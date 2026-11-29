@@ -23,8 +23,8 @@ import (
 
 // exportTestRecord is the db record shape used by the export/import tests.
 type exportTestRecord struct {
-	ID   int    `db:"increment"`
-	Name string `db:"index"`
+	ID   int    `tempest:"increment"`
+	Name string `tempest:"index"`
 }
 
 // seedExportStore writes representative data into all four stores.

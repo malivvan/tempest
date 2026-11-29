@@ -201,8 +201,8 @@ func TestOrderByPromotedField(t *testing.T) {
 }
 
 type incrementIDRecord struct {
-	ID   int    `db:"increment"`
-	Name string `db:"index"`
+	ID   int    `tempest:"increment"`
+	Name string `tempest:"index"`
 }
 
 func TestIncrementTaggedIDUsesDirectKeyPath(t *testing.T) {

@@ -68,8 +68,8 @@ func TestReIndex(t *testing.T) {
 	for i := 1; i < 10; i++ {
 		type User struct {
 			ID   int
-			Age  int    `db:"index"`
-			Name string `db:"unique"`
+			Age  int    `tempest:"index"`
+			Name string `tempest:"unique"`
 		}
 
 		u := User{
@@ -93,8 +93,8 @@ func TestReIndex(t *testing.T) {
 	type User struct {
 		ID    int
 		Age   int
-		Name  string `db:"index"`
-		Group string `db:"unique"`
+		Name  string `tempest:"index"`
+		Group string `tempest:"unique"`
 	}
 
 	require.NoError(t, db.ReIndex(ctx, new(User)))
@@ -334,9 +334,9 @@ func TestSaveIncrement(t *testing.T) {
 	ctx := context.Background()
 
 	type User struct {
-		Identifier int    `db:"id,increment"`
-		Name       string `db:"index,increment"`
-		Age        int    `db:"unique,increment=18"`
+		Identifier int    `tempest:"id,increment"`
+		Name       string `tempest:"index,increment"`
+		Age        int    `tempest:"unique,increment=18"`
 	}
 
 	for i := 1; i < 10; i++ {
@@ -401,16 +401,16 @@ func TestSaveEmbedded(t *testing.T) {
 	ctx := context.Background()
 
 	type Base struct {
-		ID int `db:"id,increment"`
+		ID int `tempest:"id,increment"`
 	}
 
 	type User struct {
-		Base      `db:"inline"`
-		Group     string `db:"index"`
-		Email     string `db:"unique"`
+		Base      `tempest:"inline"`
+		Group     string `tempest:"index"`
+		Email     string `tempest:"unique"`
 		Name      string
 		Age       int
-		CreatedAt time.Time `db:"index"`
+		CreatedAt time.Time `tempest:"index"`
 	}
 
 	user := User{
@@ -492,12 +492,12 @@ func TestUpdate(t *testing.T) {
 	ctx := context.Background()
 
 	type User struct {
-		ID          int       `db:"id,increment"`
-		Name        string    `db:"index"`
-		Age         uint64    `db:"index,increment"`
-		DateOfBirth time.Time `db:"index"`
+		ID          int       `tempest:"id,increment"`
+		Name        string    `tempest:"index"`
+		Age         uint64    `tempest:"index,increment"`
+		DateOfBirth time.Time `tempest:"index"`
 		Group       string
-		Slug        string `db:"unique"`
+		Slug        string `tempest:"unique"`
 	}
 
 	var u User
@@ -547,12 +547,12 @@ func TestUpdateField(t *testing.T) {
 	ctx := context.Background()
 
 	type User struct {
-		ID          int       `db:"id,increment"`
-		Name        string    `db:"index"`
-		Age         uint64    `db:"index,increment"`
-		DateOfBirth time.Time `db:"index"`
+		ID          int       `tempest:"id,increment"`
+		Name        string    `tempest:"index"`
+		Age         uint64    `tempest:"index,increment"`
+		DateOfBirth time.Time `tempest:"index"`
 		Group       string
-		Slug        string `db:"unique"`
+		Slug        string `tempest:"unique"`
 	}
 
 	var u User

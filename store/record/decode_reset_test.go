@@ -10,9 +10,9 @@ import (
 
 // decodeResetRec exercises fields that a codec omits when zero.
 type decodeResetRec struct {
-	ID  int    `db:"id"`
-	Ord int    `db:"index"`
-	Tag string `db:"index"`
+	ID  int    `tempest:"id"`
+	Ord int    `tempest:"index"`
+	Tag string `tempest:"index"`
 	Opt string `json:"opt,omitempty"`
 }
 

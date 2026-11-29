@@ -11,8 +11,8 @@ import (
 )
 
 type concurrentRec struct {
-	ID   int    `db:"id,increment"`
-	Name string `db:"index"`
+	ID   int    `tempest:"id,increment"`
+	Name string `tempest:"index"`
 }
 
 func testKey(seed byte) []byte {

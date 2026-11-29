@@ -9,8 +9,8 @@ import (
 )
 
 type pointerNamed struct {
-	ID   int    `db:"id"`
-	Name string `db:"index"`
+	ID   int    `tempest:"id"`
+	Name string `tempest:"index"`
 }
 
 // TempestBucketName is deliberately defined on the pointer receiver: Save must

@@ -13,9 +13,9 @@ import (
 
 // benchRecord is the record shape shared by the db matrices.
 type benchRecord struct {
-	ID    int    `db:"increment"`
-	Name  string `db:"index"`
-	Group string `db:"index"`
+	ID    int    `tempest:"increment"`
+	Name  string `tempest:"index"`
+	Group string `tempest:"index"`
 }
 
 func benchDBKey(seed byte) []byte {

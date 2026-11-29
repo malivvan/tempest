@@ -125,9 +125,9 @@ func TestFindNil(t *testing.T) {
 	ctx := context.Background()
 
 	type User struct {
-		ID        int        `db:"increment"`
-		CreatedAt *time.Time `db:"index"`
-		DeletedAt *time.Time `db:"unique"`
+		ID        int        `tempest:"increment"`
+		CreatedAt *time.Time `tempest:"index"`
+		DeletedAt *time.Time `tempest:"unique"`
 	}
 
 	t1 := time.Now()
@@ -167,8 +167,8 @@ func TestFindIntIndex(t *testing.T) {
 	ctx := context.Background()
 
 	type Score struct {
-		ID    int    `db:"increment"`
-		Score uint64 `db:"index"`
+		ID    int    `tempest:"increment"`
+		Score uint64 `tempest:"index"`
 	}
 
 	for i := 0; i < 10; i++ {
@@ -1342,8 +1342,8 @@ func TestOne_IndexedRuntimeStructStillWorks(t *testing.T) {
 
 	ctx := context.Background()
 	dynamicType := reflect.StructOf([]reflect.StructField{
-		{Name: "ID", Type: reflect.TypeOf(0), Tag: reflect.StructTag(`db:"id"`)},
-		{Name: "Name", Type: reflect.TypeOf(""), Tag: reflect.StructTag(`db:"index"`)},
+		{Name: "ID", Type: reflect.TypeOf(0), Tag: reflect.StructTag(`tempest:"id"`)},
+		{Name: "Name", Type: reflect.TypeOf(""), Tag: reflect.StructTag(`tempest:"index"`)},
 	})
 
 	n := db.From("runtime_one_indexed")

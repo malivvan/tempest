@@ -19,10 +19,10 @@ import (
 
 // NodeRecord is one live node.
 type NodeRecord struct {
-	ID          string    `db:"id"`
+	ID          string    `tempest:"id"`
 	Vector      []float32 `json:"vector,omitempty"`
 	Content     string    `json:"content,omitempty"`
-	NodeType    string    `db:"index" json:"nodeType"`
+	NodeType    string    `tempest:"index" json:"nodeType"`
 	Properties  []byte    `json:"properties,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
@@ -37,8 +37,8 @@ func (NodeRecord) TempestBucketName() string { return "tempestNodeRecord" }
 
 // NodeVersion is one closed version of a node.
 type NodeVersion struct {
-	VersionID     string    `db:"id"`
-	NodeID        string    `db:"index" json:"nodeId"`
+	VersionID     string    `tempest:"id"`
+	NodeID        string    `tempest:"index" json:"nodeId"`
 	Vector        []float32 `json:"vector,omitempty"`
 	Content       string    `json:"content,omitempty"`
 	NodeType      string    `json:"nodeType"`
@@ -61,10 +61,10 @@ func (NodeVersion) TempestBucketName() string { return "tempestNodeVersion" }
 
 // EdgeRecord is one live directed edge.
 type EdgeRecord struct {
-	ID         string    `db:"id"`
-	FromNodeID string    `db:"index" json:"fromNodeId"`
-	ToNodeID   string    `db:"index" json:"toNodeId"`
-	EdgeType   string    `db:"index" json:"edgeType"`
+	ID         string    `tempest:"id"`
+	FromNodeID string    `tempest:"index" json:"fromNodeId"`
+	ToNodeID   string    `tempest:"index" json:"toNodeId"`
+	EdgeType   string    `tempest:"index" json:"edgeType"`
 	Weight     float64   `json:"weight"`
 	Properties []byte    `json:"properties,omitempty"`
 	Vector     []float32 `json:"vector,omitempty"`
@@ -80,11 +80,11 @@ func (EdgeRecord) TempestBucketName() string { return "tempestEdgeRecord" }
 
 // EdgeVersion is one closed version of an edge.
 type EdgeVersion struct {
-	VersionID     string    `db:"id"`
-	EdgeID        string    `db:"index" json:"edgeId"`
-	FromNodeID    string    `db:"index" json:"fromNodeId"`
-	ToNodeID      string    `db:"index" json:"toNodeId"`
-	EdgeType      string    `db:"index" json:"edgeType"`
+	VersionID     string    `tempest:"id"`
+	EdgeID        string    `tempest:"index" json:"edgeId"`
+	FromNodeID    string    `tempest:"index" json:"fromNodeId"`
+	ToNodeID      string    `tempest:"index" json:"toNodeId"`
+	EdgeType      string    `tempest:"index" json:"edgeType"`
 	Weight        float64   `json:"weight"`
 	Properties    []byte    `json:"properties,omitempty"`
 	Vector        []float32 `json:"vector,omitempty"`

@@ -9,7 +9,7 @@ import (
 )
 
 type schemaDoc struct {
-	ID   string `db:"id"`
+	ID   string `tempest:"id"`
 	Name string
 	Kind string
 }

@@ -84,7 +84,7 @@ func TestIsolationFromRecordStore(t *testing.T) {
 
 	// A record with the same id is a separate record-store entity.
 	type doc struct {
-		ID   string `db:"id"`
+		ID   string `tempest:"id"`
 		Name string
 	}
 	require.NoError(t, rec.Save(ctx, &doc{ID: "a", Name: "record-a"}))

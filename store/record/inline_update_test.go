@@ -8,18 +8,18 @@ import (
 )
 
 type inlineBase struct {
-	A string `db:"index"`
-	B string `db:"index"`
+	A string `tempest:"index"`
+	B string `tempest:"index"`
 }
 
 type inlineRec struct {
-	ID   int        `db:"id"`
-	Base inlineBase `db:"inline"`
+	ID   int        `tempest:"id"`
+	Base inlineBase `tempest:"inline"`
 }
 
 type inlinePtrRec struct {
-	ID   int         `db:"id"`
-	Base *inlineBase `db:"inline"`
+	ID   int         `tempest:"id"`
+	Base *inlineBase `tempest:"inline"`
 }
 
 // Update must merge inline embedded fields individually instead of replacing

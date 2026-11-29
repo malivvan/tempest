@@ -115,10 +115,10 @@ func (c *marshalErrorCancelingCodec) Unmarshal(raw []byte, to interface{}) error
 // ---------------------------------------------------------------------------
 
 type reindexUser struct {
-	ID    int    `db:"id"`
-	Name  string `db:"index"`
-	Group string `db:"unique"`
-	Score int    `db:"index"`
+	ID    int    `tempest:"id"`
+	Name  string `tempest:"index"`
+	Group string `tempest:"unique"`
+	Score int    `tempest:"index"`
 }
 
 // ============================================================================

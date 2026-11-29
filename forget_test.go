@@ -15,7 +15,7 @@ import (
 )
 
 type forgetDoc struct {
-	ID   string `db:"id"`
+	ID   string `tempest:"id"`
 	Text string
 }
 

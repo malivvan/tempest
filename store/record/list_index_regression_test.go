@@ -9,8 +9,8 @@ import (
 )
 
 type listKeyRec struct {
-	ID  int    `db:"id"`
-	Tag string `db:"index"`
+	ID  int    `tempest:"id"`
+	Tag string `tempest:"index"`
 }
 
 // Values that prefix one another, and values containing the legacy "__"

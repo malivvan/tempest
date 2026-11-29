@@ -11,7 +11,7 @@ import (
 )
 
 type codecFixture struct {
-	ID   int       `db:"id,increment"`
+	ID   int       `tempest:"id,increment"`
 	Name string    `json:"display_name"`
 	Age  int       `json:"age"`
 	At   time.Time `json:"at"`

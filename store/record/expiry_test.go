@@ -12,8 +12,8 @@ import (
 )
 
 type expiryDoc struct {
-	ID       string `db:"id"`
-	Category string `db:"index"`
+	ID       string `tempest:"id"`
+	Category string `tempest:"index"`
 }
 
 func openExpiryStore(t *testing.T, cfg Config) (*Store, *bolt.DB) {
@@ -229,7 +229,7 @@ func TestExpirySweepStaleIndexIsIdempotent(t *testing.T) {
 func TestExpiryGeneralityCacheTTL(t *testing.T) {
 	// A non-companion caller: a cache entry with a TTL.
 	type cacheEntry struct {
-		Key   string `db:"id"`
+		Key   string `tempest:"id"`
 		Value string
 	}
 	store, _ := openExpiryStore(t, Config{Expiry: true})
