@@ -9,6 +9,8 @@ import (
 )
 
 // AggregateFunc selects an aggregation over a time window.
+//
+// binco:
 type AggregateFunc string
 
 const (

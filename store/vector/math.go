@@ -4,6 +4,7 @@ import "math"
 
 // Distance represents the metric used for vector comparison and similarity search.
 // Different metrics are suitable for different use cases and vector types.
+// binco:
 type Distance string
 
 const (

@@ -2,9 +2,9 @@ package search
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"github.com/malivvan/tempest/internal"
+	binco "github.com/malivvan/tempest/internal/binco"
 	"strings"
 	"testing"
 
@@ -271,7 +271,7 @@ func TestDefaultWordsByteIdentical(t *testing.T) {
 		t.Fatalf("Search(hello) = %v, %v", hits, err)
 	}
 
-	want, err := json.Marshal(indexMeta{
+	want, err := binco.Encode(IndexMetaRecordBinco, IndexMetaRecord{
 		DocCount:  1,
 		TotalLen:  2,
 		K1:        DefaultK1,

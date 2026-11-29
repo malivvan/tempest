@@ -30,7 +30,7 @@ import (
 
 // FormatVersion is the on-disk full-text format revision this build writes and
 // accepts. Any other value fails the open with ErrIncompatibleVersion.
-const FormatVersion uint64 = 1
+const FormatVersion uint64 = 2
 
 // Default BM25 parameters.
 const (

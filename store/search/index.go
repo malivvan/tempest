@@ -3,13 +3,14 @@ package search
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
 	"math"
 	"sort"
 
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 // Reserved record and bucket names inside one index bucket.
@@ -26,8 +27,10 @@ const (
 	modeTokens byte = 1 << 1
 )
 
-// indexMeta is the persisted index metadata.
-type indexMeta struct {
+// IndexMetaRecord is the persisted index metadata.
+//
+// binco:
+type IndexMetaRecord struct {
 	DocCount  int64   `json:"docs"`
 	TotalLen  int64   `json:"total_len"`
 	K1        float64 `json:"k1"`
@@ -55,8 +58,102 @@ type docRecord struct {
 	ExpiresAt int64            `json:"expires_at,omitempty"`
 }
 
-// termRecord is one posting list.
-type termRecord struct {
+// TermCount is one persisted term frequency.
+//
+// binco:
+type TermCount struct {
+	Term  string
+	Count int
+}
+
+// TermPositions is the persisted token ordinals of one term.
+//
+// binco:
+type TermPositions struct {
+	Term string
+	Pos  []int
+}
+
+// DocRecordWire is the deterministic persisted form of a docRecord. The
+// in-memory record keeps maps for lookup; the wire form stores key-sorted
+// slices so the encoding is byte-stable.
+//
+// binco:
+type DocRecordWire struct {
+	Length    int
+	TF        []TermCount
+	Pos       []TermPositions
+	Text      string
+	Tenant    string
+	Subject   string
+	Visible   string
+	ExpiresAt int64
+}
+
+// toWire converts a document record into its persisted form.
+func (d docRecord) toWire() DocRecordWire {
+	w := DocRecordWire{
+		Length:    d.Length,
+		Text:      d.Text,
+		Tenant:    d.Tenant,
+		Subject:   d.Subject,
+		Visible:   d.Visible,
+		ExpiresAt: d.ExpiresAt,
+	}
+	if len(d.TF) > 0 {
+		terms := make([]string, 0, len(d.TF))
+		for term := range d.TF {
+			terms = append(terms, term)
+		}
+		sort.Strings(terms)
+		w.TF = make([]TermCount, len(terms))
+		for i, term := range terms {
+			w.TF[i] = TermCount{Term: term, Count: d.TF[term]}
+		}
+	}
+	if len(d.Pos) > 0 {
+		terms := make([]string, 0, len(d.Pos))
+		for term := range d.Pos {
+			terms = append(terms, term)
+		}
+		sort.Strings(terms)
+		w.Pos = make([]TermPositions, len(terms))
+		for i, term := range terms {
+			w.Pos[i] = TermPositions{Term: term, Pos: d.Pos[term]}
+		}
+	}
+	return w
+}
+
+// fromWire converts the persisted form back into a document record.
+func (w DocRecordWire) fromWire() docRecord {
+	d := docRecord{
+		Length:    w.Length,
+		Text:      w.Text,
+		Tenant:    w.Tenant,
+		Subject:   w.Subject,
+		Visible:   w.Visible,
+		ExpiresAt: w.ExpiresAt,
+	}
+	if len(w.TF) > 0 {
+		d.TF = make(map[string]int, len(w.TF))
+		for _, item := range w.TF {
+			d.TF[item.Term] = item.Count
+		}
+	}
+	if len(w.Pos) > 0 {
+		d.Pos = make(map[string][]int, len(w.Pos))
+		for _, item := range w.Pos {
+			d.Pos[item.Term] = item.Pos
+		}
+	}
+	return d
+}
+
+// TermRecord is one posting list.
+//
+// binco:
+type TermRecord struct {
 	Docs []string `json:"docs"`
 }
 
@@ -157,7 +254,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 			if readOnly {
 				return fmt.Errorf("%w: %q", ErrIndexNotFound, name)
 			}
-			meta = indexMeta{
+			meta = IndexMetaRecord{
 				K1:        idx.k1,
 				B:         idx.b,
 				Tokenizer: tokenizerName(idx.analyzer.Tokenizer),
@@ -222,7 +319,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 }
 
 // adoptMeta validates persisted settings against the requested ones.
-func (idx *Index) adoptMeta(meta indexMeta, allowAnalyzerChange bool) error {
+func (idx *Index) adoptMeta(meta IndexMetaRecord, allowAnalyzerChange bool) error {
 	if meta.K1 > 0 {
 		idx.k1 = meta.K1
 	}
@@ -310,8 +407,8 @@ func (s *Store) checkMode(b *bolt.Bucket, readOnly bool) error {
 }
 
 // loadMeta reads the index metadata. found is false when the record is absent.
-func (s *Store) loadMeta(b *bolt.Bucket) (indexMeta, bool, error) {
-	var meta indexMeta
+func (s *Store) loadMeta(b *bolt.Bucket) (IndexMetaRecord, bool, error) {
+	var meta IndexMetaRecord
 	raw := b.Get([]byte(metaKey))
 	if raw == nil {
 		return meta, false, nil
@@ -320,15 +417,15 @@ func (s *Store) loadMeta(b *bolt.Bucket) (indexMeta, bool, error) {
 	if err != nil {
 		return meta, false, err
 	}
-	if err := json.Unmarshal(plain, &meta); err != nil {
+	if err := binco.DecodeInto(IndexMetaRecordBinco, plain, &meta); err != nil {
 		return meta, false, fmt.Errorf("search: decode metadata: %w", err)
 	}
 	return meta, true, nil
 }
 
 // saveMeta writes the index metadata.
-func (s *Store) saveMeta(b *bolt.Bucket, meta indexMeta) error {
-	raw, err := json.Marshal(meta)
+func (s *Store) saveMeta(b *bolt.Bucket, meta IndexMetaRecord) error {
+	raw, err := binco.Encode(IndexMetaRecordBinco, meta)
 	if err != nil {
 		return fmt.Errorf("search: encode metadata: %w", err)
 	}
@@ -367,9 +464,11 @@ func (idx *Index) loadDoc(docs *bolt.Bucket, id string) (docRecord, bool, error)
 	if err != nil {
 		return doc, false, err
 	}
-	if err := json.Unmarshal(plain, &doc); err != nil {
+	var wire DocRecordWire
+	if err := binco.DecodeInto(DocRecordWireBinco, plain, &wire); err != nil {
 		return doc, false, fmt.Errorf("search: decode document %q: %w", id, err)
 	}
+	doc = wire.fromWire()
 	if doc.TF == nil {
 		doc.TF = map[string]int{}
 	}
@@ -378,7 +477,7 @@ func (idx *Index) loadDoc(docs *bolt.Bucket, id string) (docRecord, bool, error)
 
 // saveDoc writes a document record.
 func (idx *Index) saveDoc(docs *bolt.Bucket, id string, doc docRecord) error {
-	raw, err := json.Marshal(doc)
+	raw, err := binco.Encode(DocRecordWireBinco, doc.toWire())
 	if err != nil {
 		return fmt.Errorf("search: encode document %q: %w", id, err)
 	}
@@ -390,8 +489,8 @@ func (idx *Index) saveDoc(docs *bolt.Bucket, id string, doc docRecord) error {
 }
 
 // loadTerm reads a posting list. found is false when the term is absent.
-func (idx *Index) loadTerm(terms *bolt.Bucket, term string) (termRecord, bool, error) {
-	var rec termRecord
+func (idx *Index) loadTerm(terms *bolt.Bucket, term string) (TermRecord, bool, error) {
+	var rec TermRecord
 	key, err := idx.store.termKey(term)
 	if err != nil {
 		return rec, false, err
@@ -404,14 +503,14 @@ func (idx *Index) loadTerm(terms *bolt.Bucket, term string) (termRecord, bool, e
 	if err != nil {
 		return rec, false, err
 	}
-	if err := json.Unmarshal(plain, &rec); err != nil {
+	if err := binco.DecodeInto(TermRecordBinco, plain, &rec); err != nil {
 		return rec, false, fmt.Errorf("search: decode posting list: %w", err)
 	}
 	return rec, true, nil
 }
 
 // saveTerm writes a posting list, deleting the record when it becomes empty.
-func (idx *Index) saveTerm(terms *bolt.Bucket, term string, rec termRecord) error {
+func (idx *Index) saveTerm(terms *bolt.Bucket, term string, rec TermRecord) error {
 	key, err := idx.store.termKey(term)
 	if err != nil {
 		return err
@@ -420,7 +519,7 @@ func (idx *Index) saveTerm(terms *bolt.Bucket, term string, rec termRecord) erro
 		return terms.Delete(key)
 	}
 	sort.Strings(rec.Docs)
-	raw, err := json.Marshal(rec)
+	raw, err := binco.Encode(TermRecordBinco, rec)
 	if err != nil {
 		return fmt.Errorf("search: encode posting list: %w", err)
 	}
@@ -438,7 +537,7 @@ func (idx *Index) addPosting(terms *bolt.Bucket, term, id string) error {
 		return err
 	}
 	if !found {
-		rec = termRecord{}
+		rec = TermRecord{}
 	}
 	if !containsID(rec.Docs, id) {
 		rec.Docs = append(rec.Docs, id)
@@ -1060,6 +1159,7 @@ type TermEntry struct {
 }
 
 // IndexMeta is the persisted index configuration plus its corpus statistics.
+// binco:
 type IndexMeta struct {
 	K1        float64 `json:"k1"`
 	B         float64 `json:"b"`
@@ -1261,7 +1361,7 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 		if err := s.checkMode(b, false); err != nil {
 			return err
 		}
-		stored := indexMeta{
+		stored := IndexMetaRecord{
 			DocCount:  meta.DocCount,
 			TotalLen:  meta.TotalLen,
 			K1:        idx.k1,
@@ -1309,7 +1409,7 @@ func (s *Store) RestoreIndex(ctx context.Context, name string, cfg Config, meta 
 			if term.Term == "" {
 				continue
 			}
-			if err := idx.saveTerm(termsB, term.Term, termRecord{Docs: term.Docs}); err != nil {
+			if err := idx.saveTerm(termsB, term.Term, TermRecord{Docs: term.Docs}); err != nil {
 				return err
 			}
 		}

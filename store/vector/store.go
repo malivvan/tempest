@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/malivvan/tempest/internal"
@@ -14,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	binco "github.com/malivvan/tempest/internal/binco"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
 	"go.etcd.io/bbolt"
@@ -382,19 +382,17 @@ func toStoredPoint(p *PointStruct) (*StoredPoint, error) {
 		}
 
 		if len(complexValues) > 0 {
-			jsonBytes, err := json.Marshal(complexValues)
+			dynamic, err := binco.From(complexValues)
 			if err != nil {
-				// Report which key failed, matching the old per-value errors.
-				for k := range complexValues {
-					if _, keyErr := json.Marshal(p.Payload[k]); keyErr != nil {
-						return nil, fmt.Errorf("payload key %q: %w", k, keyErr)
-					}
-				}
-				return nil, err
+				return nil, fmt.Errorf("payload: %w", err)
+			}
+			encoded, err := binco.Encode(binco.AnyBinco, dynamic)
+			if err != nil {
+				return nil, fmt.Errorf("payload: %w", err)
 			}
 			stored.Payload[payloadJSONKey] = &Value{
-				Kind:       KindJSON,
-				BytesValue: jsonBytes,
+				Kind:       KindDynamic,
+				BytesValue: encoded,
 			}
 		}
 	}
@@ -419,10 +417,12 @@ func fromStoredPoint(stored *StoredPoint) *PointStruct {
 		p.Payload = make(Payload, len(stored.Payload))
 
 		// One JSON document holds every complex value of this point.
-		if blob, ok := stored.Payload[payloadJSONKey]; ok && blob != nil && blob.Kind == KindJSON {
-			if decoded, ok := decodeJSONPayload(blob.BytesValue).(map[string]any); ok {
-				for k, v := range decoded {
-					p.Payload[k] = v
+		if blob, ok := stored.Payload[payloadJSONKey]; ok && blob != nil && blob.Kind == KindDynamic {
+			if decoded, err := binco.Decode(binco.AnyBinco, blob.BytesValue); err == nil {
+				if values, ok := binco.To(decoded).(map[string]any); ok {
+					for k, v := range values {
+						p.Payload[k] = v
+					}
 				}
 			}
 		}
@@ -447,56 +447,19 @@ func fromStoredPoint(stored *StoredPoint) *PointStruct {
 				// Raw bytes round-trip as raw bytes: never reinterpret them as
 				// JSON, which used to change their type.
 				p.Payload[k] = v.BytesValue
-			case KindJSON:
-				// Complex values are JSON documents. Numbers are decoded with
-				// json.Number and normalized so that integers stay integers.
-				p.Payload[k] = decodeJSONPayload(v.BytesValue)
+			case KindDynamic:
+				// Complex values are binco dynamic documents. Integers stay
+				// integers and floating-point values stay floats.
+				if decoded, err := binco.Decode(binco.AnyBinco, v.BytesValue); err == nil {
+					p.Payload[k] = binco.To(decoded)
+				} else {
+					p.Payload[k] = v.BytesValue
+				}
 			}
 		}
 	}
 
 	return p
-}
-
-// decodeJSONPayload decodes a JSON payload document, preserving integer types
-// instead of turning every number into a float64. Invalid documents are
-// returned as raw bytes.
-func decodeJSONPayload(data []byte) any {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-
-	var obj any
-	if err := dec.Decode(&obj); err != nil {
-		return data
-	}
-	return normalizeJSONValue(obj)
-}
-
-// normalizeJSONValue converts json.Number values into int64 when they are
-// integral, and float64 otherwise, recursively.
-func normalizeJSONValue(v any) any {
-	switch n := v.(type) {
-	case json.Number:
-		if i, err := n.Int64(); err == nil {
-			return i
-		}
-		if f, err := n.Float64(); err == nil {
-			return f
-		}
-		return n.String()
-	case map[string]any:
-		for k, item := range n {
-			n[k] = normalizeJSONValue(item)
-		}
-		return n
-	case []any:
-		for i, item := range n {
-			n[i] = normalizeJSONValue(item)
-		}
-		return n
-	default:
-		return v
-	}
 }
 
 // Open initializes a new bbolt storage engine with optional vector quantization
@@ -1238,7 +1201,7 @@ func (s *Store) SaveCollectionMeta(name string, meta CollectionMeta) error {
 			return err
 		}
 
-		data, err := json.Marshal(meta)
+		data, err := binco.Encode(CollectionMetaBinco, meta)
 		if err != nil {
 			return err
 		}
@@ -1257,7 +1220,7 @@ func (s *Store) SaveCollectionMeta(name string, meta CollectionMeta) error {
 	}); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(meta)
+	raw, _ := binco.Encode(CollectionMetaBinco, meta)
 	return s.ledgerEntry("save_collection_meta", name, digestOf(raw))
 }
 
@@ -1292,8 +1255,8 @@ func (s *Store) LoadCollectionMeta(name string) (*CollectionMeta, error) {
 			return fmt.Errorf("failed to decrypt metadata for %s: %w", name, err)
 		}
 
-		if err := json.Unmarshal(plain, &meta); err != nil {
-			return err
+		if err := binco.DecodeInto(CollectionMetaBinco, plain, &meta); err != nil {
+			return fmt.Errorf("%w: collection %q metadata: %v", ErrInvalidConfig, name, err)
 		}
 		if meta.FormatVersion > CollectionFormatVersion {
 			return fmt.Errorf("%w: collection %q has format version %d, this build supports %d", ErrInvalidConfig, name, meta.FormatVersion, CollectionFormatVersion)
@@ -1334,8 +1297,8 @@ func (s *Store) ListCollectionMetas() ([]CollectionMeta, error) {
 			}
 
 			var meta CollectionMeta
-			if err := json.Unmarshal(plain, &meta); err != nil {
-				return err
+			if err := binco.DecodeInto(CollectionMetaBinco, plain, &meta); err != nil {
+				return fmt.Errorf("%w: collection metadata %q: %v", ErrInvalidConfig, k, err)
 			}
 			metas = append(metas, meta)
 			return nil

@@ -4,9 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"sort"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 
 	bbolt "go.etcd.io/bbolt"
 )
@@ -72,26 +73,6 @@ type IndexStats struct {
 	Persisted bool
 }
 
-// indexSnapshotMeta is the persisted description of an index snapshot. It is
-// enough to decide whether the snapshot may be loaded, without decoding it.
-type indexSnapshotMeta struct {
-	FormatVersion uint32     `json:"format_version"`
-	Kind          string     `json:"kind"`
-	Metric        Distance   `json:"metric"`
-	VectorLen     int        `json:"vector_len"`
-	HNSWParams    HNSWParams `json:"hnsw_params"`
-	Points        int        `json:"points"`
-	Layers        int        `json:"layers"`
-	Bytes         int64      `json:"bytes"`
-	// Digest identifies the point set the snapshot was built from: the sorted
-	// (id, version) pairs of every point. A point that was upserted or deleted
-	// since changes it, so a stale snapshot can never be loaded by mistake.
-	Digest string `json:"digest"`
-	// SchemaFingerprint is the point-codec hash of the collection the snapshot
-	// was built for.
-	SchemaFingerprint string `json:"schema_fingerprint,omitempty"`
-}
-
 // pointSetDigest hashes the sorted (id, version) pairs of a point set. Versions
 // are store-managed and change on every upsert, so the digest detects both a new
 // point and a rewritten one.
@@ -118,8 +99,8 @@ func pointSetDigest(points map[string]*PointStruct) string {
 
 // saveIndexSnapshot writes the snapshot metadata and graph in one transaction, so
 // a crash leaves either the previous snapshot or the new one, never a mixture.
-func (s *Store) saveIndexSnapshot(colName string, meta indexSnapshotMeta, graph []byte) error {
-	metaRaw, err := json.Marshal(meta)
+func (s *Store) saveIndexSnapshot(colName string, meta IndexSnapshotMeta, graph []byte) error {
+	metaRaw, err := binco.Encode(IndexSnapshotMetaBinco, meta)
 	if err != nil {
 		return fmt.Errorf("encode index snapshot metadata: %w", err)
 	}
@@ -152,9 +133,9 @@ func (s *Store) saveIndexSnapshot(colName string, meta indexSnapshotMeta, graph 
 
 // loadIndexSnapshot reads the persisted snapshot. found is false when the
 // collection has none.
-func (s *Store) loadIndexSnapshot(colName string) (indexSnapshotMeta, []byte, bool, error) {
+func (s *Store) loadIndexSnapshot(colName string) (IndexSnapshotMeta, []byte, bool, error) {
 	var (
-		meta  indexSnapshotMeta
+		meta  IndexSnapshotMeta
 		graph []byte
 		found bool
 	)
@@ -177,7 +158,7 @@ func (s *Store) loadIndexSnapshot(colName string) (indexSnapshotMeta, []byte, bo
 		if err != nil {
 			return nil
 		}
-		if err := json.Unmarshal(plainMeta, &meta); err != nil {
+		if err := binco.DecodeInto(IndexSnapshotMetaBinco, plainMeta, &meta); err != nil {
 			return nil
 		}
 		plainGraph, err := s.openBytes(rawGraph)
@@ -189,7 +170,7 @@ func (s *Store) loadIndexSnapshot(colName string) (indexSnapshotMeta, []byte, bo
 		return nil
 	})
 	if err != nil {
-		return indexSnapshotMeta{}, nil, false, err
+		return IndexSnapshotMeta{}, nil, false, err
 	}
 	return meta, graph, found, nil
 }
@@ -224,7 +205,7 @@ func (s *Store) dropIndexSnapshot(colName string) error {
 
 // indexSnapshotReusable reports whether a persisted snapshot describes the point
 // set exactly enough to load instead of rebuilding.
-func (c *Collection) indexSnapshotReusable(meta indexSnapshotMeta, graph []byte, points map[string]*PointStruct) error {
+func (c *Collection) indexSnapshotReusable(meta IndexSnapshotMeta, graph []byte, points map[string]*PointStruct) error {
 	if meta.FormatVersion != IndexFormatVersion {
 		return fmt.Errorf("%w: index snapshot format %d, this build writes %d",
 			ErrInvalidConfig, meta.FormatVersion, IndexFormatVersion)
@@ -282,7 +263,7 @@ func (c *Collection) persistIndexSnapshot() error {
 	}
 	digest := idx.pointDigest()
 	count := idx.pointCount()
-	meta := indexSnapshotMeta{
+	meta := IndexSnapshotMeta{
 		FormatVersion:     IndexFormatVersion,
 		Kind:              "hnsw",
 		Metric:            c.Metric,

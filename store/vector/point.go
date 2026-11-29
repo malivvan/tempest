@@ -18,9 +18,9 @@ const (
 	KindBool
 	// KindBytes stores a raw byte slice.
 	KindBytes
-	// KindJSON stores a JSON document (maps, slices and other complex payload
-	// values).
-	KindJSON
+	// KindDynamic stores a binco dynamic document (maps, slices and other
+	// complex payload values).
+	KindDynamic
 )
 
 // Value is a payload value. Only the field selected by Kind is meaningful.
@@ -73,9 +73,12 @@ func (v *Value) GetBytesValue() []byte {
 	return v.BytesValue
 }
 
-// GetJSONValue returns the JSON document when Kind is KindJSON.
+// KindJSON is the former name of KindDynamic, kept for source compatibility.
+const KindJSON = KindDynamic
+
+// GetJSONValue returns the dynamic document when Kind is KindDynamic.
 func (v *Value) GetJSONValue() []byte {
-	if v == nil || v.Kind != KindJSON {
+	if v == nil || v.Kind != KindDynamic {
 		return nil
 	}
 	return v.BytesValue

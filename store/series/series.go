@@ -14,11 +14,15 @@ package series
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"sort"
 
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
+
+//go:generate binco .
 
 // Point is a single timestamped sample.
 type Point struct {
@@ -38,16 +42,60 @@ type Series struct {
 	name  string
 }
 
-type seriesMeta struct {
-	Labels    map[string]string `json:"labels,omitempty"`
-	Retention Retention         `json:"retention,omitempty"`
-	// Count is the number of live points. It lets Count avoid decrypting every
-	// block and lets a satisfied retention policy skip pruning entirely.
-	Count int64 `json:"count,omitempty"`
+// LabelPair is one persisted series label. Labels are stored as a key-sorted
+// slice instead of a map so the encoding is deterministic.
+//
+// binco:
+type LabelPair struct {
+	Key   string
+	Value string
 }
 
-func (s *Store) readMeta(tx *bolt.Tx, name string) (seriesMeta, error) {
-	var meta seriesMeta
+// LabelPairs is the persisted, key-sorted label list.
+//
+// binco:
+type LabelPairs []LabelPair
+
+// sortedLabelPairs converts a label map into the deterministic persisted form.
+func sortedLabelPairs(labels map[string]string) LabelPairs {
+	if len(labels) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	pairs := make(LabelPairs, len(keys))
+	for i, k := range keys {
+		pairs[i] = LabelPair{Key: k, Value: labels[k]}
+	}
+	return pairs
+}
+
+// labelsToMap converts the persisted label pairs back into a map.
+func labelsToMap(pairs LabelPairs) map[string]string {
+	if len(pairs) == 0 {
+		return make(map[string]string)
+	}
+	labels := make(map[string]string, len(pairs))
+	for _, pair := range pairs {
+		labels[pair.Key] = pair.Value
+	}
+	return labels
+}
+
+// binco:
+type SeriesMeta struct {
+	Labels    LabelPairs
+	Retention Retention
+	// Count is the number of live points. It lets Count avoid decrypting every
+	// block and lets a satisfied retention policy skip pruning entirely.
+	Count int64
+}
+
+func (s *Store) readMeta(tx *bolt.Tx, name string) (SeriesMeta, error) {
+	var meta SeriesMeta
 	bucket, err := s.metaBucket(tx, false)
 	if err != nil {
 		return meta, err
@@ -82,22 +130,22 @@ func (s *Store) metaExists(tx *bolt.Tx, name string) (bool, error) {
 
 // decodeMeta unmarshals series metadata, decrypting it when value encryption is
 // enabled.
-func (s *Store) decodeMeta(raw []byte) (seriesMeta, error) {
-	var meta seriesMeta
+func (s *Store) decodeMeta(raw []byte) (SeriesMeta, error) {
+	var meta SeriesMeta
 	if s.encryptsValues() {
 		plain, err := s.openBytes(raw)
 		if err != nil {
-			return seriesMeta{}, err
+			return SeriesMeta{}, err
 		}
 		raw = plain
 	}
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return seriesMeta{}, err
+	if err := binco.DecodeInto(SeriesMetaBinco, raw, &meta); err != nil {
+		return SeriesMeta{}, fmt.Errorf("%w: series metadata: %v", ErrIncompatibleVersion, err)
 	}
 	return meta, nil
 }
 
-func (s *Store) writeMeta(tx *bolt.Tx, name string, meta seriesMeta) error {
+func (s *Store) writeMeta(tx *bolt.Tx, name string, meta SeriesMeta) error {
 	if err := s.ensureMarker(tx); err != nil {
 		return err
 	}
@@ -105,7 +153,7 @@ func (s *Store) writeMeta(tx *bolt.Tx, name string, meta seriesMeta) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(meta)
+	data, err := binco.Encode(SeriesMetaBinco, meta)
 	if err != nil {
 		return err
 	}
@@ -158,7 +206,7 @@ func (se *Series) Labels(ctx context.Context) (map[string]string, error) {
 		if err != nil {
 			return err
 		}
-		for key, value := range stored.Labels {
+		for key, value := range labelsToMap(stored.Labels) {
 			labels[key] = value
 		}
 		return checkContext(ctx)
@@ -189,7 +237,7 @@ func (se *Series) SetLabels(ctx context.Context, labels map[string]string) error
 		if err != nil {
 			return err
 		}
-		meta.Labels = labels
+		meta.Labels = sortedLabelPairs(labels)
 		// Seed the count for a series that predates count tracking, so a
 		// later insert does not start from a stale zero.
 		if meta.Count == 0 {
@@ -206,7 +254,7 @@ func (se *Series) SetLabels(ctx context.Context, labels map[string]string) error
 	}); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(labels)
+	raw, _ := binco.Encode(LabelPairsBinco, sortedLabelPairs(labels))
 	return se.store.ledgerEntry("set_labels", se.name, digestOf(raw))
 }
 

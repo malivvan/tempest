@@ -269,7 +269,7 @@ func TestRetentionPersistence(t *testing.T) {
 	require.Equal(t, map[string]string{"host": "a"}, labels)
 }
 
-func TestRetentionBackwardCompatibility(t *testing.T) {
+func TestRetentionRejectsLegacyJSON(t *testing.T) {
 	store, db := openTestStore(t, nil)
 	ctx := context.Background()
 
@@ -283,13 +283,11 @@ func TestRetentionBackwardCompatibility(t *testing.T) {
 	require.NoError(t, err)
 
 	cpu := store.Series("cpu")
-	retention, err := cpu.Retention(ctx)
-	require.NoError(t, err)
-	require.Equal(t, Retention{}, retention)
+	_, err = cpu.Retention(ctx)
+	require.ErrorIs(t, err, ErrIncompatibleVersion)
 
-	labels, err := cpu.Labels(ctx)
-	require.NoError(t, err)
-	require.Equal(t, map[string]string{"host": "a"}, labels)
+	_, err = cpu.Labels(ctx)
+	require.ErrorIs(t, err, ErrIncompatibleVersion)
 }
 
 func TestRetentionUnderflow(t *testing.T) {

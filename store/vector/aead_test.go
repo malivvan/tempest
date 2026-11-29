@@ -3,7 +3,6 @@ package vector
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"sort"
 	"testing"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 // aeadKey returns a deterministic 32-byte test key.
@@ -107,7 +108,7 @@ func TestAEADOptionalityKeepsPlaintextFormat(t *testing.T) {
 	meta := CollectionMeta{Name: "docs", VectorLen: 3, Metric: Cosine}
 	require.NoError(t, store.SaveCollectionMeta("docs", meta))
 
-	wantMeta, err := json.Marshal(meta)
+	wantMeta, err := binco.Encode(CollectionMetaBinco, meta)
 	require.NoError(t, err)
 	rawMeta := aeadRawEntries(t, bdb, collectionsMetaBucket)
 	require.Equal(t, wantMeta, rawMeta["docs"])

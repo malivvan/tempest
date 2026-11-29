@@ -2,12 +2,13 @@ package series
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 const rollupsBucketName = "__rollups__"
@@ -24,6 +25,8 @@ type LabelMatcher struct {
 
 // RollupSpec defines a materialized aggregate: points written to Source are
 // folded into Target at Step-sized windows with Func.
+//
+// binco:
 type RollupSpec struct {
 	Source   string
 	Target   string
@@ -92,7 +95,7 @@ func (s *Store) CreateRollup(ctx context.Context, spec RollupSpec) error {
 	if err := spec.validate(); err != nil {
 		return err
 	}
-	raw, err := json.Marshal(spec)
+	raw, err := binco.Encode(RollupSpecBinco, spec)
 	if err != nil {
 		return err
 	}
@@ -155,7 +158,7 @@ func (s *Store) DropRollup(ctx context.Context, target string) error {
 				return err
 			}
 		}
-		if err := json.Unmarshal(plain, &spec); err != nil {
+		if err := binco.DecodeInto(RollupSpecBinco, plain, &spec); err != nil {
 			return err
 		}
 		found = true
@@ -194,7 +197,7 @@ func (s *Store) Rollups(ctx context.Context) ([]RollupSpec, error) {
 				}
 			}
 			var spec RollupSpec
-			if err := json.Unmarshal(plain, &spec); err != nil {
+			if err := binco.DecodeInto(RollupSpecBinco, plain, &spec); err != nil {
 				return err
 			}
 			out = append(out, spec)
@@ -305,7 +308,7 @@ func (s *Store) applyRollups(ctx context.Context, tx *bolt.Tx, source string, po
 			}
 		}
 		var spec RollupSpec
-		if err := json.Unmarshal(plain, &spec); err != nil {
+		if err := binco.DecodeInto(RollupSpecBinco, plain, &spec); err != nil {
 			return err
 		}
 		if spec.Source == source && spec.OnInsert {

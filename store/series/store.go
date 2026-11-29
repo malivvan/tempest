@@ -25,7 +25,7 @@ var ErrInTransaction = errors.New("series: operation is not available inside an 
 // FormatVersion is the on-disk time-series format revision this build writes
 // and accepts. The first release has a single version 1; any other value fails
 // the open with ErrIncompatibleVersion.
-const FormatVersion uint64 = 1
+const FormatVersion uint64 = 2
 
 // nowProvider wraps the pluggable clock so it can be stored in an atomic
 // pointer.
@@ -358,7 +358,7 @@ func (s *Store) ListSeries(ctx context.Context) ([]SeriesInfo, error) {
 				}
 				seen[name] = SeriesInfo{
 					Name:      name,
-					Labels:    info.Labels,
+					Labels:    labelsToMap(info.Labels),
 					Retention: info.Retention,
 					Count:     info.Count,
 				}

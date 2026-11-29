@@ -120,6 +120,7 @@ type RangeValue struct {
 // It is used for persisting collection settings and reloading them on server restart.
 // EmbeddingModel identifies the model that produced a collection's vectors.
 // It is provenance, not a credential: an empty ID means "unknown".
+// binco:
 type EmbeddingModel struct {
 	ID         string   `json:"id,omitempty"`
 	Dimensions int      `json:"dimensions,omitempty"`
@@ -128,6 +129,7 @@ type EmbeddingModel struct {
 	Revision   string   `json:"revision,omitempty"`
 }
 
+// binco:
 type CollectionMeta struct {
 	Name       string     `json:"name"`
 	VectorLen  int        `json:"vector_size"`
@@ -170,7 +172,7 @@ type CollectionMeta struct {
 // CollectionFormatVersion is the on-disk collection metadata revision this
 // build writes and accepts. The first release has a single version 1; a newer
 // value fails the load with ErrInvalidConfig.
-const CollectionFormatVersion uint32 = 1
+const CollectionFormatVersion uint32 = 2
 
 // MatchFilter evaluates whether a given payload matches the filter criteria.
 // It returns true if:
@@ -498,4 +500,25 @@ func matchRegex(val any, pattern any) bool {
 		return false
 	}
 	return re.MatchString(strVal)
+}
+
+// IndexSnapshotMeta is the persisted description of an index snapshot. It is
+// enough to decide whether the snapshot may be loaded, without decoding it.
+// binco:
+type IndexSnapshotMeta struct {
+	FormatVersion uint32     `json:"format_version"`
+	Kind          string     `json:"kind"`
+	Metric        Distance   `json:"metric"`
+	VectorLen     int        `json:"vector_len"`
+	HNSWParams    HNSWParams `json:"hnsw_params"`
+	Points        int        `json:"points"`
+	Layers        int        `json:"layers"`
+	Bytes         int64      `json:"bytes"`
+	// Digest identifies the point set the snapshot was built from: the sorted
+	// (id, version) pairs of every point. A point that was upserted or deleted
+	// since changes it, so a stale snapshot can never be loaded by mistake.
+	Digest string `json:"digest"`
+	// SchemaFingerprint is the point-codec hash of the collection the snapshot
+	// was built for.
+	SchemaFingerprint string `json:"schema_fingerprint,omitempty"`
 }

@@ -2,14 +2,17 @@ package series
 
 import (
 	"context"
-	"encoding/json"
 	"math"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 // Retention describes how long points are kept in a series.
+//
+// binco:
 type Retention struct {
 	// MaxAge drops points older than the reference time minus MaxAge.
 	// 0 disables age-based retention.
@@ -73,7 +76,7 @@ func (se *Series) SetRetention(ctx context.Context, r Retention) error {
 	}); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(r)
+	raw, _ := binco.Encode(RetentionBinco, r)
 	return se.store.ledgerEntry("set_retention", se.name, digestOf(raw))
 }
 
@@ -167,7 +170,7 @@ func (s *Store) EnforceRetention(ctx context.Context, now int64) (int, error) {
 	total := 0
 	type metaUpdate struct {
 		name string
-		meta seriesMeta
+		meta SeriesMeta
 	}
 	var updates []metaUpdate
 	err := s.update(func(tx *bolt.Tx) error {

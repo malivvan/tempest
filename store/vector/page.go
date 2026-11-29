@@ -1,10 +1,12 @@
 package vector
 
 import (
-	"encoding/json"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash/fnv"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 // ErrCursorMismatch reports a cursor produced by a different filter.
@@ -70,11 +72,51 @@ func (c *Collection) ListPointsPage(filter *Filter, limit int, after *ListCursor
 }
 
 func filterShape(filter *Filter) (string, error) {
-	raw, err := json.Marshal(filter)
-	if err != nil {
-		return "", fmt.Errorf("vector: encode filter for cursor: %w", err)
+	if filter == nil {
+		filter = &Filter{}
 	}
 	h := fnv.New64a()
-	_, _ = h.Write(raw)
+	var field [8]byte
+	writeAny := func(v any) error {
+		dynamic, err := binco.From(v)
+		if err != nil {
+			return err
+		}
+		raw, err := binco.Encode(binco.AnyBinco, dynamic)
+		if err != nil {
+			return err
+		}
+		_, _ = h.Write(raw)
+		return nil
+	}
+	writeCondition := func(c Condition) error {
+		_, _ = h.Write([]byte(c.Key))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(c.Type))
+		_, _ = h.Write([]byte{0})
+		if err := writeAny(c.Match.Value); err != nil {
+			return err
+		}
+		if c.Range == nil {
+			_, _ = h.Write([]byte{0})
+			return nil
+		}
+		_, _ = h.Write([]byte{1})
+		for _, v := range []any{c.Range.GT, c.Range.GTE, c.Range.LT, c.Range.LTE} {
+			if err := writeAny(v); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, group := range [][]Condition{filter.Must, filter.MustNot} {
+		binary.BigEndian.PutUint64(field[:], uint64(len(group)))
+		_, _ = h.Write(field[:])
+		for _, c := range group {
+			if err := writeCondition(c); err != nil {
+				return "", fmt.Errorf("vector: encode filter for cursor: %w", err)
+			}
+		}
+	}
 	return fmt.Sprintf("%x", h.Sum64()), nil
 }

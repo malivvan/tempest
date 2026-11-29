@@ -56,7 +56,7 @@ func TestSearchCompressRoundTrip(t *testing.T) {
 	key := compressSecret()
 
 	compressed, cdb := testStore(t, Config{Secret: key, EncryptValues: true, Compress: true})
-	idx, err := compressed.Open("docs", Config{})
+	idx, err := compressed.Open("docs", Config{StoreText: true})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestSearchCompressRoundTrip(t *testing.T) {
 	}
 
 	plain, pdb := testStore(t, Config{Secret: key, EncryptValues: true})
-	plainIdx, err := plain.Open("docs", Config{})
+	plainIdx, err := plain.Open("docs", Config{StoreText: true})
 	if err != nil {
 		t.Fatalf("plain Open: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestSearchCompressOpenWithoutCompression(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	idx, err := compressed.Open("docs", Config{})
+	idx, err := compressed.Open("docs", Config{StoreText: true})
 	if err != nil {
 		t.Fatalf("index Open: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestSearchCompressOpenWithoutCompression(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	plainIdx, err := plain.Open("docs", Config{})
+	plainIdx, err := plain.Open("docs", Config{StoreText: true})
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}

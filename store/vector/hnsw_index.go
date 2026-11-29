@@ -14,6 +14,7 @@ import (
 
 // HNSWParams contains configurable parameters for HNSW index
 // See https://github.com/coder/hnsw for more details on these parameters
+// binco:
 type HNSWParams struct {
 	// M is the maximum number of connections per node
 	// Default: 16
