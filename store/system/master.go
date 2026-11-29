@@ -26,7 +26,7 @@ const (
 
 	// schemasBucket is the sub-bucket of the system bucket that holds the
 	// registry, one record per schema.
-	schemasBucket = "Schemas"
+	schemasBucket = "schemas"
 
 	// schemaRecordVersion is the persisted record revision. An unknown revision
 	// is refused instead of reinterpreted.

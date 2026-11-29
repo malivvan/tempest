@@ -19,7 +19,7 @@ import (
 const (
 	// grantsBucket is the sub-bucket of the system bucket that holds one grant
 	// record per account.
-	grantsBucket = "Grants"
+	grantsBucket = "grants"
 )
 
 // Grant is one schema permission.

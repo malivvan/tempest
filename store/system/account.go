@@ -25,7 +25,7 @@ import (
 const (
 	// accountsBucket is the sub-bucket of the system bucket that holds one
 	// record per account.
-	accountsBucket = "Accounts"
+	accountsBucket = "accounts"
 
 	// accountRecordVersion is the persisted record revision.
 	accountRecordVersion = 1
