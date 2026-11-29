@@ -89,10 +89,10 @@ sub-domain: `tempest/<store>/siv/<schema>/<domain>/v1`.
 ## Flags
 
 `Encrypt*` bits select what is encrypted; `Options.Encrypt` zero means every
-component (encryption is on by default; `Plaintext` selects none). `Trace*` bits
-select which stores append to the trace log; `Options.Trace` zero means every
-store, and `NoTrace` disables it. New flags are always appended, so existing bit
-assignments stay stable. `TraceAll` includes the appended `TraceSearch` bit.
+component (encryption is on by default; `Plaintext` selects none). `Ledger*` bits
+select which stores append to the ledger log; `Options.Ledger` zero means every
+store, and `NoLedger` disables it. New flags are always appended, so existing bit
+assignments stay stable. `LedgerAll` includes the appended `LedgerSearch` bit.
 
 ## Errors
 

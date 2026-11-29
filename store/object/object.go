@@ -125,8 +125,8 @@ type Config struct {
 	// opening a scoped store without Scope (or vice versa) fails closed too.
 	Scope bool
 
-	// Trace, when non-nil, receives one entry per committed object write.
-	Trace ledger.Sink
+	// Ledger, when non-nil, receives one entry per committed object write.
+	Ledger ledger.Sink
 
 	// Metrics, when non-nil, receives operation counters.
 	Metrics metrics.Observer
@@ -152,8 +152,8 @@ type Store struct {
 	root [][]byte
 	enc  atomic.Pointer[encState]
 
-	trace ledger.Sink
-	obs   metrics.Observer
+	ledger ledger.Sink
+	obs    metrics.Observer
 
 	closed   atomic.Bool
 	readOnly bool
@@ -246,7 +246,7 @@ func open(ctx context.Context, bdb *bolt.DB, cfg Config, readOnly bool) (*Store,
 	s := &Store{
 		db:       bdb,
 		root:     cloneRoot(cfg.Root),
-		trace:    cfg.Trace,
+		ledger:   cfg.Ledger,
 		obs:      cfg.Metrics,
 		readOnly: readOnly,
 		dedup:    cfg.Dedup,
@@ -346,7 +346,7 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		tx:       s.tx,
 		base:     s.rootStore(),
 		root:     root,
-		trace:    s.trace,
+		ledger:   s.ledger,
 		obs:      s.obs,
 		readOnly: s.readOnly,
 		dedup:    s.dedup,
@@ -364,7 +364,7 @@ func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
 		tx:       tx,
 		base:     s.rootStore(),
 		root:     cloneRoot(s.root),
-		trace:    s.trace,
+		ledger:   s.ledger,
 		obs:      s.obs,
 		readOnly: s.readOnly,
 		dedup:    s.dedup,
@@ -372,11 +372,11 @@ func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
 	}
 }
 
-// SetTraceSink replaces the sink that receives committed-write entries and
+// SetLedgerSink replaces the sink that receives committed-write entries and
 // returns the receiver. It is intended for a transaction-bound view.
-func (s *Store) SetTraceSink(sink ledger.Sink) *Store {
+func (s *Store) SetLedgerSink(sink ledger.Sink) *Store {
 	if s != nil {
-		s.trace = sink
+		s.ledger = sink
 	}
 	return s
 }
@@ -754,7 +754,7 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 		if err := b.Put([]byte(okey), value); err != nil {
 			return err
 		}
-		if s.trace != nil {
+		if s.ledger != nil {
 			entries = append(entries, ledger.Entry{Store: ledger.StoreObject, Op: "put", Entity: bucket + ":" + okey, Digest: sum[:]})
 		}
 		return nil
@@ -860,7 +860,7 @@ func (s *Store) Delete(ctx context.Context, bucket, key string) error {
 		if err := s.releaseRecord(tx, &rec); err != nil {
 			return err
 		}
-		if s.trace != nil {
+		if s.ledger != nil {
 			entries = append(entries, ledger.Entry{Store: ledger.StoreObject, Op: "delete", Entity: bucket + ":" + okey})
 		}
 		return nil
@@ -907,7 +907,7 @@ func (s *Store) Move(ctx context.Context, bucket, srcKey, dstKey string) error {
 		if err := b.Put([]byte(dst), raw); err != nil {
 			return err
 		}
-		if s.trace != nil {
+		if s.ledger != nil {
 			entries = append(entries, ledger.Entry{Store: ledger.StoreObject, Op: "move", Entity: bucket + ":" + src + "->" + dst})
 		}
 		return nil
@@ -1059,11 +1059,11 @@ func (s *Store) recordFromRaw(raw []byte, dest *record) error {
 }
 
 func (s *Store) replay(entries []ledger.Entry) error {
-	if s.trace == nil {
+	if s.ledger == nil {
 		return nil
 	}
 	for _, entry := range entries {
-		if err := s.trace.Record(entry); err != nil {
+		if err := s.ledger.Record(entry); err != nil {
 			return err
 		}
 	}
@@ -1171,7 +1171,7 @@ func (s *Store) Buckets(ctx context.Context) ([]string, error) {
 }
 
 // DropBucket removes an entire object bucket and every key in it. A missing
-// bucket is a no-op. One "drop_bucket" entry is traced when tracing is
+// bucket is a no-op. One "drop_bucket" entry is ledgerd when ledger is
 // enabled.
 func (s *Store) DropBucket(ctx context.Context, bucket string) error {
 	if err := ctxErr(ctx); err != nil {
@@ -1205,7 +1205,7 @@ func (s *Store) DropBucket(ctx context.Context, bucket string) error {
 		if err := root.DeleteBucket([]byte(bucket)); err != nil {
 			return err
 		}
-		if s.trace != nil {
+		if s.ledger != nil {
 			entries = append(entries, ledger.Entry{Store: ledger.StoreObject, Op: "drop_bucket", Entity: bucket})
 		}
 		return nil

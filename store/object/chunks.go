@@ -281,7 +281,7 @@ func (s *Store) PutStream(ctx context.Context, bucket, key string, r io.Reader, 
 		if err := b.Put([]byte(okey), value); err != nil {
 			return err
 		}
-		if s.trace != nil {
+		if s.ledger != nil {
 			entries = append(entries, ledger.Entry{
 				Store:  ledger.StoreObject,
 				Op:     "put_stream",

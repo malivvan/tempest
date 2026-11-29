@@ -272,8 +272,8 @@ if err == nil {
 
 Replicated writes also carry the leader's instant (`Command.At`), and the FSM
 pins the ledger clock to it while applying the command. Both replicas therefore
-sign the same trace event and end with the same chain head, instead of each
-stamping its own clock; `TestTraceHeadsIdentical` pins that.
+sign the same ledger event and end with the same chain head, instead of each
+stamping its own clock; `TestLedgerHeadsIdentical` pins that.
 
 ## Limitations (v1)
 

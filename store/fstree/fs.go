@@ -73,10 +73,10 @@ type FS struct {
 	// a multi-transaction read cannot observe a concurrent mutation.
 	mu sync.RWMutex
 
-	// trace receives an entry for every committed write, or nil when the file
-	// system was opened without trace. It is set once at construction and never
+	// ledger receives an entry for every committed write, or nil when the file
+	// system was opened without ledger. It is set once at construction and never
 	// mutated.
-	trace ledger.Sink
+	ledger ledger.Sink
 }
 
 // view runs fn against the bound transaction, or a fresh read transaction.
@@ -107,16 +107,16 @@ func (fs *FS) encState() *encState {
 	return fs.enc.Load()
 }
 
-// traceEntry records one committed write in the store's trace log. It is a
-// no-op when the file system has no trace sink. Digest is the SHA-256 of the
+// ledgerEntry records one committed write in the store's ledger log. It is a
+// no-op when the file system has no ledger sink. Digest is the SHA-256 of the
 // written payload, or nil for deletes and metadata-only changes. A sink error
 // is returned so the caller can surface it; the data write has already
 // committed at that point.
-func (fs *FS) traceEntry(op, entity string, digest []byte) error {
-	if fs == nil || fs.trace == nil {
+func (fs *FS) ledgerEntry(op, entity string, digest []byte) error {
+	if fs == nil || fs.ledger == nil {
 		return nil
 	}
-	return fs.trace.Record(ledger.Entry{
+	return fs.ledger.Record(ledger.Entry{
 		Store:  ledger.StoreFSTree,
 		Op:     op,
 		Entity: entity,
@@ -1056,7 +1056,7 @@ func (fs *FS) Rename(oldpath, newpath string) error {
 		}
 	}
 
-	return fs.traceEntry("rename", path.Join(dstDir, dstFilename), digestOf([]byte(path.Join(srcDir, srcFilename))))
+	return fs.ledgerEntry("rename", path.Join(dstDir, dstFilename), digestOf([]byte(path.Join(srcDir, srcFilename))))
 }
 
 // CopyOptions controls CopyWithOptions and CopyContext. Its zero value keeps
@@ -1255,7 +1255,7 @@ func (fs *FS) CopyContext(ctx context.Context, source, destination string, opts 
 	}
 
 	published = true
-	if err := fs.traceEntry("copy", path.Join(dstDir, dstFilename), nil); err != nil {
+	if err := fs.ledgerEntry("copy", path.Join(dstDir, dstFilename), nil); err != nil {
 		return err
 	}
 	return nil
@@ -1553,7 +1553,7 @@ func (fs *FS) openFile(name string, flag int, perm os.FileMode, depth int) (blob
 			pathErr.Err = err
 			return file, pathErr
 		}
-		if err := fs.traceEntry("create", path.Join(dir, filename), nil); err != nil {
+		if err := fs.ledgerEntry("create", path.Join(dir, filename), nil); err != nil {
 			pathErr.Err = err
 			return file, pathErr
 		}
@@ -1590,7 +1590,7 @@ func (fs *FS) openFile(name string, flag int, perm os.FileMode, depth int) (blob
 				pathErr.Err = err
 				return file, pathErr
 			}
-			if err := fs.traceEntry("truncate", path.Join(dir, filename), nil); err != nil {
+			if err := fs.ledgerEntry("truncate", path.Join(dir, filename), nil); err != nil {
 				pathErr.Err = err
 				return file, pathErr
 			}
@@ -1842,7 +1842,7 @@ func (fs *FS) mkdir(name string, perm os.FileMode) error {
 		pathErr.Err = err
 		return pathErr
 	}
-	return fs.traceEntry("mkdir", path.Join(dir, filename), nil)
+	return fs.ledgerEntry("mkdir", path.Join(dir, filename), nil)
 }
 
 // MkdirAll creates a directory named path, along with any necessary parents,
@@ -1932,12 +1932,12 @@ func (fs *FS) Remove(name string) error {
 		if err != nil {
 			return err
 		}
-		return fs.traceEntry("remove", path.Join(dir, filename), nil)
+		return fs.ledgerEntry("remove", path.Join(dir, filename), nil)
 	}
 	if _, err = fs.saveInode(child); err != nil {
 		return err
 	}
-	return fs.traceEntry("remove", path.Join(dir, filename), nil)
+	return fs.ledgerEntry("remove", path.Join(dir, filename), nil)
 }
 
 // RemoveAll removes path and any children it contains. It removes everything
@@ -2108,7 +2108,7 @@ func (fs *FS) RemoveAll(name string) error {
 		return err
 	}
 
-	return fs.traceEntry("remove_all", path.Join(dir, filename), nil)
+	return fs.ledgerEntry("remove_all", path.Join(dir, filename), nil)
 }
 
 // Chtimes changes the access and modification times of the named file
@@ -2128,7 +2128,7 @@ func (fs *FS) Chtimes(name string, atime time.Time, mtime time.Time) error {
 	if _, err = fs.saveInode(node); err != nil {
 		return err
 	}
-	return fs.traceEntry("chtimes", path.Join(dir, filename), nil)
+	return fs.ledgerEntry("chtimes", path.Join(dir, filename), nil)
 }
 
 // Chown changes the owner and group ids of the named file
@@ -2161,7 +2161,7 @@ func (fs *FS) chown(name string, uid, gid int, depth int) error {
 			pathErr.Err = err
 			return pathErr
 		}
-		return fs.traceEntry("chown", path.Join(dir, filename), digestOf([]byte(fmt.Sprintf("%d:%d", uid, gid))))
+		return fs.ledgerEntry("chown", path.Join(dir, filename), digestOf([]byte(fmt.Sprintf("%d:%d", uid, gid))))
 	}
 	link, err := fs.readLink(node.Ino)
 	if err != nil {
@@ -2196,7 +2196,7 @@ func (fs *FS) Chmod(name string, mode os.FileMode) error {
 	if _, err = fs.saveInode(node); err != nil {
 		return err
 	}
-	return fs.traceEntry("chmod", path.Join(dir, filename), modeDigest(mode))
+	return fs.ledgerEntry("chmod", path.Join(dir, filename), modeDigest(mode))
 }
 
 // modeDigest encodes a mode as the digest payload of a metadata-only event, so
@@ -2332,5 +2332,5 @@ func (fs *FS) Symlink(source, destination string) error {
 		return pathErr
 	}
 
-	return fs.traceEntry("symlink", path.Join(dstDir, dstFilename), digestOf([]byte(source)))
+	return fs.ledgerEntry("symlink", path.Join(dstDir, dstFilename), digestOf([]byte(source)))
 }

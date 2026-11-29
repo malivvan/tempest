@@ -104,14 +104,14 @@ func TestNilReceiversAndClose(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestTraceReplay(t *testing.T) {
+func TestLedgerReplay(t *testing.T) {
 	ctx := context.Background()
 	var recorded []ledger.Entry
 	sink := ledger.SinkFunc(func(e ledger.Entry) error {
 		recorded = append(recorded, e)
 		return nil
 	})
-	s, _ := openDirect(t, object.Config{Trace: sink})
+	s, _ := openDirect(t, object.Config{Ledger: sink})
 	_, err := s.Put(ctx, "b", "k", strings.NewReader("data"), 4, "")
 	require.NoError(t, err)
 	require.NoError(t, s.Move(ctx, "b", "k", "k2"))
@@ -122,8 +122,8 @@ func TestTraceReplay(t *testing.T) {
 	require.Equal(t, "delete", recorded[2].Op)
 
 	// A failing sink surfaces through the write call.
-	fail := ledger.SinkFunc(func(ledger.Entry) error { return errors.New("trace down") })
-	s2, _ := openDirect(t, object.Config{Trace: fail})
+	fail := ledger.SinkFunc(func(ledger.Entry) error { return errors.New("ledger down") })
+	s2, _ := openDirect(t, object.Config{Ledger: fail})
 	_, err = s2.Put(ctx, "b", "k", strings.NewReader("x"), 1, "")
 	require.Error(t, err)
 }

@@ -39,7 +39,7 @@ type DeletedRef struct {
 
 type deletedContextKey struct{}
 
-// WithDeleted makes reads include soft-deleted records. It is the audit and
+// WithDeleted makes reads include soft-deleted records. It is the ledger and
 // maintenance escape hatch; normal reads exclude them.
 func WithDeleted(ctx context.Context) context.Context {
 	if ctx == nil {
@@ -176,7 +176,7 @@ func (n *node) DeleteStructWith(ctx context.Context, data any, opts DeleteOption
 		return wrapError("delete struct", err)
 	}
 	n.emitDelete(cfg)
-	return n.traceRecordStruct("soft_delete", cfg, nil)
+	return n.ledgerRecordStruct("soft_delete", cfg, nil)
 }
 
 // Restore clears a soft-delete tombstone. Restoring a live record is a no-op.
@@ -213,7 +213,7 @@ func (n *node) Restore(ctx context.Context, data any) error {
 		return wrapError("restore", err)
 	}
 	n.emitUpsert(cfg, data)
-	return n.traceRecordStruct("restore", cfg, data)
+	return n.ledgerRecordStruct("restore", cfg, data)
 }
 
 // Deleted lists soft-deleted records of the type of data, oldest first. A

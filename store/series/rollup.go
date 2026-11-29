@@ -128,7 +128,7 @@ func (s *Store) CreateRollup(ctx context.Context, spec RollupSpec) error {
 	if err != nil {
 		return err
 	}
-	return s.traceEntry("create_rollup", spec.Target, digestOf(raw))
+	return s.ledgerEntry("create_rollup", spec.Target, digestOf(raw))
 }
 
 // DropRollup removes a rollup. When the spec owns its target, the target series

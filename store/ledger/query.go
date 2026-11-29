@@ -14,9 +14,9 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-var errStop = errors.New("trace: stop")
+var errStop = errors.New("ledger: stop")
 
-// EventFilter selects retained trace events.
+// EventFilter selects retained ledger events.
 type EventFilter struct {
 	Store  string
 	Op     string
@@ -25,7 +25,7 @@ type EventFilter struct {
 	Until  time.Time
 }
 
-// Retention bounds a trace log. MaxAge removes older events first; MaxCount
+// Retention bounds a ledger log. MaxAge removes older events first; MaxCount
 // then caps the retained sequence count.
 type Retention struct {
 	MaxAge   time.Duration
@@ -41,10 +41,10 @@ func readAnchor(root *bolt.Bucket) (seq uint64, hash []byte, ok bool, err error)
 		return 0, genesisHash(), false, nil
 	}
 	if len(raw) != 1+8+sha256.Size {
-		return 0, nil, false, fmt.Errorf("trace: corrupt anchor record")
+		return 0, nil, false, fmt.Errorf("ledger: corrupt anchor record")
 	}
 	if raw[0] != FormatVersion {
-		return 0, nil, false, fmt.Errorf("trace: unsupported anchor format %d", raw[0])
+		return 0, nil, false, fmt.Errorf("ledger: unsupported anchor format %d", raw[0])
 	}
 	seq = binary.BigEndian.Uint64(raw[1 : 1+8])
 	hash = append([]byte(nil), raw[1+8:]...)
@@ -53,7 +53,7 @@ func readAnchor(root *bolt.Bucket) (seq uint64, hash []byte, ok bool, err error)
 
 func writeAnchor(root *bolt.Bucket, seq uint64, hash []byte) error {
 	if len(hash) != sha256.Size {
-		return fmt.Errorf("trace: anchor hash must be %d bytes", sha256.Size)
+		return fmt.Errorf("ledger: anchor hash must be %d bytes", sha256.Size)
 	}
 	raw := make([]byte, 1+8+sha256.Size)
 	raw[0] = FormatVersion
@@ -69,7 +69,7 @@ func QueryEvents(ctx context.Context, b *bolt.DB, filter EventFilter, limit int)
 	}
 	var out []Event
 	err := b.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(traceBucket))
+		root := tx.Bucket([]byte(ledgerBucket))
 		if root == nil {
 			return ErrNoLog
 		}
@@ -107,11 +107,11 @@ func (r *Recorder) Export(ctx context.Context, w io.Writer, from uint64) (int, e
 		return 0, ErrNilContext
 	}
 	if w == nil {
-		return 0, fmt.Errorf("trace: export writer is required")
+		return 0, fmt.Errorf("ledger: export writer is required")
 	}
 	written := 0
 	err := r.b.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(traceBucket))
+		root := tx.Bucket([]byte(ledgerBucket))
 		if root == nil {
 			return ErrNoLog
 		}
@@ -158,7 +158,7 @@ func (r *Recorder) Prune(ctx context.Context, before time.Time) (int, error) {
 	var cutoff uint64
 	var lastHash []byte
 	err := r.b.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(traceBucket))
+		root := tx.Bucket([]byte(ledgerBucket))
 		if root == nil {
 			return nil
 		}
@@ -215,7 +215,7 @@ func (r *Recorder) ApplyRetention(ctx context.Context, now time.Time, retention 
 			cutoff := count - retention.MaxCount
 			var lastHash []byte
 			err := r.b.View(func(tx *bolt.Tx) error {
-				root := tx.Bucket([]byte(traceBucket))
+				root := tx.Bucket([]byte(ledgerBucket))
 				if root == nil {
 					return nil
 				}
@@ -249,7 +249,7 @@ func (r *Recorder) pruneToSeq(ctx context.Context, cutoff uint64, lastHash []byt
 	}
 	removed := 0
 	err := r.b.Update(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(traceBucket))
+		root := tx.Bucket([]byte(ledgerBucket))
 		if root == nil {
 			return nil
 		}
@@ -296,7 +296,7 @@ func (r *Recorder) pruneToSeq(ctx context.Context, cutoff uint64, lastHash []byt
 
 func decodeStoredEvent(v []byte) (Event, error) {
 	if len(v) < ed25519.SignatureSize {
-		return Event{}, fmt.Errorf("trace: truncated event")
+		return Event{}, fmt.Errorf("ledger: truncated event")
 	}
 	encoded := v[:len(v)-ed25519.SignatureSize]
 	var ev Event

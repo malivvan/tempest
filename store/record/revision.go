@@ -228,7 +228,7 @@ func (n *node) UpdateIf(ctx context.Context, data any, pre Precondition) (uint64
 		return 0, wrapError("update if", err)
 	}
 	n.emitUpsert(cfg, stored)
-	if err := n.traceRecordStruct("update_if", cfg, stored); err != nil {
+	if err := n.ledgerRecordStruct("update_if", cfg, stored); err != nil {
 		return 0, wrapError("update if", err)
 	}
 	return next, nil
@@ -279,5 +279,5 @@ func (n *node) DeleteIf(ctx context.Context, data any, pre Precondition) error {
 		return wrapError("delete if", err)
 	}
 	n.emitDelete(cfg)
-	return n.traceRecordStruct("delete_if", cfg, nil)
+	return n.ledgerRecordStruct("delete_if", cfg, nil)
 }

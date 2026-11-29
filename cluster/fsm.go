@@ -113,10 +113,10 @@ func (f *fsm) Restore(rc io.ReadCloser) error {
 }
 
 // applyCommandPinned applies c with the ledger clock pinned to the leader's
-// instant. Every replica therefore signs the same trace event for the same
+// instant. Every replica therefore signs the same ledger event for the same
 // command, instead of each stamping its own clock and diverging.
 func (f *fsm) applyCommandPinned(index uint64, c Command) any {
-	rec := f.traceRecorder()
+	rec := f.ledgerRecorder()
 	if rec == nil || c.At == 0 {
 		return f.applyCommand(index, c)
 	}
@@ -126,9 +126,9 @@ func (f *fsm) applyCommandPinned(index uint64, c Command) any {
 	return f.applyCommand(index, c)
 }
 
-// traceRecorder returns the local store's trace recorder, or nil when tracing is
+// ledgerRecorder returns the local store's ledger recorder, or nil when ledger is
 // off or the store is not open.
-func (f *fsm) traceRecorder() *ledger.Recorder {
+func (f *fsm) ledgerRecorder() *ledger.Recorder {
 	if f == nil || f.node == nil {
 		return nil
 	}
@@ -136,7 +136,7 @@ func (f *fsm) traceRecorder() *ledger.Recorder {
 	if store == nil {
 		return nil
 	}
-	return store.Trace()
+	return store.Ledger()
 }
 
 func (f *fsm) applyCommand(index uint64, c Command) any {

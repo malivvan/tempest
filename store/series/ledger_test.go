@@ -13,13 +13,13 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-func traceSeed() []byte {
+func ledgerSeed() []byte {
 	return []byte("000102030405060708090a0b0c0d0e0f")
 }
 
-func openTraceedStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
+func openLedgeredStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	t.Helper()
-	pub, priv, err := ledger.DeriveKey(traceSeed(), "m/2'")
+	pub, priv, err := ledger.DeriveKey(ledgerSeed(), "m/2'")
 	require.NoError(t, err)
 
 	db, err := bolt.Open(filepath.Join(t.TempDir(), "ts-ledger.db"), 0o600, &bolt.Options{Timeout: time.Second})
@@ -27,13 +27,13 @@ func openTraceedStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	rec := ledger.NewRecorder(db, priv, "test", "default")
-	store, err := openStore(context.Background(), db, []byte(internal.SERIES), Config{Trace: rec})
+	store, err := openStore(context.Background(), db, []byte(internal.SERIES), Config{Ledger: rec})
 	require.NoError(t, err)
 	return store, db, pub
 }
 
-func TestTraceRecordsSeriesWrites(t *testing.T) {
-	store, db, _ := openTraceedStore(t)
+func TestLedgerRecordsSeriesWrites(t *testing.T) {
+	store, db, _ := openLedgeredStore(t)
 	ctx := context.Background()
 	se := store.Series("cpu")
 
@@ -50,7 +50,7 @@ func TestTraceRecordsSeriesWrites(t *testing.T) {
 	require.Equal(t, uint64(6), res.Count)
 }
 
-func TestTraceDisabledRecordsNothing(t *testing.T) {
+func TestLedgerDisabledRecordsNothing(t *testing.T) {
 	store, db := openTestStore(t, []byte(internal.SERIES))
 	require.NoError(t, store.Series("cpu").Insert(context.Background(), Point{Timestamp: 1, Value: 1}))
 
@@ -58,7 +58,7 @@ func TestTraceDisabledRecordsNothing(t *testing.T) {
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 
-func TestTraceDigestStableAcrossOrder(t *testing.T) {
+func TestLedgerDigestStableAcrossOrder(t *testing.T) {
 	// The batch digest is order-independent: the same points in a different
 	// order produce the same digest.
 	a := digestOf(encodePoints([]Point{{Timestamp: 1, Value: 1}, {Timestamp: 2, Value: 2}}))

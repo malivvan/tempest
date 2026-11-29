@@ -115,9 +115,9 @@ func (s *Store) fieldIndexable(field string) bool {
 // caller's value: the seals and redactions are applied to a copy of the struct, so
 // Save leaves the pointer it was given untouched.
 //
-// forTrace replaces a sealed value with a stable marker instead of ciphertext, so
+// forLedger replaces a sealed value with a stable marker instead of ciphertext, so
 // the ledger digest is deterministic and still never covers the plaintext.
-func (n *node) applyFieldPolicies(data any, forTrace bool) (any, error) {
+func (n *node) applyFieldPolicies(data any, forLedger bool) (any, error) {
 	if n == nil || n.s == nil || len(n.s.fields) == 0 {
 		return data, nil
 	}
@@ -152,8 +152,8 @@ func (n *node) applyFieldPolicies(data any, forTrace bool) (any, error) {
 			value = policy.Redact(value)
 		}
 		if policy.Sealed {
-			if forTrace {
-				value = sealedFieldPrefix + "trace"
+			if forLedger {
+				value = sealedFieldPrefix + "ledger"
 			} else {
 				sealed, err := n.sealField(name, value)
 				if err != nil {
@@ -171,10 +171,10 @@ func (n *node) applyFieldPolicies(data any, forTrace bool) (any, error) {
 	return out.Interface(), nil
 }
 
-// traceFieldValue returns the value whose digest identifies a write in the trace
+// ledgerFieldValue returns the value whose digest identifies a write in the ledger
 // log: redacted fields carry the stored value and sealed fields a stable marker,
 // so the digest never covers a sealed plaintext.
-func (n *node) traceFieldValue(data any) (any, error) {
+func (n *node) ledgerFieldValue(data any) (any, error) {
 	if n == nil || n.s == nil {
 		return data, nil
 	}

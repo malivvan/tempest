@@ -195,7 +195,7 @@ cfg := record.Config{Secret: key}.WithFieldPolicy("Email", record.FieldPolicy{
   no in-place re-policy, export and re-import under the new policy instead.
 - The ledger digest covers what the store keeps: redacted values as stored and
   sealed fields as a stable marker, so a sealed plaintext is never hashed into
-  the trace.
+  the ledger.
 - A store without policies is byte-identical to one written before this existed.
 
 ## Query API
@@ -479,7 +479,7 @@ missing record returns `record.ErrNotFound`.
 `SetExpiry` records an expiry without rewriting the record or its indexes,
 `Expiry` reads it, and `SweepExpired` deletes expired records of one type,
 bounded by a limit. Reads exclude expired records by default;
-`record.WithExpired(ctx)` includes them for audit and maintenance.
+`record.WithExpired(ctx)` includes them for ledger and maintenance.
 
 Expiry is a per-open option (`Config.Expiry`, root `Options.Expiry`). Open every
 store that writes or reads expiring records with it enabled; there is no
@@ -500,7 +500,7 @@ updated or resurrected by clearing its expiry.
 `Config.Tombstone` (root `Options.Tombstone`) enables soft delete.
 `DeleteStructWith(ctx, data, DeleteOptions{Soft: true})` writes a tombstone
 without removing the record or its indexes. Normal reads hide it;
-`record.WithDeleted(ctx)` includes it for audit. `Restore` clears the tombstone,
+`record.WithDeleted(ctx)` includes it for ledger. `Restore` clears the tombstone,
 `Deleted` lists tombstones, and `PurgeDeleted` hard-deletes them. A normal
 `Save` or `Update` resurrects the record. Tombstones are a per-open option
 (`Config.Tombstone`); open every store that soft-deletes with it enabled.
@@ -669,11 +669,11 @@ if err := txn.Save(ctx, &account); err != nil {
 	return err
 }
 
-trace, err := tx.CreateBucketIfNotExists([]byte("trace"))
+ledger, err := tx.CreateBucketIfNotExists([]byte("ledger"))
 if err != nil {
 	return err
 }
-if err := trace.Put([]byte("event"), []byte("created")); err != nil {
+if err := ledger.Put([]byte("event"), []byte("created")); err != nil {
 	return err
 }
 

@@ -25,7 +25,7 @@ var ErrExpiryDisabled = errors.New("record: expiry is not enabled")
 type expiryContextKey struct{}
 
 // WithExpired makes reads include records whose expiry has passed. It is the
-// audit and maintenance escape hatch; normal reads exclude expired records.
+// ledger and maintenance escape hatch; normal reads exclude expired records.
 func WithExpired(ctx context.Context) context.Context {
 	if ctx == nil {
 		return nil

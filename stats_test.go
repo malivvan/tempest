@@ -20,7 +20,7 @@ func openStatsStore(t *testing.T, quota Quota) *Store {
 	t.Helper()
 	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "stats.db"), 0o600, &Options{
 		Password:   "stats-password",
-		NoTrace:    true,
+		NoLedger:   true,
 		Plaintext:  true,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,
@@ -231,13 +231,13 @@ func TestStatsConcurrentSafe(t *testing.T) {
 }
 
 func TestStatsIncludesLogAndLedger(t *testing.T) {
-	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "trace.db"), 0o600, &Options{
-		Password:   "trace-password",
+	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "ledger.db"), 0o600, &Options{
+		Password:   "ledger-password",
 		Plaintext:  true,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,
 		KDFThreads: FastKDFThreads,
-		Trace:      TraceAll,
+		Ledger:     LedgerAll,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -248,10 +248,10 @@ func TestStatsIncludesLogAndLedger(t *testing.T) {
 	stats, err := store.Stats(ctx)
 	require.NoError(t, err)
 	ledgerUsage, ok := stats.Stores[internal.LEDGER]
-	require.True(t, ok, "stats must include the trace log")
+	require.True(t, ok, "stats must include the ledger log")
 	require.Positive(t, ledgerUsage.Keys)
 
-	// The trace store is a quota target like any other.
+	// The ledger store is a quota target like any other.
 	store.SetQuota(Quota{MaxBytes: map[string]int64{internal.LEDGER: 1}})
 	require.ErrorIs(t, store.CheckQuota(ctx), ErrQuotaExceeded)
 }

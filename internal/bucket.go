@@ -9,7 +9,7 @@ package internal
 
 const (
 	SYSTEM string = "system" // SYSTEM identifies the store header and key derivation.
-	LEDGER string = "ledger" // LEDGER identifies the tamper-evident trace log.
+	LEDGER string = "ledger" // LEDGER identifies the tamper-evident ledger log.
 	SEARCH string = "search" // SEARCH identifies the full-text store.
 	RECORD string = "record" // RECORD identifies the record store.
 	SERIES string = "series" // SERIES identifies the time-series store.

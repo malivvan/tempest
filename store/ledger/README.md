@@ -1,6 +1,6 @@
 # ledger
 
-Tamper-evident, append-only trace log for tempest. Every mutating operation in
+Tamper-evident, append-only ledger log for tempest. Every mutating operation in
 the `record`, `fstree`, `series` and `vector` stores can be recorded as a signed, hash-linked
 event, so the trail proves *what* changed and *in which order* — and cannot be
 forged, altered, reordered or spliced without the store's key material.
@@ -23,7 +23,7 @@ store write ──commit──▶ ledger.Record(Entry)
   previous encoded event. Deleting, reordering or inserting an interior event
   breaks a hash and fails verification.
 - **Start anchoring.** The first event links to a fixed genesis hash,
-  `SHA-256("tempest/audit/v1/genesis")`, so the beginning of the chain is fixed.
+  `SHA-256("tempest/ledger/v1/genesis")`, so the beginning of the chain is fixed.
 
 The trail lives in a top-level `ledger/` bucket (`bucket.LEDGER`) in the same
 bbolt file as the stores, so it travels with snapshots and backups
@@ -31,13 +31,13 @@ automatically.
 
 ## Quick start
 
-Tracing is enabled per open with `tempest.Options.Trace`, mirroring the
+Ledger is enabled per open with `tempest.Options.Ledger`, mirroring the
 encryption flags:
 
 ```go
 store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
 	Password: "correct horse battery staple",
-	Trace:    tempest.TraceAll, // or TraceRecord | TraceSeries, …
+	Ledger:    tempest.LedgerAll, // or LedgerRecord | LedgerSeries, …
 })
 if err != nil {
 	log.Fatal(err)
@@ -45,26 +45,26 @@ if err != nil {
 
 // … perform writes through the sub-stores …
 
-res, err := store.VerifyTrace()
+res, err := store.VerifyLedger()
 if err != nil {
 	log.Fatal(err) // forged signature, broken link, or no trail
 }
-log.Printf("trace: %d events, tip %x", res.Count, res.Tip)
+log.Printf("ledger: %d events, tip %x", res.Count, res.Tip)
 ```
 
 | Flag | Records |
 |------|---------|
-| `TraceNone` | nothing (set `Options.NoTrace`) |
-| `TraceRecord` | `record` writes |
-| `TraceFSTree` | `fstree` writes |
-| `TraceSeries` | `series` writes |
-| `TraceVector` | `vector` writes |
-| `TraceGraphs` | `graphs` writes |
-| `TraceObject` | `object` writes |
-| `TraceSearch` | `search` writes |
-| `TraceAll` | every store |
+| `LedgerNone` | nothing (set `Options.NoLedger`) |
+| `LedgerRecord` | `record` writes |
+| `LedgerFSTree` | `fstree` writes |
+| `LedgerSeries` | `series` writes |
+| `LedgerVector` | `vector` writes |
+| `LedgerGraphs` | `graphs` writes |
+| `LedgerObject` | `object` writes |
+| `LedgerSearch` | `search` writes |
+| `LedgerAll` | every store |
 
-Unlike encryption flags, trace flags are **not persisted**: they are a per-open
+Unlike encryption flags, ledger flags are **not persisted**: they are a per-open
 runtime choice. Opening with a flag set records events; opening without it
 simply stops recording. There is no "open in the wrong mode" hazard, so the
 flags stay out of the on-disk metadata and the format is unchanged.
@@ -77,11 +77,11 @@ detect that, record the chain tip somewhere the store's writer cannot reach —
 a log, a separate database, a ledger:
 
 ```go
-count, tip, err := store.Trace().Head()
+count, tip, err := store.Ledger().Head()
 // persist (count, tip) out of band on a schedule
 ```
 
-Later, compare the anchored tip against `VerifyTrace`'s `Result.Tip`. A tip that
+Later, compare the anchored tip against `VerifyLedger`'s `Result.Tip`. A tip that
 is no longer a prefix of the current chain means events were removed from the
 end. A scheduler that calls `Head` every few minutes and writes the pair to an
 append-only log outside the store is enough; there is no helper in tempest
@@ -157,7 +157,7 @@ bytes to the canonical form.
 
 `record.Set` records `set` and `record.SetBytes` records `set_bytes`: both write the same
 encoded value, but the operation name preserves the caller's intent. Higher-level
-packages are traced at the layer that performs the write: `backup` writes
+packages are ledgerd at the layer that performs the write: `backup` writes
 through the object store, so its writes appear as `object` events; the `store`
 manager only opens stores and records nothing itself.
 
@@ -168,7 +168,7 @@ manager only opens stores and records nothing itself.
 digests (`VerifyData`) is out of scope for v1; the digest is present for a
 future tool.
 
-Trace flags are a per-open runtime choice and are **not persisted**. If they
+Ledger flags are a per-open runtime choice and are **not persisted**. If they
 must survive a restart, the application has to open the store with the same
 flags; changing that would require a metadata version bump and a canary
 binding.
@@ -191,7 +191,7 @@ Not guaranteed (by design, not by omission):
   the encryption itself.
 - **Per-user identity.** Events record what happened, not which human did it.
 - **Crash-atomic coupling.** An event is appended in its own transaction after
-  the data write commits. A crash in between loses the *trailing* trace event
+  the data write commits. A crash in between loses the *trailing* ledger event
   (the data is present, the event is not) — the same model as `record.ChangeHook`.
 
 ## Query, retention and export
@@ -218,4 +218,4 @@ the head, so new events continue from the retained tail.
 `ledger.Verify` replays every event in sequence and returns the count and tip
 hash. It fails on the first forged signature, broken link, or non-monotonic
 sequence, and returns `ledger.ErrNoLog` when no trail exists. At the root,
-`Store.VerifyTrace()` does the same using the public keys derived at open.
+`Store.VerifyLedger()` does the same using the public keys derived at open.

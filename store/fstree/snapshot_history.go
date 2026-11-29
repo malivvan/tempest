@@ -195,7 +195,7 @@ func putU64(dst []byte, v uint64) {
 // the chunk references it pinned; a chunk the live files or another snapshot still
 // uses survives, so pruning never damages current data or a retained snapshot.
 //
-// The pruned snapshot ids are returned so a caller can log or audit them.
+// The pruned snapshot ids are returned so a caller can log or ledger them.
 func (s *Store) PruneSnapshots(ctx context.Context, fsName string, now time.Time) ([]string, error) {
 	if ctx == nil {
 		return nil, ErrNilContext

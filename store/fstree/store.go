@@ -45,9 +45,9 @@ type Store struct {
 	// can swap it without racing Open/VerifyAll.
 	enc atomic.Pointer[encState]
 
-	// trace receives an entry for every committed write, or nil when the store
-	// was opened without trace. It is copied into each FS at Open.
-	trace ledger.Sink
+	// ledger receives an entry for every committed write, or nil when the store
+	// was opened without ledger. It is copied into each FS at Open.
+	ledger ledger.Sink
 
 	// obs receives operation metrics and spans, or nil when the store was
 	// opened without instrumentation. It is copied into each FS at Open.
@@ -93,10 +93,10 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 	}
 
 	store := &Store{
-		db:    bdb,
-		root:  cloneRoot(cfg.Root),
-		trace: cfg.Trace,
-		obs:   cfg.Metrics,
+		db:     bdb,
+		root:   cloneRoot(cfg.Root),
+		ledger: cfg.Ledger,
+		obs:    cfg.Metrics,
 	}
 	store.enc.Store(enc)
 	return store, nil
@@ -127,14 +127,14 @@ func (s *Store) update(fn func(*bolt.Tx) error) error {
 	return s.db.Update(fn)
 }
 
-// SetTraceSink replaces the sink that receives committed-write events and
+// SetLedgerSink replaces the sink that receives committed-write events and
 // returns the receiver. It is intended for a transaction-bound view created by
 // WithTransaction: the view stages events and the transaction owner records
 // them after it commits. It must not be called concurrently with writes on the
 // same Store.
-func (s *Store) SetTraceSink(sink ledger.Sink) *Store {
+func (s *Store) SetLedgerSink(sink ledger.Sink) *Store {
 	if s != nil {
-		s.trace = sink
+		s.ledger = sink
 	}
 	return s
 }
@@ -144,7 +144,7 @@ func (s *Store) SetTraceSink(sink ledger.Sink) *Store {
 // back or closes tx, and is not tracked by the parent Store. It is used by the
 // root package to bind a sub-store to a cross-store transaction.
 //
-// A bound Store shares the parent's encryption state, trace sink and observer;
+// A bound Store shares the parent's encryption state, ledger sink and observer;
 // filesystems opened through it are bound to the same transaction. Rotation is
 // rejected on a bound Store.
 func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
@@ -152,12 +152,12 @@ func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
 		return nil
 	}
 	return &Store{
-		db:    s.db,
-		tx:    tx,
-		base:  s.rootStore(),
-		root:  cloneRoot(s.root),
-		trace: s.trace,
-		obs:   s.obs,
+		db:     s.db,
+		tx:     tx,
+		base:   s.rootStore(),
+		root:   cloneRoot(s.root),
+		ledger: s.ledger,
+		obs:    s.obs,
 	}
 }
 
@@ -213,12 +213,12 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		root = append(root, []byte(part))
 	}
 	return &Store{
-		db:    s.db,
-		tx:    s.tx,
-		base:  s.rootStore(),
-		root:  root,
-		trace: s.trace,
-		obs:   s.obs,
+		db:     s.db,
+		tx:     s.tx,
+		base:   s.rootStore(),
+		root:   root,
+		ledger: s.ledger,
+		obs:    s.obs,
 	}
 }
 
@@ -256,7 +256,7 @@ func (s *Store) Open(name string) (*FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	filesystem.trace = s.trace
+	filesystem.ledger = s.ledger
 	if err := s.applyContentLayout(filesystem); err != nil {
 		return nil, err
 	}
@@ -281,7 +281,7 @@ func (s *Store) OpenReadOnly(name string) (*FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	filesystem.trace = nil
+	filesystem.ledger = nil
 	if err := s.applyContentLayout(filesystem); err != nil {
 		return nil, err
 	}
@@ -308,7 +308,7 @@ func (s *Store) OpenWithContentFS(name string, contentFS ContentFS) (*FS, error)
 		return nil, err
 	}
 	filesystem.contentFS = contentFS
-	filesystem.trace = s.trace
+	filesystem.ledger = s.ledger
 	if s.tx == nil {
 		s.track(filesystem)
 	}
@@ -392,8 +392,8 @@ func (s *Store) DeleteFS(name string) error {
 	if err != nil {
 		return err
 	}
-	if s.trace != nil {
-		return s.trace.Record(ledger.Entry{
+	if s.ledger != nil {
+		return s.ledger.Record(ledger.Entry{
 			Store:  ledger.StoreFSTree,
 			Op:     "delete_fs",
 			Entity: name,

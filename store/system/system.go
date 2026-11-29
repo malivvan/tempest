@@ -1,5 +1,5 @@
 // Package system owns tempest's store header: the unencrypted metadata record,
-// the Argon2id settings, the encryption and trace flag vocabulary, and the
+// the Argon2id settings, the encryption and ledger flag vocabulary, and the
 // derivation of every per-store key from the password.
 //
 // The root tempest package uses it to open a store; the sub-stores only receive
@@ -78,29 +78,29 @@ const (
 	EncryptAll = EncryptRecord | EncryptFSTree | EncryptSeries | EncryptVector | EncryptGraph | EncryptObject | EncryptEvents | EncryptQueues
 )
 
-// Trace flags. Every bit enables the trace log for one sub-store. Unlike
+// Ledger flags. Every bit enables the ledger log for one sub-store. Unlike
 // encryption flags they are a per-open runtime choice and are not persisted.
 const (
-	// TraceNone disables the trace log.
-	TraceNone uint16 = 0
+	// LedgerNone disables the ledger log.
+	LedgerNone uint16 = 0
 
-	// TraceRecord records db writes.
-	TraceRecord uint16 = 1 << iota
-	// TraceFSTree records fs writes.
-	TraceFSTree
-	// TraceSeries records ts writes.
-	TraceSeries
-	// TraceVector records vec writes.
-	TraceVector
-	// TraceGraphs records graph writes.
-	TraceGraphs
-	// TraceObject records object-store writes.
-	TraceObject
-	// TraceSearch records full-text writes.
-	TraceSearch
+	// LedgerRecord records db writes.
+	LedgerRecord uint16 = 1 << iota
+	// LedgerFSTree records fs writes.
+	LedgerFSTree
+	// LedgerSeries records ts writes.
+	LedgerSeries
+	// LedgerVector records vec writes.
+	LedgerVector
+	// LedgerGraphs records graph writes.
+	LedgerGraphs
+	// LedgerObject records object-store writes.
+	LedgerObject
+	// LedgerSearch records full-text writes.
+	LedgerSearch
 
-	// TraceAll records writes for every sub-store.
-	TraceAll = TraceRecord | TraceFSTree | TraceSeries | TraceVector | TraceGraphs | TraceObject | TraceSearch
+	// LedgerAll records writes for every sub-store.
+	LedgerAll = LedgerRecord | LedgerFSTree | LedgerSeries | LedgerVector | LedgerGraphs | LedgerObject | LedgerSearch
 )
 
 // HasFlag reports whether all bits in other are set in flags.
@@ -208,15 +208,15 @@ const (
 	LabelQueues = "tempest/queues/v1"
 )
 
-// SLIP-10 hardened paths for the per-store trace signing keys.
+// SLIP-10 hardened paths for the per-store ledger signing keys.
 const (
-	TracePathRecord = "m/0'"
-	TracePathFSTree = "m/1'"
-	TracePathSeries = "m/2'"
-	TracePathVector = "m/3'"
-	TracePathGraphs = "m/4'"
-	TracePathObject = "m/5'"
-	TracePathSearch = "m/6'"
+	LedgerPathRecord = "m/0'"
+	LedgerPathFSTree = "m/1'"
+	LedgerPathSeries = "m/2'"
+	LedgerPathVector = "m/3'"
+	LedgerPathGraphs = "m/4'"
+	LedgerPathObject = "m/5'"
+	LedgerPathSearch = "m/6'"
 )
 
 // Keys holds the per-component keys derived for one open call. Wipe it when the
@@ -233,13 +233,13 @@ type Keys struct {
 	Events []byte
 	Queues []byte
 
-	TraceRecord ed25519.PrivateKey
-	TraceFSTree ed25519.PrivateKey
-	TraceSeries ed25519.PrivateKey
-	TraceVector ed25519.PrivateKey
-	TraceGraphs ed25519.PrivateKey
-	TraceObject ed25519.PrivateKey
-	TraceSearch ed25519.PrivateKey
+	LedgerRecord ed25519.PrivateKey
+	LedgerFSTree ed25519.PrivateKey
+	LedgerSeries ed25519.PrivateKey
+	LedgerVector ed25519.PrivateKey
+	LedgerGraphs ed25519.PrivateKey
+	LedgerObject ed25519.PrivateKey
+	LedgerSearch ed25519.PrivateKey
 }
 
 // Wipe overwrites the byte key material.
@@ -248,7 +248,7 @@ func (k *Keys) Wipe() {
 		return
 	}
 	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Events,
-		k.TraceRecord, k.TraceFSTree, k.TraceSeries, k.TraceVector, k.TraceGraphs, k.TraceObject, k.TraceSearch} {
+		k.LedgerRecord, k.LedgerFSTree, k.LedgerSeries, k.LedgerVector, k.LedgerGraphs, k.LedgerObject, k.LedgerSearch} {
 		wipe(b)
 	}
 }
@@ -327,19 +327,19 @@ func DeriveFromSeed(seed []byte) (*Keys, error) {
 		}
 	}
 
-	tracePaths := []struct {
+	ledgerPaths := []struct {
 		path string
 		dst  *ed25519.PrivateKey
 	}{
-		{TracePathRecord, &keys.TraceRecord},
-		{TracePathFSTree, &keys.TraceFSTree},
-		{TracePathSeries, &keys.TraceSeries},
-		{TracePathVector, &keys.TraceVector},
-		{TracePathGraphs, &keys.TraceGraphs},
-		{TracePathObject, &keys.TraceObject},
-		{TracePathSearch, &keys.TraceSearch},
+		{LedgerPathRecord, &keys.LedgerRecord},
+		{LedgerPathFSTree, &keys.LedgerFSTree},
+		{LedgerPathSeries, &keys.LedgerSeries},
+		{LedgerPathVector, &keys.LedgerVector},
+		{LedgerPathGraphs, &keys.LedgerGraphs},
+		{LedgerPathObject, &keys.LedgerObject},
+		{LedgerPathSearch, &keys.LedgerSearch},
 	}
-	for _, item := range tracePaths {
+	for _, item := range ledgerPaths {
 		_, priv, err := ledger.DeriveKey(seed, item.path)
 		if err != nil {
 			keys.Wipe()

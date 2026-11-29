@@ -21,7 +21,7 @@ type StoreUsage struct {
 }
 
 // StoreStats reports the database and per-store footprint. Bytes is the file
-// size; Stores covers every top-level bucket, including the trace log.
+// size; Stores covers every top-level bucket, including the ledger log.
 type StoreStats struct {
 	Path      string
 	Bytes     int64

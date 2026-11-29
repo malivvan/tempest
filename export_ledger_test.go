@@ -11,12 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type exportTraceDoc struct {
+type exportLedgerDoc struct {
 	ID   string `db:"id"`
 	Name string
 }
 
-func openExportTraceStore(t *testing.T, trace uint16) *Store {
+func openExportLedgerStore(t *testing.T, ledger uint16) *Store {
 	t.Helper()
 	ctx := context.Background()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "export.db"), 0o600, &Options{
@@ -25,8 +25,8 @@ func openExportTraceStore(t *testing.T, trace uint16) *Store {
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,
 		KDFThreads: FastKDFThreads,
-		Trace:      trace,
-		NoTrace:    trace == TraceNone,
+		Ledger:     ledger,
+		NoLedger:   ledger == LedgerNone,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -47,10 +47,10 @@ func exportKinds(t *testing.T, raw []byte) map[string]int {
 	return kinds
 }
 
-func TestExportSelectiveStoresAndTrace(t *testing.T) {
+func TestExportSelectiveStoresAndLedger(t *testing.T) {
 	ctx := context.Background()
-	src := openExportTraceStore(t, TraceRecord)
-	require.NoError(t, src.Record(nil).Save(ctx, &exportTraceDoc{ID: "a", Name: "alice"}))
+	src := openExportLedgerStore(t, LedgerRecord)
+	require.NoError(t, src.Record(nil).Save(ctx, &exportLedgerDoc{ID: "a", Name: "alice"}))
 	fsys, err := src.Fstree(nil).Open("files")
 	require.NoError(t, err)
 	file, err := fsys.Create("/note")
@@ -61,8 +61,8 @@ func TestExportSelectiveStoresAndTrace(t *testing.T) {
 
 	var all bytes.Buffer
 	_, err = Export(ctx, src, &all, ExportOptions{
-		RecordTypes:  []any{&exportTraceDoc{}},
-		IncludeTrace: true,
+		RecordTypes:   []any{&exportLedgerDoc{}},
+		IncludeLedger: true,
 	})
 	require.NoError(t, err)
 	kinds := exportKinds(t, all.Bytes())
@@ -72,7 +72,7 @@ func TestExportSelectiveStoresAndTrace(t *testing.T) {
 
 	var onlyRecord bytes.Buffer
 	_, err = Export(ctx, src, &onlyRecord, ExportOptions{
-		RecordTypes: []any{&exportTraceDoc{}},
+		RecordTypes: []any{&exportLedgerDoc{}},
 		Stores:      []string{"record"},
 	})
 	require.NoError(t, err)
@@ -81,17 +81,17 @@ func TestExportSelectiveStoresAndTrace(t *testing.T) {
 	require.Zero(t, kinds["fs.fstree"])
 	require.Zero(t, kinds["ledger.event"])
 
-	dest := openExportTraceStore(t, TraceRecord)
+	dest := openExportLedgerStore(t, LedgerRecord)
 	summary, err := Import(ctx, dest, bytes.NewReader(all.Bytes()), ImportOptions{
-		RecordTypes: []any{&exportTraceDoc{}},
+		RecordTypes: []any{&exportLedgerDoc{}},
 	})
 	require.NoError(t, err)
 	require.Positive(t, summary.Records)
-	var got exportTraceDoc
+	var got exportLedgerDoc
 	require.NoError(t, dest.Record(nil).One(ctx, "ID", "a", &got))
 	require.Equal(t, "alice", got.Name)
 
-	result, err := dest.VerifyTrace()
+	result, err := dest.VerifyLedger()
 	require.NoError(t, err)
 	require.Positive(t, result.Count)
 
@@ -102,21 +102,21 @@ func TestExportSelectiveStoresAndTrace(t *testing.T) {
 	require.Equal(t, "hello", string(data))
 }
 
-func TestImportTraceRequiresDestinationTracing(t *testing.T) {
+func TestImportLedgerRequiresDestinationLedger(t *testing.T) {
 	ctx := context.Background()
-	src := openExportTraceStore(t, TraceRecord)
-	require.NoError(t, src.Record(nil).Save(ctx, &exportTraceDoc{ID: "a"}))
+	src := openExportLedgerStore(t, LedgerRecord)
+	require.NoError(t, src.Record(nil).Save(ctx, &exportLedgerDoc{ID: "a"}))
 	var buf bytes.Buffer
 	_, err := Export(ctx, src, &buf, ExportOptions{
-		RecordTypes:  []any{&exportTraceDoc{}},
-		Stores:       []string{"record"},
-		IncludeTrace: true,
+		RecordTypes:   []any{&exportLedgerDoc{}},
+		Stores:        []string{"record"},
+		IncludeLedger: true,
 	})
 	require.NoError(t, err)
 
-	dest := openExportTraceStore(t, TraceNone)
+	dest := openExportLedgerStore(t, LedgerNone)
 	_, err = Import(ctx, dest, bytes.NewReader(buf.Bytes()), ImportOptions{
-		RecordTypes: []any{&exportTraceDoc{}},
+		RecordTypes: []any{&exportLedgerDoc{}},
 	})
 	require.ErrorIs(t, err, ErrInvalidOptions)
 }
@@ -124,7 +124,7 @@ func TestImportTraceRequiresDestinationTracing(t *testing.T) {
 func TestExportImportSelectiveDocumentation(t *testing.T) {
 	// The export header records the container version and every line is JSON.
 	ctx := context.Background()
-	src := openExportTraceStore(t, TraceNone)
+	src := openExportLedgerStore(t, LedgerNone)
 	var buf bytes.Buffer
 	_, err := Export(ctx, src, &buf, ExportOptions{})
 	require.NoError(t, err)

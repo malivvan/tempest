@@ -46,7 +46,7 @@ bucket path. Every store can also be used directly with its own `*bolt.DB`.
 - [Utilities](#utilities)
 - [Clustering](#clustering)
 - [Encryption](#encryption)
-- [Trace log](#trace-trail)
+- [Ledger](#ledger)
 - [Cross-store transactions](#cross-store-transactions)
 - [Database lifecycle](#database-lifecycle)
 - [Error handling](#error-handling)
@@ -61,11 +61,11 @@ bucket path. Every store can also be used directly with its own `*bolt.DB`.
 
 - **One file, many accounts and schemas.** Each account password derives a KEK
   that unwraps the master key; each schema's seed derives independent per-store
-  keys, and the zero value of `Options.Encrypt`/`Options.Trace` means "all".
+  keys, and the zero value of `Options.Encrypt`/`Options.Ledger` means "all".
 - **Encryption is built in, not bolted on.** XChaCha20-Poly1305 seals records,
   files, points and documents; deterministic AES-SIV keeps exact lookups working
   when keys themselves must be hidden.
-- **Tamper-evident trace log.** Optionally record every write as an Ed25519
+- **Tamper-evident ledger log.** Optionally record every write as an Ed25519
   signed, hash-linked event, so the history cannot be forged, altered or
   reordered without the store key.
 - **Context-aware.** Database operations accept `context.Context` and honor
@@ -265,9 +265,9 @@ Important properties:
 - `Username`, `Origin`, `Origins` and `Password` are the login. `KDFTime`,
   `KDFMemory` and `KDFThreads` apply only when the account is created; an
   existing account always uses its stored Argon2id costs.
-- `Encrypt` and `Trace` are per-open choices, not persisted. Their zero value
-  selects everything; use `Plaintext` to select no encryption and `NoTrace` to
-  disable tracing.
+- `Encrypt` and `Ledger` are per-open choices, not persisted. Their zero value
+  selects everything; use `Plaintext` to select no encryption and `NoLedger` to
+  disable ledger.
 - `Store.Close` flushes buffered vector writes and closes the database that
   `Open` created. It is safe to call twice, and the sub-store accessors return
   `nil` afterwards.
@@ -279,7 +279,7 @@ Important properties:
 
 `Options.Validate()` performs the checks `Open` applies when creating a store —
 password, complete and bounded Argon2id parameters, encryption-flag conflicts
-and trace flags — without touching the file. The sub-store configs expose the
+and ledger flags — without touching the file. The sub-store configs expose the
 same `Validate()`/`Normalize()` pair, and their `Open` functions use it.
 
 Use `Options{Plaintext: true}` for an unencrypted store, or select individual
@@ -462,7 +462,7 @@ Matchers include `Eq`, `StrictEq`, `Gt`, `Gte`, `Lt`, `Lte`, `In`, `Re`,
 
 With `Options.Expiry`, `SetExpiry` attaches a TTL to a record without rewriting
 it. Reads hide expired records, `record.WithExpired(ctx)` includes them for
-audit, and `SweepExpired` removes them in bounded batches per type. Expiry is a
+ledger, and `SweepExpired` removes them in bounded batches per type. Expiry is a
 per-open option: open every store that writes or reads expiring records with
 `Expiry: true`.
 
@@ -475,7 +475,7 @@ expired, err := users.SweepExpired(ctx, &User{}, time.Now(), 100)
 
 With `Options.Tombstone`, `DeleteStructWith(..., record.DeleteOptions{Soft: true})`
 hides a record without removing its bytes; `Restore` brings it back,
-`record.WithDeleted(ctx)` includes it for audit, and `PurgeDeleted` hard-deletes
+`record.WithDeleted(ctx)` includes it for ledger, and `PurgeDeleted` hard-deletes
 old tombstones. A normal `Save` or `Update` resurrects a soft-deleted record.
 
 With `Options.History`, every create, update and hard delete records a
@@ -525,7 +525,7 @@ if err != nil {
 if err := txn.Save(ctx, &record); err != nil {
 	return err
 }
-if _, err := tx.CreateBucketIfNotExists([]byte("trace")); err != nil {
+if _, err := tx.CreateBucketIfNotExists([]byte("ledger")); err != nil {
 	return err
 }
 return tx.Commit()
@@ -1280,7 +1280,7 @@ err := store.Rotate(ctx, tempest.RotateOptions{
 - The master key and every schema seed do not change, so no stored value is
   re-encrypted and all schemas stay readable.
 - Events signed before the change stay verifiable: the account keeps
-  `PreviousIdentities` and the trace verifier accepts them.
+  `PreviousIdentities` and the ledger verifier accepts them.
 - A non-administrator account cannot be rotated through this API, because its
   grant record names its identity and re-signing it needs the administrator key.
 - Rotation refuses to run while a transaction is open
@@ -1433,21 +1433,20 @@ store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
   are small and heterogeneous, and reference counting would cost more than it
   saves.
 
-## Trace log
+## Ledger
 
 tempest can record every mutating operation as a **tamper-evident, append-only
-trace log**. Each event names the account, its Ed25519 identity and the schema,
+ledger**. Each event names the account, its Ed25519 identity and the schema,
 is signed with that account identity, and is linked to its predecessor by a hash
 chain, so the history cannot be forged, altered, reordered or spliced without
 the identity key.
 
-Tracing is enabled per open with `Options.Trace`, mirroring the encryption
-flags:
+The ledger is enabled per open with `Options.Ledger`:
 
 ```go
 store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
 	Password: "correct horse battery staple",
-	Trace:    tempest.TraceAll, // or TraceRecord | TraceSeries, …
+	Ledger:    tempest.LedgerAll, // or LedgerRecord | LedgerSeries, …
 })
 if err != nil {
 	log.Fatal(err)
@@ -1455,37 +1454,37 @@ if err != nil {
 
 // … writes through the sub-stores are recorded automatically …
 
-res, err := store.VerifyTrace()
+res, err := store.VerifyLedger()
 if err != nil {
 	log.Fatal(err) // forged signature, broken link, or no trail
 }
-log.Printf("trace: %d events, tip %x", res.Count, res.Tip)
+log.Printf("ledger: %d events, tip %x", res.Count, res.Tip)
 ```
 
-`store.Trace()` returns the recorder. `ledger.QueryEvents`, `Recorder.Export`,
+`store.Ledger()` returns the recorder. `ledger.QueryEvents`, `Recorder.Export`,
 `Recorder.Prune` and `Recorder.ApplyRetention` query and bound the log; a prune
 writes an anchor so verification continues from the retained tail.
 
 | Flag | Records |
 |------|---------|
-| `TraceNone` | nothing (set `Options.NoTrace`) |
-| `TraceRecord` | `record` writes |
-| `TraceFSTree` | `fstree` writes |
-| `TraceSeries` | `series` writes |
-| `TraceVector` | `vector` writes |
-| `TraceGraphs` | `graphs` writes |
-| `TraceObject` | `object` writes |
-| `TraceSearch` | `search` writes (index create/drop, upsert, delete) |
-| `TraceAll` | every store |
+| `LedgerNone` | nothing (set `Options.NoLedger`) |
+| `LedgerRecord` | `record` writes |
+| `LedgerFSTree` | `fstree` writes |
+| `LedgerSeries` | `series` writes |
+| `LedgerVector` | `vector` writes |
+| `LedgerGraphs` | `graphs` writes |
+| `LedgerObject` | `object` writes |
+| `LedgerSearch` | `search` writes (index create/drop, upsert, delete) |
+| `LedgerAll` | every store |
 
-Trace flags are **not persisted**: they are a per-open runtime choice, so
-enabling or disabling tracing never changes the on-disk format. The zero value
-selects `TraceAll`; set `NoTrace` to disable it. The trail lives in a `ledger/`
+Ledger flags are **not persisted**: they are a per-open runtime choice, so
+enabling or disabling ledger never changes the on-disk format. The zero value
+selects `LedgerAll`; set `NoLedger` to disable it. The trail lives in a `ledger/`
 bucket in the same file, so it travels with snapshots and backups.
 
 The trail detects interior tampering but **cannot by itself detect tail
 truncation** — deleting the last N events leaves a self-consistent prefix.
-Anchor `store.Trace().Head()` out of band on a schedule to detect that. A
+Anchor `store.Ledger().Head()` out of band on a schedule to detect that. A
 verifier checks each event against the identity it names and the write grant the
 account holds, so a revoked grant makes the trail unverifiable for that identity;
 the trail proves integrity against an attacker *without* the identity key, the
@@ -1558,7 +1557,7 @@ Behaviour worth knowing:
   the transaction commits, so searches outside the transaction do not see them
   early. Points still buffered from earlier calls are flushed before the
   transaction starts.
-- **Trace after commit.** Trace events for transaction writes are collected and
+- **Ledger after commit.** Ledger events for transaction writes are collected and
   appended to the trail once the transaction commits, never from inside it.
 - **Single writer.** Write transactions are serialized. Do not start a
   transaction from inside another transaction's callback; pass `tx` down
@@ -1825,9 +1824,9 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
   entries, replayed in sequence order on import).
 - `ExportOptions.Stores` limits the export to named stores (`record`, `fstree`,
   `series`, `vector`, `search`, `graphs`, `object`, `events`); empty exports all.
-- `ExportOptions.IncludeTrace` adds the retained ledger events as
-  `ledger.event` records. Importing them requires tracing enabled on the
-  destination; the events are re-signed there, so the audit content is
+- `ExportOptions.IncludeLedger` adds the retained ledger events as
+  `ledger.event` records. Importing them requires ledger enabled on the
+  destination; the events are re-signed there, so the ledger content is
   preserved but the chain is not byte-for-byte identical.
 - Full-text export is **postings-level**: documents (id, length, term
   frequencies), posting lists, corpus statistics and the analyzer name. The
@@ -1919,7 +1918,7 @@ go test -run '^$' -bench . -benchmem ./vec ./ts
   bitemporal graph core.
 - [store/system/README.md](store/system/README.md) — the store header, KDF settings,
   flags and key derivation.
-- [store/ledger/README.md](store/ledger/README.md) — the tamper-evident trace log:
+- [store/ledger/README.md](store/ledger/README.md) — the tamper-evident ledger log:
   event model, recorded operations, threat model, and direct package use.
 - [store/README.md](store/README.md) — the process-wide database
   manager, directory layout, and password file.

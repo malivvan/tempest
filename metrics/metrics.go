@@ -1,7 +1,7 @@
 // Package metrics defines the optional observability hooks tempest uses to
-// report operation counters, latency histograms and tracing spans.
+// report operation counters, latency histograms and ledger spans.
 //
-// tempest does not depend on any metrics or tracing library. Instead it calls
+// tempest does not depend on any metrics or ledger library. Instead it calls
 // the small Observer interface defined here, and the application supplies an
 // implementation that forwards to Prometheus, OpenTelemetry, expvar, or
 // anything else. A nil Observer is valid everywhere and means "no
@@ -31,9 +31,9 @@ type Observer interface {
 	// Gauge reports the current value of the named gauge.
 	Gauge(name string, value float64, labels Labels)
 
-	// StartSpan begins a traced operation and returns a context carrying the
+	// StartSpan begins a ledgerd operation and returns a context carrying the
 	// span plus a function that ends it. The returned function must be safe
-	// to call exactly once. Implementations that do not trace may return the
+	// to call exactly once. Implementations that do not ledger may return the
 	// context unchanged and a no-op end function.
 	StartSpan(ctx context.Context, name string, labels Labels) (context.Context, func(err error))
 }

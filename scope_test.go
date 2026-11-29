@@ -27,7 +27,7 @@ func openScopeStore(t *testing.T) *Store {
 	t.Helper()
 	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "scope.db"), 0o600, &Options{
 		Password:   "scope-password",
-		NoTrace:    true,
+		NoLedger:   true,
 		Plaintext:  true,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,

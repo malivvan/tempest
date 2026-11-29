@@ -61,7 +61,7 @@ func TestSoftDeleteHidesFromEveryReadPath(t *testing.T) {
 	require.NoError(t, iter.Err())
 	require.NoError(t, iter.Close())
 
-	// Audit escape hatch.
+	// Ledger escape hatch.
 	var seen softDoc
 	require.NoError(t, store.One(WithDeleted(ctx), "ID", "a", &seen))
 	require.Equal(t, "v", seen.Value)

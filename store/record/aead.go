@@ -104,11 +104,11 @@ type Config struct {
 	// entry keeps the permissive default. Use WithSchema to append.
 	Schemas []TypeSchema
 
-	// Trace, when non-nil, receives an entry for every committed write.
-	Trace ledger.Sink
+	// Ledger, when non-nil, receives an entry for every committed write.
+	Ledger ledger.Sink
 
 	// Metrics, when non-nil, receives operation counters, transaction
-	// latencies and tracing spans. A nil Observer disables instrumentation.
+	// latencies and ledger spans. A nil Observer disables instrumentation.
 	Metrics metrics.Observer
 }
 

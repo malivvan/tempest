@@ -12,7 +12,7 @@ import (
 func newStore(t *testing.T) *vector.Store {
 	t.Helper()
 	st, err := tempest.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"), 0o600,
-		&tempest.Options{Password: "test-password", NoTrace: true})
+		&tempest.Options{Password: "test-password", NoLedger: true})
 	if err != nil {
 		t.Fatalf("tempest.Open: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestReopenAfterCloseStillSearches(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "reopen.db")
 
-	st1, err := tempest.Open(t.Context(), path, 0o600, &tempest.Options{Password: "pw", NoTrace: true})
+	st1, err := tempest.Open(t.Context(), path, 0o600, &tempest.Options{Password: "pw", NoLedger: true})
 	if err != nil {
 		t.Fatalf("tempest.Open: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestReopenAfterCloseStillSearches(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	st2, err := tempest.Open(t.Context(), path, 0o600, &tempest.Options{Password: "pw", NoTrace: true})
+	st2, err := tempest.Open(t.Context(), path, 0o600, &tempest.Options{Password: "pw", NoLedger: true})
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}

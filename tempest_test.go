@@ -41,7 +41,7 @@ func testOptions(password string) *Options {
 		KDFTime:    1,
 		KDFMemory:  8 * MiB,
 		KDFThreads: 1,
-		NoTrace:    true,
+		NoLedger:   true,
 	}
 }
 
@@ -405,7 +405,7 @@ func TestOpenAppliesDefaultLockTimeout(t *testing.T) {
 
 	// Zero Timeout selects the tempest default rather than bbolt's wait-forever.
 	start := time.Now()
-	_, err := Open(context.Background(), path, 0o600, &Options{Password: "pw", NoTrace: true})
+	_, err := Open(context.Background(), path, 0o600, &Options{Password: "pw", NoLedger: true})
 	require.ErrorIs(t, err, bolterrors.ErrTimeout)
 	require.GreaterOrEqual(t, time.Since(start), time.Second)
 }
@@ -691,20 +691,20 @@ func TestOpenNilReceiverHelpers(t *testing.T) {
 	}
 }
 
-func TestTraceTrailEndToEnd(t *testing.T) {
+func TestLedgerTrailEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "tempest-ledger.db")
 	const password = "correct horse battery staple"
 
 	opts := testOptions(password)
-	opts.NoTrace = false
-	opts.Trace = TraceAll
+	opts.NoLedger = false
+	opts.Ledger = LedgerAll
 	s, err := Open(ctx, path, 0600, opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
-	require.Equal(t, TraceAll, s.TraceFlags())
-	require.NotNil(t, s.Trace())
+	require.Equal(t, LedgerAll, s.LedgerFlags())
+	require.NotNil(t, s.Ledger())
 
 	// One write per store.
 	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
@@ -715,7 +715,7 @@ func TestTraceTrailEndToEnd(t *testing.T) {
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "a", Vector: []float32{1, 2, 3}}}))
 	require.NoError(t, col.Flush())
 
-	vfs, err := s.Fstree(nil).Open("trace_fs")
+	vfs, err := s.Fstree(nil).Open("ledger_fs")
 	require.NoError(t, err)
 	f, err := vfs.Create("blob.txt")
 	require.NoError(t, err)
@@ -723,49 +723,49 @@ func TestTraceTrailEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	res, err := s.VerifyTrace()
+	res, err := s.VerifyLedger()
 	require.NoError(t, err)
 	require.Greater(t, res.Count, uint64(0))
 	require.Len(t, res.Tip, 32)
 
 	// The tip matches the recorder's head.
-	count, tip, err := s.Trace().Head()
+	count, tip, err := s.Ledger().Head()
 	require.NoError(t, err)
 	require.Equal(t, res.Count, count)
 	require.Equal(t, res.Tip, tip)
 }
 
-func TestTraceDisabledHasNoTrail(t *testing.T) {
+func TestLedgerDisabledHasNoTrail(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "tempest-notrace.db")
+	path := filepath.Join(t.TempDir(), "tempest-noledger.db")
 
 	opts := testOptions("pw")
-	opts.NoTrace = true
+	opts.NoLedger = true
 	s, err := Open(ctx, path, 0600, opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
-	require.Equal(t, TraceNone, s.TraceFlags())
-	require.Nil(t, s.Trace())
+	require.Equal(t, LedgerNone, s.LedgerFlags())
+	require.Nil(t, s.Ledger())
 
 	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
 
-	_, err = s.VerifyTrace()
+	_, err = s.VerifyLedger()
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 
-func TestTraceWrongPasswordIsRejectedOnOpen(t *testing.T) {
+func TestLedgerWrongPasswordIsRejectedOnOpen(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "tempest-trace-pw.db")
+	path := filepath.Join(t.TempDir(), "tempest-ledger-pw.db")
 
 	opts := testOptions("right")
-	opts.Trace = TraceRecord
+	opts.Ledger = LedgerRecord
 	s, err := Open(ctx, path, 0600, opts)
 	require.NoError(t, err)
 	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
 	require.NoError(t, s.Close())
 
-	// The trace signing keys derive from the same seed as the encryption keys,
+	// The ledger signing keys derive from the same seed as the encryption keys,
 	// so a wrong password is caught by the canary at Open. Verification is
 	// therefore never reachable with a key that could not have signed the
 	// trail: a wrong password cannot even open the store.
@@ -917,9 +917,9 @@ func TestOptionsValidate(t *testing.T) {
 	unknownEnc.Encrypt = 1 << 15
 	require.ErrorIs(t, unknownEnc.Validate(), ErrInvalidOptions)
 
-	unknownTrace := testOptions("pw")
-	unknownTrace.Trace = 1 << 15
-	require.ErrorIs(t, unknownTrace.Validate(), ErrInvalidOptions)
+	unknownLedger := testOptions("pw")
+	unknownLedger.Ledger = 1 << 15
+	require.ErrorIs(t, unknownLedger.Validate(), ErrInvalidOptions)
 
 	beyondLimits := testOptions("pw")
 	beyondLimits.KDFTime = system.MaxKDFTime + 1
@@ -930,9 +930,9 @@ func TestOptionsValidate(t *testing.T) {
 	require.NoError(t, plaintext.Validate())
 }
 
-func TestOpenRejectsUnknownTraceFlags(t *testing.T) {
+func TestOpenRejectsUnknownLedgerFlags(t *testing.T) {
 	opts := testOptions("pw")
-	opts.Trace = 1 << 15
+	opts.Ledger = 1 << 15
 	_, err := Open(context.Background(), filepath.Join(t.TempDir(), "tempest.db"), 0o600, opts)
 	require.ErrorIs(t, err, ErrInvalidOptions)
 }
@@ -999,8 +999,8 @@ func TestFSSessionSurvivesReopen(t *testing.T) {
 	_ = ctx
 }
 
-// traceEventStores returns the store name of every event in the trace chain.
-func traceEventStores(t *testing.T, s *Store) []string {
+// ledgerEventStores returns the store name of every event in the ledger chain.
+func ledgerEventStores(t *testing.T, s *Store) []string {
 	t.Helper()
 	var stores []string
 	err := s.bs.View(func(tx *bolt.Tx) error {
@@ -1014,7 +1014,7 @@ func traceEventStores(t *testing.T, s *Store) []string {
 		}
 		return events.ForEach(func(_, v []byte) error {
 			if len(v) < ed25519.SignatureSize {
-				return errors.New("truncated trace event")
+				return errors.New("truncated ledger event")
 			}
 			var ev ledger.Event
 			if err := json.Unmarshal(v[:len(v)-ed25519.SignatureSize], &ev); err != nil {
@@ -1028,14 +1028,14 @@ func traceEventStores(t *testing.T, s *Store) []string {
 	return stores
 }
 
-// TestTraceAllIncludesSearch proves TraceAll derives and verifies the search
-// signing key and that search writes reach the trace chain.
-func TestTraceAllIncludesSearch(t *testing.T) {
+// TestLedgerAllIncludesSearch proves LedgerAll derives and verifies the search
+// signing key and that search writes reach the ledger chain.
+func TestLedgerAllIncludesSearch(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("pw")
-	opts.NoTrace = false
-	opts.Trace = TraceAll
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "trace-search.db"), 0o600, opts)
+	opts.NoLedger = false
+	opts.Ledger = LedgerAll
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "ledger-search.db"), 0o600, opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -1043,23 +1043,23 @@ func TestTraceAllIncludesSearch(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "alpha beta"))
 
-	res, err := s.VerifyTrace()
+	res, err := s.VerifyLedger()
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, res.Count, uint64(2))
 
-	stores := traceEventStores(t, s)
+	stores := ledgerEventStores(t, s)
 	require.Contains(t, stores, ledger.StoreSearch)
 }
 
-// TestTraceAllCoversEveryStore performs one representative write in each
-// sub-store and proves TraceAll produced a verifiable event for every one of
+// TestLedgerAllCoversEveryStore performs one representative write in each
+// sub-store and proves LedgerAll produced a verifiable event for every one of
 // them, including the search store.
-func TestTraceAllCoversEveryStore(t *testing.T) {
+func TestLedgerAllCoversEveryStore(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("pw")
-	opts.NoTrace = false
-	opts.Trace = TraceAll
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "trace-every-store.db"), 0o600, opts)
+	opts.NoLedger = false
+	opts.Ledger = LedgerAll
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "ledger-every-store.db"), 0o600, opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -1091,16 +1091,16 @@ func TestTraceAllCoversEveryStore(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "alpha"))
 
-	res, err := s.VerifyTrace()
+	res, err := s.VerifyLedger()
 	require.NoError(t, err)
 	require.Greater(t, res.Count, uint64(0))
 
-	stores := traceEventStores(t, s)
+	stores := ledgerEventStores(t, s)
 	require.Equal(t, int(res.Count), len(stores))
 	for _, want := range []string{
 		ledger.StoreRecord, ledger.StoreFSTree, ledger.StoreSeries, ledger.StoreVector,
 		ledger.StoreGraphs, ledger.StoreObject, ledger.StoreSearch,
 	} {
-		require.Contains(t, stores, want, "no trace event for store %q", want)
+		require.Contains(t, stores, want, "no ledger event for store %q", want)
 	}
 }

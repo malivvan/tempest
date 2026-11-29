@@ -53,9 +53,9 @@ type Store struct {
 	// rotation can swap the keys while readers are serving queries.
 	enc atomic.Pointer[encState]
 
-	// trace receives an entry for every committed write, or nil when the store
-	// was opened without trace. It is set once at Open and never mutated.
-	trace ledger.Sink
+	// ledger receives an entry for every committed write, or nil when the store
+	// was opened without ledger. It is set once at Open and never mutated.
+	ledger ledger.Sink
 
 	// obs receives operation metrics and spans, or nil when the store was
 	// opened without instrumentation. It is set once at Open and never
@@ -86,14 +86,14 @@ func (s *Store) update(fn func(*bolt.Tx) error) error {
 	return s.b.Update(fn)
 }
 
-// SetTraceSink replaces the sink that receives committed-write events and
+// SetLedgerSink replaces the sink that receives committed-write events and
 // returns the receiver. It is intended for a transaction-bound view created by
 // WithTransaction: the view stages events and the transaction owner records
 // them after it commits. It must not be called concurrently with writes on the
 // same Store.
-func (s *Store) SetTraceSink(sink ledger.Sink) *Store {
+func (s *Store) SetLedgerSink(sink ledger.Sink) *Store {
 	if s != nil {
-		s.trace = sink
+		s.ledger = sink
 	}
 	return s
 }
@@ -112,20 +112,20 @@ func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
 		base:   s.rootStore(),
 		root:   cloneRoot(s.root),
 		series: make(map[string]*Series),
-		trace:  s.trace,
+		ledger: s.ledger,
 		obs:    s.obs,
 	}
 	return bound
 }
 
-// traceEntry records one committed write in the store's trace log. It is a
-// no-op when the store has no trace sink. Digest is the SHA-256 of the written
+// ledgerEntry records one committed write in the store's ledger log. It is a
+// no-op when the store has no ledger sink. Digest is the SHA-256 of the written
 // payload, or nil for deletes.
-func (s *Store) traceEntry(op, series string, digest []byte) error {
-	if s == nil || s.trace == nil {
+func (s *Store) ledgerEntry(op, series string, digest []byte) error {
+	if s == nil || s.ledger == nil {
 		return nil
 	}
-	return s.trace.Record(ledger.Entry{
+	return s.ledger.Record(ledger.Entry{
 		Store:  ledger.StoreSeries,
 		Op:     op,
 		Entity: series,
@@ -211,7 +211,7 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		base:   s.rootStore(),
 		root:   root,
 		series: make(map[string]*Series),
-		trace:  s.trace,
+		ledger: s.ledger,
 		obs:    s.obs,
 	}
 }
@@ -501,7 +501,7 @@ func (s *Store) DeleteSeries(ctx context.Context, name string) error {
 	}
 	s.mu.Unlock()
 
-	if err := s.traceEntry("delete_series", name, nil); err != nil {
+	if err := s.ledgerEntry("delete_series", name, nil); err != nil {
 		return err
 	}
 	return nil

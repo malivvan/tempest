@@ -14,21 +14,21 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-type traceUser struct {
+type ledgerUser struct {
 	ID   string `db:"id"`
 	Name string `db:"index"`
 }
 
-func (traceUser) TempestBucketName() string { return "trace_users" }
+func (ledgerUser) TempestBucketName() string { return "ledger_users" }
 
-// traceSeed is a fixed 32-byte seed so the derived key is deterministic.
-func traceSeed() []byte {
+// ledgerSeed is a fixed 32-byte seed so the derived key is deterministic.
+func ledgerSeed() []byte {
 	return []byte("000102030405060708090a0b0c0d0e0f")
 }
 
-func openTraceed(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
+func openLedgered(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	t.Helper()
-	pub, priv, err := ledger.DeriveKey(traceSeed(), "m/0'")
+	pub, priv, err := ledger.DeriveKey(ledgerSeed(), "m/0'")
 	require.NoError(t, err)
 
 	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "ledger.db"), 0o600, &bolt.Options{Timeout: time.Second})
@@ -36,16 +36,16 @@ func openTraceed(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	t.Cleanup(func() { _ = bdb.Close() })
 
 	rec := ledger.NewRecorder(bdb, priv, "test", "default")
-	st, err := Open(context.Background(), bdb, Config{Trace: rec})
+	st, err := Open(context.Background(), bdb, Config{Ledger: rec})
 	require.NoError(t, err)
 	return st, bdb, pub
 }
 
-func TestTraceRecordsStructWrites(t *testing.T) {
-	st, bdb, _ := openTraceed(t)
+func TestLedgerRecordsStructWrites(t *testing.T) {
+	st, bdb, _ := openLedgered(t)
 	ctx := context.Background()
 
-	u := traceUser{ID: "u1", Name: "alice"}
+	u := ledgerUser{ID: "u1", Name: "alice"}
 	require.NoError(t, st.Save(ctx, &u))
 	u.Name = "bob"
 	require.NoError(t, st.Update(ctx, &u))
@@ -57,8 +57,8 @@ func TestTraceRecordsStructWrites(t *testing.T) {
 	require.Equal(t, uint64(4), res.Count)
 }
 
-func TestTraceRecordsKeyValueWrites(t *testing.T) {
-	st, bdb, _ := openTraceed(t)
+func TestLedgerRecordsKeyValueWrites(t *testing.T) {
+	st, bdb, _ := openLedgered(t)
 	ctx := context.Background()
 
 	require.NoError(t, st.Set(ctx, "cfg", "k", "v"))
@@ -70,26 +70,26 @@ func TestTraceRecordsKeyValueWrites(t *testing.T) {
 	require.Equal(t, uint64(3), res.Count)
 }
 
-func TestTraceDisabledRecordsNothing(t *testing.T) {
-	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "notrace.db"), 0o600, &bolt.Options{Timeout: time.Second})
+func TestLedgerDisabledRecordsNothing(t *testing.T) {
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "noledger.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bdb.Close() })
 
 	st, err := Open(context.Background(), bdb, Config{})
 	require.NoError(t, err)
 
-	u := traceUser{ID: "u1", Name: "alice"}
+	u := ledgerUser{ID: "u1", Name: "alice"}
 	require.NoError(t, st.Save(context.Background(), &u))
 
 	_, err = ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return false })
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 
-func TestTraceDigestMatchesPayload(t *testing.T) {
-	st, bdb, _ := openTraceed(t)
+func TestLedgerDigestMatchesPayload(t *testing.T) {
+	st, bdb, _ := openLedgered(t)
 	ctx := context.Background()
 
-	u := traceUser{ID: "u1", Name: "alice"}
+	u := ledgerUser{ID: "u1", Name: "alice"}
 	require.NoError(t, st.Save(ctx, &u))
 
 	var ev ledger.Event
@@ -100,7 +100,7 @@ func TestTraceDigestMatchesPayload(t *testing.T) {
 		return json.Unmarshal(encoded, &ev)
 	}))
 	require.Equal(t, "save", ev.Op)
-	require.Equal(t, "trace_users:u1", ev.Entity)
+	require.Equal(t, "ledger_users:u1", ev.Entity)
 	require.Len(t, ev.Digest, 32)
 
 	// The recorded digest is the SHA-256 of the codec-encoded record.
@@ -109,10 +109,10 @@ func TestTraceDigestMatchesPayload(t *testing.T) {
 	require.Equal(t, digestOf(raw), ev.Digest)
 }
 
-// Rule: Set and SetBytes are distinguishable in the trace log even though
+// Rule: Set and SetBytes are distinguishable in the ledger log even though
 // they share the write path.
-func TestTraceSetOperationNames(t *testing.T) {
-	st, bdb, _ := openTraceed(t)
+func TestLedgerSetOperationNames(t *testing.T) {
+	st, bdb, _ := openLedgered(t)
 	ctx := context.Background()
 
 	require.NoError(t, st.Set(ctx, "cfg", "typed", "v"))

@@ -95,9 +95,9 @@ type Store struct {
 	// adoption of the new key state.
 	rotMu sync.RWMutex
 
-	// trace receives an entry for every committed write, or nil when the store
-	// was opened without trace. It is set once at Open and never mutated.
-	trace ledger.Sink
+	// ledger receives an entry for every committed write, or nil when the store
+	// was opened without ledger. It is set once at Open and never mutated.
+	ledger ledger.Sink
 
 	// obs receives operation metrics and spans, or nil when the store was
 	// opened without instrumentation. It is set once at Open and never
@@ -105,14 +105,14 @@ type Store struct {
 	obs metrics.Observer
 }
 
-// traceEntry records one committed write in the store's trace log. It is a
-// no-op when the store has no trace sink. Digest is the SHA-256 of the written
+// ledgerEntry records one committed write in the store's ledger log. It is a
+// no-op when the store has no ledger sink. Digest is the SHA-256 of the written
 // payload, or nil for deletes.
-func (s *Store) traceEntry(op, collection string, digest []byte) error {
-	if s == nil || s.trace == nil {
+func (s *Store) ledgerEntry(op, collection string, digest []byte) error {
+	if s == nil || s.ledger == nil {
 		return nil
 	}
-	return s.trace.Record(ledger.Entry{
+	return s.ledger.Record(ledger.Entry{
 		Store:  ledger.StoreVector,
 		Op:     op,
 		Entity: collection,
@@ -227,21 +227,21 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		dropped:     make(map[string]struct{}),
 		quantizer:   owner.quantizer,
 		useQuant:    owner.useQuant,
-		trace:       owner.trace,
+		ledger:      owner.ledger,
 		obs:         owner.obs,
 	}
 	owner.views[key] = view
 	return view
 }
 
-// SetTraceSink replaces the sink that receives committed-write events and
+// SetLedgerSink replaces the sink that receives committed-write events and
 // returns the receiver. It is intended for a transaction-bound view created by
 // WithTransaction: the view stages events and the transaction owner records
 // them after it commits. It must not be called concurrently with writes on the
 // same Store.
-func (s *Store) SetTraceSink(sink ledger.Sink) *Store {
+func (s *Store) SetLedgerSink(sink ledger.Sink) *Store {
 	if s != nil {
-		s.trace = sink
+		s.ledger = sink
 	}
 	return s
 }
@@ -267,7 +267,7 @@ func (s *Store) WithTransaction(tx *bbolt.Tx) *Store {
 		useQuant:    s.useQuant,
 		collections: make(map[string]*Collection),
 		dropped:     make(map[string]struct{}),
-		trace:       s.trace,
+		ledger:      s.ledger,
 		obs:         s.obs,
 	}
 	bound.ownsDB.Store(false)
@@ -551,7 +551,7 @@ func Open(ctx context.Context, bdb *bbolt.DB, cfg Config) (*Store, error) {
 		useQuant:    cfg.UseQuant,
 		root:        cfg.Root,
 		collections: make(map[string]*Collection),
-		trace:       cfg.Trace,
+		ledger:      cfg.Ledger,
 		obs:         cfg.Metrics,
 	}
 	store.enc.Store(enc)
@@ -898,7 +898,7 @@ func (s *Store) EnsureCollection(colName string) error {
 	}); err != nil {
 		return err
 	}
-	return s.traceEntry("create_collection", colName, nil)
+	return s.ledgerEntry("create_collection", colName, nil)
 }
 
 // UpsertPoints saves or updates a batch of points to disk. Points are encoded
@@ -982,7 +982,7 @@ func (s *Store) UpsertPoints(colName string, points []PointStruct) error {
 	}); err != nil {
 		return err
 	}
-	return s.traceEntry("upsert", colName, digestOf(encodePointsDigest(points)))
+	return s.ledgerEntry("upsert", colName, digestOf(encodePointsDigest(points)))
 }
 
 // Collection returns the live, in-memory collection for name, loading it from
@@ -1258,7 +1258,7 @@ func (s *Store) SaveCollectionMeta(name string, meta CollectionMeta) error {
 		return err
 	}
 	raw, _ := json.Marshal(meta)
-	return s.traceEntry("save_collection_meta", name, digestOf(raw))
+	return s.ledgerEntry("save_collection_meta", name, digestOf(raw))
 }
 
 // LoadCollectionMeta retrieves collection metadata from the special bucket.
@@ -1378,7 +1378,7 @@ func (s *Store) DeletePoints(colName string, ids []string) error {
 	}); err != nil {
 		return err
 	}
-	return s.traceEntry("delete", colName, nil)
+	return s.ledgerEntry("delete", colName, nil)
 }
 
 // DropCollection removes a collection and its metadata from the storage.
@@ -1425,5 +1425,5 @@ func (s *Store) DropCollection(name string) error {
 		}
 		s.dropped[name] = struct{}{}
 	}
-	return s.traceEntry("drop_collection", name, nil)
+	return s.ledgerEntry("drop_collection", name, nil)
 }

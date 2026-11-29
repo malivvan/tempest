@@ -117,20 +117,20 @@ func (s *Store) TouchChange(ctx context.Context, c Change) {
 	s.emitChange(c)
 }
 
-// traceEntry records one committed write in the store's trace log. It is a
-// no-op when the store has no trace sink. Digest is the SHA-256 of the written
+// ledgerEntry records one committed write in the store's ledger log. It is a
+// no-op when the store has no ledger sink. Digest is the SHA-256 of the written
 // payload, or nil for deletes. A sink error is returned so the caller can
 // surface it; the data write has already committed at that point.
 //
 // Internal bookkeeping (the version record in __database and per-bucket
 // metadata) is not an application write and is never recorded.
-func (n *node) traceEntry(op, entity string, digest []byte) error {
+func (n *node) ledgerEntry(op, entity string, digest []byte) error {
 	if n == nil || n.s == nil {
 		return nil
 	}
-	sink := n.trace
+	sink := n.ledger
 	if sink == nil {
-		sink = n.s.trace
+		sink = n.s.ledger
 	}
 	if sink == nil {
 		return nil
@@ -138,27 +138,27 @@ func (n *node) traceEntry(op, entity string, digest []byte) error {
 	return sink.Record(ledger.Entry{
 		Store:  ledger.StoreRecord,
 		Op:     op,
-		Entity: n.traceEntity(entity),
+		Entity: n.ledgerEntity(entity),
 		Digest: digest,
 	})
 }
 
-// traceEntryBucket is like traceEntry but skips the reserved internal buckets,
+// ledgerEntryBucket is like ledgerEntry but skips the reserved internal buckets,
 // so opening a store (which writes the version record) leaves no event.
-func (n *node) traceEntryBucket(op, bucketName, entity string, digest []byte) error {
+func (n *node) ledgerEntryBucket(op, bucketName, entity string, digest []byte) error {
 	if isInternalBucket(bucketName) {
 		return nil
 	}
-	return n.traceEntry(op, entity, digest)
+	return n.ledgerEntry(op, entity, digest)
 }
 
 func isInternalBucket(name string) bool {
 	return name == databaseInfo || name == metadataBucket
 }
 
-// traceEntity prefixes the bucket path so an event identifies the node the
+// ledgerEntity prefixes the bucket path so an event identifies the node the
 // write landed on, matching the Change.Path convention.
-func (n *node) traceEntity(entity string) string {
+func (n *node) ledgerEntity(entity string) string {
 	path := n.Bucket()
 	if len(path) == 0 {
 		return entity
@@ -180,14 +180,14 @@ func digestOf(data []byte) []byte {
 	return sum[:]
 }
 
-// traceRecordStruct records a committed struct write. The digest is the
+// ledgerRecordStruct records a committed struct write. The digest is the
 // SHA-256 of the codec-encoded record, matching what is stored.
-func (n *node) traceRecordStruct(op string, cfg *structConfig, data any) error {
-	if n == nil || n.s == nil || n.s.trace == nil {
+func (n *node) ledgerRecordStruct(op string, cfg *structConfig, data any) error {
+	if n == nil || n.s == nil || n.s.ledger == nil {
 		return nil
 	}
 	// Digest what the store keeps: a sealed field is a marker, never plaintext.
-	prepared, err := n.traceFieldValue(data)
+	prepared, err := n.ledgerFieldValue(data)
 	if err != nil {
 		return nil
 	}
@@ -199,5 +199,5 @@ func (n *node) traceRecordStruct(op string, cfg *structConfig, data any) error {
 	if cfg.ID != nil {
 		id = fmt.Sprint(cfg.ID.Value.Interface())
 	}
-	return n.traceEntry(op, cfg.Name+":"+id, digestOf(raw))
+	return n.ledgerEntry(op, cfg.Name+":"+id, digestOf(raw))
 }

@@ -146,20 +146,20 @@ func TestRotateCancelLeavesOldUsable(t *testing.T) {
 	verifyRotateStore(t, reopened)
 }
 
-func TestRotateTraceVerifies(t *testing.T) {
+func TestRotateLedgerVerifies(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "rotate-trace.db")
+	path := filepath.Join(t.TempDir(), "rotate-ledger.db")
 	store, err := Open(ctx, path, 0o600, &Options{
 		Password:   "pw",
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,
 		KDFThreads: FastKDFThreads,
-		Trace:      TraceAll,
+		Ledger:     LedgerAll,
 	})
 	require.NoError(t, err)
 	seedRotateStore(t, store)
 
-	before, err := store.VerifyTrace()
+	before, err := store.VerifyLedger()
 	require.NoError(t, err)
 	require.Positive(t, before.Count)
 
@@ -167,14 +167,14 @@ func TestRotateTraceVerifies(t *testing.T) {
 
 	// The retained events keep their signed bytes, so the chain and the tip are
 	// unchanged and verify under the new keys.
-	after, err := store.VerifyTrace()
+	after, err := store.VerifyLedger()
 	require.NoError(t, err)
 	require.Equal(t, before.Count, after.Count)
 	require.Equal(t, before.Tip, after.Tip)
 
 	// Writes after the rotation sign with the new keys and still verify.
 	require.NoError(t, store.Record(nil).Save(ctx, &statsDoc{ID: "b", Body: "after"}))
-	afterWrite, err := store.VerifyTrace()
+	afterWrite, err := store.VerifyLedger()
 	require.NoError(t, err)
 	require.Greater(t, afterWrite.Count, after.Count)
 }

@@ -105,16 +105,16 @@ type Config struct {
 	CompressLevel int
 	MinCompress   int
 
-	// Trace, when non-nil, receives one sink entry per appended frame.
-	Trace TraceSink
+	// Ledger, when non-nil, receives one sink entry per appended frame.
+	Ledger LedgerSink
 
 	// Metrics, when non-nil, receives operation counters.
 	Metrics metrics.Observer
 }
 
-// TraceSink receives a digest for every appended entry. It matches the root
+// LedgerSink receives a digest for every appended entry. It matches the root
 // package's ledger sink without making this package depend on it.
-type TraceSink interface {
+type LedgerSink interface {
 	Record(logName string, seq uint64, digest uint32)
 }
 
@@ -127,12 +127,12 @@ func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
 
 // Store owns the event-stream buckets of one database.
 type Store struct {
-	db    *bolt.DB
-	tx    *bolt.Tx
-	root  [][]byte
-	enc   *encState
-	trace TraceSink
-	obs   metrics.Observer
+	db     *bolt.DB
+	tx     *bolt.Tx
+	root   [][]byte
+	enc    *encState
+	ledger LedgerSink
+	obs    metrics.Observer
 
 	mu     sync.RWMutex
 	closed bool
@@ -160,11 +160,11 @@ func Open(ctx context.Context, db *bolt.DB, cfg Config) (*Store, error) {
 		return nil, err
 	}
 	return &Store{
-		db:    db,
-		root:  cloneRoot(cfg.Root),
-		enc:   enc,
-		trace: cfg.Trace,
-		obs:   cfg.Metrics,
+		db:     db,
+		root:   cloneRoot(cfg.Root),
+		enc:    enc,
+		ledger: cfg.Ledger,
+		obs:    cfg.Metrics,
 	}, nil
 }
 
@@ -199,12 +199,12 @@ func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
 		return nil
 	}
 	return &Store{
-		db:    s.db,
-		tx:    tx,
-		root:  cloneRoot(s.root),
-		enc:   s.enc,
-		trace: s.trace,
-		obs:   s.obs,
+		db:     s.db,
+		tx:     tx,
+		root:   cloneRoot(s.root),
+		enc:    s.enc,
+		ledger: s.ledger,
+		obs:    s.obs,
 	}
 }
 
@@ -504,8 +504,8 @@ func (l *Stream) Append(ctx context.Context, payload []byte, opts AppendOptions)
 	if err != nil {
 		return 0, err
 	}
-	if s.trace != nil {
-		s.trace.Record(l.name, seq, crc32.ChecksumIEEE(payload))
+	if s.ledger != nil {
+		s.ledger.Record(l.name, seq, crc32.ChecksumIEEE(payload))
 	}
 	return seq, nil
 }

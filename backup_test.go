@@ -219,19 +219,19 @@ func TestBackupUnderConcurrentWrites(t *testing.T) {
 	require.Equal(t, info.SHA256, verified.SHA256)
 }
 
-func TestObjectStoreTraceAndBackup(t *testing.T) {
+func TestObjectStoreLedgerAndBackup(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "object.db")
 	opts := testOptions("object-password")
-	opts.NoTrace = false
-	opts.Trace = TraceObject
+	opts.NoLedger = false
+	opts.Ledger = LedgerObject
 	store, err := Open(ctx, path, 0o600, opts)
 	require.NoError(t, err)
 	defer mustClose(t, store)
 
 	_, err = store.Objects(nil).Put(ctx, "bucket", "a.txt", strings.NewReader("alpha"), 5, "")
 	require.NoError(t, err)
-	res, err := store.VerifyTrace()
+	res, err := store.VerifyLedger()
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, res.Count, uint64(1))
 
@@ -249,12 +249,12 @@ func TestObjectStoreTraceAndBackup(t *testing.T) {
 	require.Equal(t, "alpha", string(body))
 }
 
-func TestGraphsStoreTraceAndBackup(t *testing.T) {
+func TestGraphsStoreLedgerAndBackup(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "graphs.db")
 	opts := testOptions("graph-password")
-	opts.NoTrace = false
-	opts.Trace = TraceGraphs
+	opts.NoLedger = false
+	opts.Ledger = LedgerGraphs
 	store, err := Open(ctx, path, 0o600, opts)
 	require.NoError(t, err)
 	defer mustClose(t, store)
@@ -265,7 +265,7 @@ func TestGraphsStoreTraceAndBackup(t *testing.T) {
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "b", Type: "person"}))
 	require.NoError(t, g.UpsertEdge(ctx, &graphs.Edge{ID: "e", From: "a", To: "b"}))
 
-	res, err := store.VerifyTrace()
+	res, err := store.VerifyLedger()
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, res.Count, uint64(3))
 

@@ -311,11 +311,11 @@ func (im *importer) applyLedgerEvent(rec exportRecord) error {
 	if im.dryRun {
 		return nil
 	}
-	if im.dest.trace == nil {
-		return fmt.Errorf("%w: destination tracing is disabled", ErrInvalidOptions)
+	if im.dest.ledger == nil {
+		return fmt.Errorf("%w: destination ledger is disabled", ErrInvalidOptions)
 	}
 	event := rec.Event
-	return im.dest.trace.Record(ledger.Entry{
+	return im.dest.ledger.Record(ledger.Entry{
 		Store:  event.Store,
 		Op:     event.Op,
 		Entity: event.Entity,

@@ -173,7 +173,7 @@ func (idx *Index) SetExpiry(ctx context.Context, id string, at time.Time) error 
 	}); err != nil {
 		return err
 	}
-	return idx.store.traceEntry("expiry", idx.name+":"+id, nil)
+	return idx.store.ledgerEntry("expiry", idx.name+":"+id, nil)
 }
 
 // Expiry returns a document's stored expiry.

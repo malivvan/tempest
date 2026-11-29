@@ -23,7 +23,7 @@ separate `docs/` tree.
 | `.../store/vector/hnsw/heap` | The heap used on the HNSW search hot path. |
 | `.../store/vector/doc` | Document-oriented facade over `vector`: id, content, embedding and string metadata; the collection dimension is taken from the first upsert. |
 | `.../metrics` | Dependency-free observer interface and nil-safe metric helpers used by every store; a nil observer means no instrumentation. |
-| `.../store/ledger` | Tamper-evident, append-only trace log: signed, hash-linked events for every store write (record, file, series, vector, graphs, object, search), encoded with the package's deterministic JSON encoder. |
+| `.../store/ledger` | Tamper-evident, append-only ledger log: signed, hash-linked events for every store write (record, file, series, vector, graphs, object, search), encoded with the package's deterministic JSON encoder. |
 | `.../cluster` | Raft-backed cluster replication of a whole store: replicated command facades, snapshots, and the bolt-backed raft log/stable store it persists with (no raft-boltdb dependency). Reads default to the local replica; `ReadBarrier`/`Query` add `ReadIndex`/`ReadLeader`, which require the leader, confirm leadership with a quorum round-trip and wait for the entries committed before the read to be applied. |
 | `.../store/events` | Append-only, sequenced event-stream store: named streams of framed entries with gap-free sequence numbers, replay from an acknowledged position, trimming, polling subscriptions, a sealed canary and rotation. |
 | `.../store/queues` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
@@ -62,7 +62,7 @@ graphs/                    property-graph store root bucket
 object/                    flat object store root bucket
 events/                    append-only event-stream store root bucket
 queues/                    durable job and lease registry root bucket
-ledger/                    trace log (created only when tracing is enabled)
+ledger/                    ledger log (created only when ledger is enabled)
 ```
 
 The names come from the `internal` registry (`internal.RECORD`,
@@ -128,7 +128,7 @@ __database/
   policy set returns `ErrPolicyConflict` (there is no in-place re-policy). The
   ledger digest is computed from the policy-applied form — redacted values as
   stored, sealed fields as a stable marker — so a sealed plaintext never reaches
-  the trace. A store without policies keeps its byte-identical layout.
+  the ledger. A store without policies keeps its byte-identical layout.
 
 - `__database` holds the on-disk version and, when encryption is enabled, the
   `DENC` marker with its canary. Unknown versions return
@@ -190,7 +190,7 @@ system/schemas/<name>         master-sealed: wrapped seed, attestation key, path
   conventional roots when it has none.
 - Grants are one record per account, sealed with the master and signed by the
   administrator identity key. `Session.CanRead`/`CanWrite` consult them, and
-  the trace verifier treats a write grant as a requirement.
+  the ledger verifier treats a write grant as a requirement.
 - Crypto-shredding is `system.DropSchema(name, shred: true)`: it destroys the
   wrapped seed and keeps a tombstone that refuses the name. Without `shred` the
   record is deleted and the name may be reused; the caller removes the data.
@@ -600,7 +600,7 @@ removed, and the code constants and tag parsing live in the package).
 encoder shares:
 
 - map keys are written in sorted order, so a value encodes deterministically.
-  That is what keeps trace digests, exports and payload comparisons stable.
+  That is what keeps ledger digests, exports and payload comparisons stable.
 - the `json` struct tag is the fallback field name (a `msgp` tag wins when
   present), so a type carries one set of tags.
 - the profile is re-applied after every encoder/decoder `Reset`: a reset clears
@@ -690,9 +690,9 @@ bbolt provides one writer and many readers, and tempest follows that model:
   optional `tx` field: when set, their `view`/`update` helpers execute against it instead of
   opening a managed transaction, and `WithTransaction` builds the bound view
   without tracking it in the parent. Rotation is rejected on a bound store
-  (`ErrInTransaction`). Trace events cannot be recorded inside the transaction
+  (`ErrInTransaction`). Ledger events cannot be recorded inside the transaction
   (the recorder opens its own write transaction), so bound views receive a
-  collecting sink and the root replays it after commit; `record.AttachWithTrace`
+  collecting sink and the root replays it after commit; `record.AttachWithLedger`
   provides the same for the record store. `vector` stages writes in its bound
   view and calls `AdoptTransaction` after commit to install the updated
   in-memory indexes, so no point is re-read. Write transactions are serialized
@@ -774,8 +774,8 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
 - `vector.Collection.Upsert` acknowledges points that are still buffered in
   memory. They are durable after `Flush`, the flush threshold, or `Close`, not
   before. Callers that must not lose an acknowledged point flush explicitly.
-- Trace events are written in their own transaction after the data commit, so a
-  crash can leave a committed write without its trace event.
+- Ledger events are written in their own transaction after the data commit, so a
+  crash can leave a committed write without its ledger event.
 - bbolt does not fsync the parent directory when it creates a new database file.
   A crash immediately after the very first `Open` can lose the directory entry
   (and with it a store that was only just created).
@@ -984,7 +984,7 @@ Platform summary:
   its logical root.
 - Permissions are advisory: enforcement depends on the backend. Do not rely on
   `Chmod` for isolation.
-- The abstraction layer does not encrypt data and does not trace operations.
+- The abstraction layer does not encrypt data and does not ledger operations.
   Encryption belongs to the tempest stores (`record`, `fstree`, `series`, `vector`); the
   `blobutil` layer must remain a transparent pass-through.
 - Apply resource limits where untrusted paths or sizes are accepted; do not log

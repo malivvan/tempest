@@ -87,13 +87,13 @@ func DeriveSchema(seed []byte, name string, path [][]byte) (*Schema, error) {
 		s.keys[store] = key
 	}
 
-	set(internal.RECORD, keys.Record, keys.TraceRecord)
-	set(internal.FSTREE, keys.FSTree, keys.TraceFSTree)
-	set(internal.SERIES, keys.Series, keys.TraceSeries)
-	set(internal.VECTOR, keys.Vector, keys.TraceVector)
-	set(internal.SEARCH, keys.Search, keys.TraceSearch)
-	set(internal.GRAPHS, keys.Graphs, keys.TraceGraphs)
-	set(internal.OBJECT, keys.Object, keys.TraceObject)
+	set(internal.RECORD, keys.Record, keys.LedgerRecord)
+	set(internal.FSTREE, keys.FSTree, keys.LedgerFSTree)
+	set(internal.SERIES, keys.Series, keys.LedgerSeries)
+	set(internal.VECTOR, keys.Vector, keys.LedgerVector)
+	set(internal.SEARCH, keys.Search, keys.LedgerSearch)
+	set(internal.GRAPHS, keys.Graphs, keys.LedgerGraphs)
+	set(internal.OBJECT, keys.Object, keys.LedgerObject)
 	set(internal.EVENTS, keys.Events, nil)
 	set(internal.QUEUES, keys.Queues, nil)
 

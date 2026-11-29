@@ -149,8 +149,8 @@ type Config struct {
 	// default.
 	EncryptTokens bool
 
-	// Trace, when non-nil, receives one entry per committed index write.
-	Trace ledger.Sink
+	// Ledger, when non-nil, receives one entry per committed index write.
+	Ledger ledger.Sink
 
 	// Compress Zstd-compresses documents, posting lists and index metadata on
 	// the plaintext side of encryption. Term keys are never compressed. It is a
@@ -177,11 +177,11 @@ type Store struct {
 	tx *bolt.Tx
 	// base points at the store this value is a rooted view of, or nil for a
 	// store returned by Open. Views share the handle and encryption state.
-	base  *Store
-	root  [][]byte
-	enc   atomic.Pointer[encState]
-	trace ledger.Sink
-	obs   metrics.Observer
+	base   *Store
+	root   [][]byte
+	enc    atomic.Pointer[encState]
+	ledger ledger.Sink
+	obs    metrics.Observer
 
 	// rotMu serializes rotation against normal operations. Reads and writes take
 	// RLock; a rotation takes Lock across the rewrite and the adoption of the new
@@ -233,10 +233,10 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 		return nil, err
 	}
 	store := &Store{
-		db:    bdb,
-		root:  cloneRoot(cfg.Root),
-		trace: cfg.Trace,
-		obs:   cfg.Metrics,
+		db:     bdb,
+		root:   cloneRoot(cfg.Root),
+		ledger: cfg.Ledger,
+		obs:    cfg.Metrics,
 	}
 	store.enc.Store(enc)
 	return store, nil
@@ -360,7 +360,7 @@ func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
 		tx:       tx,
 		base:     s.rootStore(),
 		root:     cloneRoot(s.root),
-		trace:    s.trace,
+		ledger:   s.ledger,
 		obs:      s.obs,
 		readOnly: s.readOnly,
 	}
@@ -402,7 +402,7 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		tx:       s.tx,
 		base:     s.rootStore(),
 		root:     root,
-		trace:    s.trace,
+		ledger:   s.ledger,
 		obs:      s.obs,
 		readOnly: s.readOnly,
 	}
@@ -505,22 +505,22 @@ func (s *Store) openValue(raw []byte) ([]byte, error) {
 	return zstd.Decode(nil, plain)
 }
 
-// SetTraceSink replaces the sink that receives committed-write entries and
+// SetLedgerSink replaces the sink that receives committed-write entries and
 // returns the receiver. It is intended for a transaction-bound view.
-func (s *Store) SetTraceSink(sink ledger.Sink) *Store {
+func (s *Store) SetLedgerSink(sink ledger.Sink) *Store {
 	if s != nil {
-		s.trace = sink
+		s.ledger = sink
 	}
 	return s
 }
 
-// traceEntry records one committed index write in the store's trace log. It
-// is a no-op when the store has no trace sink.
-func (s *Store) traceEntry(op, entity string, digest []byte) error {
-	if s == nil || s.trace == nil {
+// ledgerEntry records one committed index write in the store's ledger log. It
+// is a no-op when the store has no ledger sink.
+func (s *Store) ledgerEntry(op, entity string, digest []byte) error {
+	if s == nil || s.ledger == nil {
 		return nil
 	}
-	return s.trace.Record(ledger.Entry{
+	return s.ledger.Record(ledger.Entry{
 		Store:  ledger.StoreSearch,
 		Op:     op,
 		Entity: entity,

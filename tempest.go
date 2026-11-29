@@ -72,7 +72,7 @@ var ErrCorruptStore = system.ErrCorruptStore
 // default schema created at bootstrap.
 type Schema = system.Schema
 
-// Encryption, trace and KDF identifiers are re-exported from store/system.
+// Encryption, ledger and KDF identifiers are re-exported from store/system.
 const (
 	EncryptNone                  = system.EncryptNone
 	EncryptRecordKeys            = system.EncryptRecordKeys
@@ -98,15 +98,15 @@ const (
 	EncryptEvents                = system.EncryptEvents
 	EncryptQueues                = system.EncryptQueues
 	EncryptAll                   = system.EncryptAll
-	TraceNone                    = system.TraceNone
-	TraceRecord                  = system.TraceRecord
-	TraceFSTree                  = system.TraceFSTree
-	TraceSeries                  = system.TraceSeries
-	TraceVector                  = system.TraceVector
-	TraceGraphs                  = system.TraceGraphs
-	TraceObject                  = system.TraceObject
-	TraceSearch                  = system.TraceSearch
-	TraceAll                     = system.TraceAll
+	LedgerNone                   = system.LedgerNone
+	LedgerRecord                 = system.LedgerRecord
+	LedgerFSTree                 = system.LedgerFSTree
+	LedgerSeries                 = system.LedgerSeries
+	LedgerVector                 = system.LedgerVector
+	LedgerGraphs                 = system.LedgerGraphs
+	LedgerObject                 = system.LedgerObject
+	LedgerSearch                 = system.LedgerSearch
+	LedgerAll                    = system.LedgerAll
 	SaltSize                     = system.SaltSize
 	KeySize                      = system.KeySize
 	MiB                          = system.MiB
@@ -167,10 +167,10 @@ type Store struct {
 	stores        map[string]*schemaStores
 	storeMu       sync.Mutex
 
-	// trace records events for the enabled stores, or nil when disabled.
-	trace *ledger.Recorder
-	// traceFlags remembers which stores are enabled, for verification.
-	traceFlags uint16
+	// ledger records events for the enabled stores, or nil when disabled.
+	ledger *ledger.Recorder
+	// ledgerFlags remembers which stores are enabled, for verification.
+	ledgerFlags uint16
 	// retrievalMu guards the optional retrieval-event sink.
 	retrievalMu   sync.RWMutex
 	retrievalSink func(RetrievalEvent)
@@ -300,16 +300,16 @@ type Options struct {
 	// zero-value Encrypt means "everything".
 	Plaintext bool
 
-	// Trace selects which sub-stores record a tamper-evident trace log. The
-	// zero value selects TraceAll, which is the common configuration. Set
-	// NoTrace to disable tracing, or set explicit bits for a subset. The
-	// selection is a per-open runtime choice, not persisted; see the Trace*
+	// Ledger selects which sub-stores record a tamper-evident ledger log. The
+	// zero value selects LedgerAll, which is the common configuration. Set
+	// NoLedger to disable ledger, or set explicit bits for a subset. The
+	// selection is a per-open runtime choice, not persisted; see the Ledger*
 	// flag constants in the package docs.
-	Trace uint16
+	Ledger uint16
 
-	// NoTrace disables the trace log. It exists because the zero-value Trace
-	// means "trace everything", so there is no zero bit left to mean "none".
-	NoTrace bool
+	// NoLedger disables the ledger log. It exists because the zero-value Ledger
+	// means "ledger everything", so there is no zero bit left to mean "none".
+	NoLedger bool
 
 	// UseQuant enables vector quantization in the vector sub-store.
 	UseQuant bool
@@ -319,7 +319,7 @@ type Options struct {
 	Quantizer vector.Quantizer
 
 	// Metrics, when non-nil, receives operation counters, latency histograms
-	// and tracing spans from every sub-store. A nil Observer disables
+	// and ledger spans from every sub-store. A nil Observer disables
 	// instrumentation and costs only a nil check per operation.
 	//
 	// tempest does not depend on a metrics library: implement
@@ -561,7 +561,7 @@ func (o *Options) boltOptions() bolt.Options {
 }
 
 // Validate checks the options that apply when a store is created: the password,
-// the Argon2id parameter set, the encryption selection and the trace flags.
+// the Argon2id parameter set, the encryption selection and the ledger flags.
 // Open ignores the KDF costs and the encryption selection for an existing
 // store; this method validates them as they would apply to a new store, so
 // callers can check their configuration before creating one.
@@ -591,7 +591,7 @@ func (o *Options) Validate() error {
 			return err
 		}
 	}
-	return o.validateTraceFlags()
+	return o.validateLedgerFlags()
 }
 
 // encryptionFlags resolves the per-open encryption selection.
@@ -608,45 +608,45 @@ func (o *Options) encryptionFlags() uint16 {
 	return EncryptAll
 }
 
-// validateTraceFlags rejects trace bits that do not name a sub-store. Open
-// applies the same check, because trace flags are a per-open runtime choice
+// validateLedgerFlags rejects ledger bits that do not name a sub-store. Open
+// applies the same check, because ledger flags are a per-open runtime choice
 // even for an existing store.
-func (o *Options) validateTraceFlags() error {
-	if unknown := o.Trace &^ TraceAll; unknown != 0 {
-		return fmt.Errorf("%w: unknown trace flags %#x", ErrInvalidOptions, unknown)
+func (o *Options) validateLedgerFlags() error {
+	if unknown := o.Ledger &^ LedgerAll; unknown != 0 {
+		return fmt.Errorf("%w: unknown ledger flags %#x", ErrInvalidOptions, unknown)
 	}
 	return nil
 }
 
-// traceFlags resolves the trace selection: NoTrace disables, the zero value
+// ledgerFlags resolves the ledger selection: NoLedger disables, the zero value
 // selects every store, and an explicit bit set is used as given.
-func (o *Options) traceFlags() uint16 {
+func (o *Options) ledgerFlags() uint16 {
 	if o == nil {
-		return TraceAll
+		return LedgerAll
 	}
-	if o.NoTrace {
-		return TraceNone
+	if o.NoLedger {
+		return LedgerNone
 	}
-	if o.Trace == 0 {
-		return TraceAll
+	if o.Ledger == 0 {
+		return LedgerAll
 	}
-	return o.Trace
+	return o.Ledger
 }
 
-// traceForwarder sends a sub-store's trace entries to the recorder the root
+// ledgerForwarder sends a sub-store's ledger entries to the recorder the root
 // store currently holds. Rotation replaces that recorder, so the sink has to
 // read it per call instead of capturing it at open time.
-type traceForwarder struct {
+type ledgerForwarder struct {
 	store *Store
 }
 
 // Record implements ledger.Sink.
-func (f traceForwarder) Record(entry ledger.Entry) error {
+func (f ledgerForwarder) Record(entry ledger.Entry) error {
 	if f.store == nil {
 		return nil
 	}
 	f.store.mu.RLock()
-	recorder := f.store.trace
+	recorder := f.store.ledger
 	f.store.mu.RUnlock()
 	if recorder == nil {
 		return nil
@@ -784,7 +784,7 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		schemas:       map[string]*Schema{defaultSchema.Name: defaultSchema},
 		stores:        map[string]*schemaStores{},
 	}
-	s.initTrace(options, defaultSchema)
+	s.initLedger(options, defaultSchema)
 
 	stores, err := s.openSchemaStores(ctx, defaultSchema)
 	if err != nil {
@@ -818,29 +818,29 @@ func (o *Options) validateForOpen() error {
 			return err
 		}
 	}
-	return o.validateTraceFlags()
+	return o.validateLedgerFlags()
 }
 
-// initTrace builds the trace recorder. Every event is signed with the account
+// initLedger builds the ledger recorder. Every event is signed with the account
 // identity and stamped with the account and schema names.
-func (s *Store) initTrace(options *Options, schema *Schema) {
-	flags := options.traceFlags()
-	if flags == TraceNone || s.session == nil {
+func (s *Store) initLedger(options *Options, schema *Schema) {
+	flags := options.ledgerFlags()
+	if flags == LedgerNone || s.session == nil {
 		return
 	}
-	s.trace = ledger.NewRecorder(s.bs, s.session.IdentityKey(), s.username, schema.Name)
-	s.traceFlags = flags
+	s.ledger = ledger.NewRecorder(s.bs, s.session.IdentityKey(), s.username, schema.Name)
+	s.ledgerFlags = flags
 }
 
-// traceSink is a forwarder, not a snapshot: a rotation may swap s.trace for a
+// ledgerSink is a forwarder, not a snapshot: a rotation may swap s.ledger for a
 // recorder that signs with new keys, and the sub-stores must follow it.
-func (s *Store) traceSink() func(uint16) ledger.Sink {
-	flags := s.traceFlags
+func (s *Store) ledgerSink() func(uint16) ledger.Sink {
+	flags := s.ledgerFlags
 	return func(flag uint16) ledger.Sink {
 		if !system.HasFlag(flags, flag) {
 			return nil
 		}
-		return traceForwarder{store: s}
+		return ledgerForwarder{store: s}
 	}
 }
 
@@ -871,7 +871,7 @@ func schemaRoot(schema *Schema, name string) [][]byte {
 // bucket root.
 func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaStores, error) {
 	flags := s.flags
-	traceSink := s.traceSink()
+	ledgerSink := s.ledgerSink()
 	out := &schemaStores{}
 	var err error
 
@@ -891,7 +891,7 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 		History:         s.opts.History,
 		ScopeFields:     s.opts.Scope.Record,
 		Schemas:         s.opts.RecordSchemas,
-		Trace:           traceSink(TraceRecord),
+		Ledger:          ledgerSink(LedgerRecord),
 		Metrics:         s.opts.Metrics,
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open record store: %w", err)
@@ -906,7 +906,7 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 		Compress:        s.opts.Compression.Enable,
 		CompressLevel:   s.opts.Compression.Level,
 		MinCompress:     s.opts.Compression.MinSize,
-		Trace:           traceSink(TraceFSTree),
+		Ledger:          ledgerSink(LedgerFSTree),
 		Metrics:         s.opts.Metrics,
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open fstree store: %w", err)
@@ -921,7 +921,7 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 		Compress:           s.opts.Compression.Enable,
 		CompressLevel:      s.opts.Compression.Level,
 		MinCompress:        s.opts.Compression.MinSize,
-		Trace:              traceSink(TraceSeries),
+		Ledger:             ledgerSink(LedgerSeries),
 		Metrics:            s.opts.Metrics,
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open series store: %w", err)
@@ -936,7 +936,7 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 		Compress:      s.opts.Compression.Enable,
 		CompressLevel: s.opts.Compression.Level,
 		MinCompress:   s.opts.Compression.MinSize,
-		Trace:         traceSink(TraceSearch),
+		Ledger:        ledgerSink(LedgerSearch),
 		Metrics:       s.opts.Metrics,
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open search store: %w", err)
@@ -949,7 +949,7 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 		Compress:      s.opts.Compression.Enable,
 		CompressLevel: s.opts.Compression.Level,
 		MinCompress:   s.opts.Compression.MinSize,
-		Trace:         traceSink(TraceGraphs),
+		Ledger:        ledgerSink(LedgerGraphs),
 		Metrics:       s.opts.Metrics,
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open graphs store: %w", err)
@@ -964,7 +964,7 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 		Compress:      s.opts.Compression.Enable,
 		CompressLevel: s.opts.Compression.Level,
 		MinCompress:   s.opts.Compression.MinSize,
-		Trace:         traceSink(TraceObject),
+		Ledger:        ledgerSink(LedgerObject),
 		Metrics:       s.opts.Metrics,
 	}); err != nil {
 		return nil, fmt.Errorf("tempest: open object store: %w", err)
@@ -983,7 +983,7 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 		Compress:               s.opts.Compression.Enable,
 		CompressLevel:          s.opts.Compression.Level,
 		MinCompress:            s.opts.Compression.MinSize,
-		Trace:                  traceSink(TraceVector),
+		Ledger:                 ledgerSink(LedgerVector),
 		Metrics:                s.opts.Metrics,
 		// The vector store shares this handle; Close must only flush its
 		// buffers and never close the handle.
@@ -1283,39 +1283,39 @@ func (s *Store) Flags() uint16 {
 	return flags
 }
 
-// TraceFlags returns the trace flags the store was opened with. They are a
+// LedgerFlags returns the ledger flags the store was opened with. They are a
 // per-open runtime choice and are not persisted, so a closed store returns
-// TraceNone.
-func (s *Store) TraceFlags() uint16 {
+// LedgerNone.
+func (s *Store) LedgerFlags() uint16 {
 	if s == nil {
-		return TraceNone
+		return LedgerNone
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.bs == nil {
-		return TraceNone
+		return LedgerNone
 	}
-	return s.traceFlags
+	return s.ledgerFlags
 }
 
-// Trace returns the recorder backing the trace log, or nil when the store
-// was opened with TraceNone. Callers use it to record out-of-band events and
+// Ledger returns the recorder backing the ledger log, or nil when the store
+// was opened with LedgerNone. Callers use it to record out-of-band events and
 // to anchor the chain tip with Head.
-func (s *Store) Trace() *ledger.Recorder {
+func (s *Store) Ledger() *ledger.Recorder {
 	if s == nil {
 		return nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.trace
+	return s.ledger
 }
 
-// VerifyTrace replays the trace log and checks every signature and chain
+// VerifyLedger replays the ledger log and checks every signature and chain
 // link. Each event names the account identity that signed it; the authorizer
 // built from the account registry and its grants decides whether that identity
 // may write the event's schema, so the check includes write permission.
-// It returns trace.ErrNoLog when no trail exists.
-func (s *Store) VerifyTrace() (ledger.Result, error) {
+// It returns ledger.ErrNoLog when no trail exists.
+func (s *Store) VerifyLedger() (ledger.Result, error) {
 	if s == nil {
 		return ledger.Result{}, ErrClosed
 	}
@@ -1324,13 +1324,13 @@ func (s *Store) VerifyTrace() (ledger.Result, error) {
 	if s.bs == nil {
 		return ledger.Result{}, ErrClosed
 	}
-	return ledger.Verify(s.bs, s.traceAuthorizerLocked())
+	return ledger.Verify(s.bs, s.ledgerAuthorizerLocked())
 }
 
-// traceAuthorizerLocked builds the identity-to-grants lookup. The caller holds
+// ledgerAuthorizerLocked builds the identity-to-grants lookup. The caller holds
 // s.mu for reading. Historical identities are included, so events signed
 // before a password change still verify against the account's current grants.
-func (s *Store) traceAuthorizerLocked() ledger.Authorizer {
+func (s *Store) ledgerAuthorizerLocked() ledger.Authorizer {
 	byIdentity := make(map[string][]system.Grant)
 	if names, err := system.ListAccounts(s.bs); err == nil {
 		for _, name := range names {
@@ -1556,8 +1556,8 @@ func (s *Store) Close() error {
 		return nil
 	}
 	// Every schema's vector store buffers points in memory; drain them before
-	// taking the write lock and closing the handle. A flush writes a trace
-	// entry, and the trace forwarder takes the read lock, so flushing under the
+	// taking the write lock and closing the handle. A flush writes a ledger
+	// entry, and the ledger forwarder takes the read lock, so flushing under the
 	// write lock would deadlock. A flush failure must not keep the bbolt handle
 	// open forever: close it anyway and return the flush error.
 	s.mu.RLock()

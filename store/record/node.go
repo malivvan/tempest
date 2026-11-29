@@ -82,10 +82,10 @@ type node struct {
 	// Codec of this node
 	codec Codec
 
-	// trace, when non-nil, replaces the store's sink for writes performed
-	// through this node. The root package uses it to stage trace events for a
+	// ledger, when non-nil, replaces the store's sink for writes performed
+	// through this node. The root package uses it to stage ledger events for a
 	// cross-store transaction instead of recording them inside the transaction.
-	trace ledger.Sink
+	ledger ledger.Sink
 
 	// project, when non-empty, limits decode to these top-level fields. It is
 	// set on a query's private node copy by Query.Project.

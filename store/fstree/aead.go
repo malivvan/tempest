@@ -60,11 +60,11 @@ type Config struct {
 	// recorded in the filesystem marker and a mismatch fails closed.
 	Dedup bool
 
-	// Trace, when non-nil, receives an entry for every committed write.
-	Trace ledger.Sink
+	// Ledger, when non-nil, receives an entry for every committed write.
+	Ledger ledger.Sink
 
 	// Metrics, when non-nil, receives chunk/cache counters, byte counts and
-	// tracing spans. A nil Observer disables instrumentation.
+	// ledger spans. A nil Observer disables instrumentation.
 	Metrics metrics.Observer
 }
 

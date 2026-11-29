@@ -215,7 +215,7 @@ func (f *File) Write(p []byte) (int, error) {
 			return 0, err
 		}
 		f.offset = end
-		if err := f.fs.traceEntry("write", f.name, digestOf(p)); err != nil {
+		if err := f.fs.ledgerEntry("write", f.name, digestOf(p)); err != nil {
 			return len(p), err
 		}
 		return len(p), nil
@@ -248,7 +248,7 @@ func (f *File) Write(p []byte) (int, error) {
 		if _, err := f.fs.saveInode(f.node); err != nil {
 			return 0, err
 		}
-		if err := f.fs.traceEntry("write", f.name, digestOf(p)); err != nil {
+		if err := f.fs.ledgerEntry("write", f.name, digestOf(p)); err != nil {
 			return n, err
 		}
 		return n, nil
@@ -257,7 +257,7 @@ func (f *File) Write(p []byte) (int, error) {
 	if _, err := f.fs.saveInodeAndData(f.node, data); err != nil {
 		return n, err
 	}
-	if err := f.fs.traceEntry("write", f.name, digestOf(p)); err != nil {
+	if err := f.fs.ledgerEntry("write", f.name, digestOf(p)); err != nil {
 		return n, err
 	}
 
@@ -479,7 +479,7 @@ func (f *File) Truncate(size int64) error {
 	if err := f.fs.resizeContent(f.node, size); err != nil {
 		return err
 	}
-	return f.fs.traceEntry("truncate", f.name, nil)
+	return f.fs.ledgerEntry("truncate", f.name, nil)
 }
 
 // WriteString is like Write, but writes the contents of string s rather than a

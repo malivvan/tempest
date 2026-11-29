@@ -60,7 +60,7 @@ type Config struct {
 	// LogOutput receives raft logs. Nil discards them.
 	LogOutput io.Writer
 
-	// Metrics, when non-nil, receives cluster apply-lag metrics and tracing
+	// Metrics, when non-nil, receives cluster apply-lag metrics and ledger
 	// spans. A nil Observer disables instrumentation.
 	Metrics metrics.Observer
 

@@ -730,9 +730,9 @@ func TestExportSelectorFiltersRecords(t *testing.T) {
 	require.Contains(t, ids, exportKindFSFile+"=/reports/2026/q1.txt")
 }
 
-// mustOpenTraced opens a plaintext store with the full trace enabled, so the
+// mustOpenLedgerd opens a plaintext store with the full ledger enabled, so the
 // ledger has events to export.
-func mustOpenTraced(t *testing.T, path, password string) *Store {
+func mustOpenLedgerd(t *testing.T, path, password string) *Store {
 	t.Helper()
 	store, err := Open(context.Background(), path, 0o600, &Options{
 		Password:   password,
@@ -740,32 +740,32 @@ func mustOpenTraced(t *testing.T, path, password string) *Store {
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,
 		KDFThreads: FastKDFThreads,
-		Trace:      TraceAll,
+		Ledger:     LedgerAll,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	return store
 }
 
-func TestExportIncludeTraceRoundTripsVerifiable(t *testing.T) {
+func TestExportIncludeLedgerRoundTripsVerifiable(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	src := mustOpenTraced(t, filepath.Join(dir, "source.db"), "pw")
+	src := mustOpenLedgerd(t, filepath.Join(dir, "source.db"), "pw")
 	seedExportStore(t, src)
 
-	srcTrace, err := src.VerifyTrace()
+	srcLedger, err := src.VerifyLedger()
 	require.NoError(t, err)
-	require.Positive(t, srcTrace.Count)
+	require.Positive(t, srcLedger.Count)
 
-	path := filepath.Join(dir, "trace.ndjson")
+	path := filepath.Join(dir, "ledger.ndjson")
 	summary, err := ExportFile(ctx, src, path, ExportOptions{
-		RecordTypes:  []any{&exportTestRecord{}},
-		IncludeTrace: true,
+		RecordTypes:   []any{&exportTestRecord{}},
+		IncludeLedger: true,
 	})
 	require.NoError(t, err)
 	require.Positive(t, summary.Records)
 
-	dst := mustOpenTraced(t, filepath.Join(dir, "target.db"), "pw")
+	dst := mustOpenLedgerd(t, filepath.Join(dir, "target.db"), "pw")
 	file, err := os.Open(path)
 	require.NoError(t, err)
 	defer func() { _ = file.Close() }()
@@ -773,12 +773,12 @@ func TestExportIncludeTraceRoundTripsVerifiable(t *testing.T) {
 	require.NoError(t, err)
 
 	// The exported events are portable: the destination re-signs them and also
-	// traces its own import writes, so the chain tip and count differ, but the
+	// ledgers its own import writes, so the chain tip and count differ, but the
 	// chain verifies and every source event is present.
-	dstTrace, err := dst.VerifyTrace()
+	dstLedger, err := dst.VerifyLedger()
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, dstTrace.Count, srcTrace.Count)
-	require.NotEmpty(t, dstTrace.Tip)
+	require.GreaterOrEqual(t, dstLedger.Count, srcLedger.Count)
+	require.NotEmpty(t, dstLedger.Tip)
 
 	srcEvents, err := ledger.QueryEvents(ctx, src.bs, ledger.EventFilter{}, 0)
 	require.NoError(t, err)

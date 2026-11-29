@@ -62,7 +62,7 @@ stores.
 - Values are sealed when `EncryptValues` is enabled. The root store enables it
   with `EncryptObjectValues` (or the db value flag on stores created before that
   flag existed).
-- `Config.Trace` receives one event per committed object write under the
+- `Config.Ledger` receives one event per committed object write under the
   `object` store identifier.
 - `VerifyBackup` validates the object store's version and mode;
   `BackupFile` records the format version in its manifest.
@@ -70,7 +70,7 @@ stores.
   Unknown versions and wrong modes fail closed.
 - `Buckets` lists the object bucket names (sorted) and `DropBucket` removes one
   bucket and all its keys; a missing bucket is a no-op and the removal is
-  traced.
+  ledgerd.
 - `RotateAll` re-seals every object record and the canary under a new key, and
   `VerifyAll` re-reads them, reporting `crypto.ErrAuthFailed` on a value that
   does not authenticate. `ReEncryptBucket` rotates one bucket and keeps the

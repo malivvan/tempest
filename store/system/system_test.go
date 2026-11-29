@@ -127,13 +127,13 @@ func TestKDFParametersAreCapped(t *testing.T) {
 	}
 }
 
-// TestTraceAllIncludesSearch pins the appended trace bit: it must follow
-// TraceObject so existing flag values are never renumbered.
-func TestTraceAllIncludesSearch(t *testing.T) {
-	if TraceSearch != TraceObject<<1 {
-		t.Fatalf("TraceSearch = %#x, want the next bit after TraceObject (%#x)", TraceSearch, TraceObject<<1)
+// TestLedgerAllIncludesSearch pins the appended ledger bit: it must follow
+// LedgerObject so existing flag values are never renumbered.
+func TestLedgerAllIncludesSearch(t *testing.T) {
+	if LedgerSearch != LedgerObject<<1 {
+		t.Fatalf("LedgerSearch = %#x, want the next bit after LedgerObject (%#x)", LedgerSearch, LedgerObject<<1)
 	}
-	if TraceAll&TraceSearch == 0 {
-		t.Fatal("TraceAll must include TraceSearch")
+	if LedgerAll&LedgerSearch == 0 {
+		t.Fatal("LedgerAll must include LedgerSearch")
 	}
 }

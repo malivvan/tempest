@@ -214,7 +214,7 @@ func (s *Store) Open(name string, cfg Config) (*Index, error) {
 		return nil, err
 	}
 	if created {
-		if err := s.traceEntry("create_index", name, nil); err != nil {
+		if err := s.ledgerEntry("create_index", name, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -577,7 +577,7 @@ func (idx *Index) Upsert(ctx context.Context, id, text string) error {
 	}); err != nil {
 		return err
 	}
-	return idx.store.traceEntry("upsert", idx.name+":"+id, digestEvent(id, text))
+	return idx.store.ledgerEntry("upsert", idx.name+":"+id, digestEvent(id, text))
 }
 
 // Reindex rebuilds every document record and posting list from the text the
@@ -704,7 +704,7 @@ func (idx *Index) Reindex(ctx context.Context) (int, error) {
 	}); err != nil {
 		return 0, err
 	}
-	if err := idx.store.traceEntry("reindex", idx.name, nil); err != nil {
+	if err := idx.store.ledgerEntry("reindex", idx.name, nil); err != nil {
 		return reindexed, err
 	}
 	return reindexed, nil
@@ -784,7 +784,7 @@ func (idx *Index) Delete(ctx context.Context, ids ...string) error {
 	}); err != nil {
 		return err
 	}
-	return idx.store.traceEntry("delete", idx.name, nil)
+	return idx.store.ledgerEntry("delete", idx.name, nil)
 }
 
 // Hit is one search result.
@@ -1359,7 +1359,7 @@ func (s *Store) Drop(ctx context.Context, name string) error {
 	if !dropped {
 		return nil
 	}
-	return s.traceEntry("drop_index", name, nil)
+	return s.ledgerEntry("drop_index", name, nil)
 }
 
 // digestEvent is the SHA-256 of the document as it was written. The separator

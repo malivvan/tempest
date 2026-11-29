@@ -105,13 +105,13 @@ type ExportOptions struct {
 
 	// Stores limits the export to the named stores: "record", "fstree",
 	// "series", "vector", "search", "graphs", "object". Empty exports all of
-	// them. The trace log is selected separately with IncludeTrace.
+	// them. The ledger log is selected separately with IncludeLedger.
 	Stores []string
 
-	// IncludeTrace exports the ledger's retained events. The destination must
-	// have tracing enabled to import them; events are re-signed there, so the
+	// IncludeLedger exports the ledger's retained events. The destination must
+	// have ledger enabled to import them; events are re-signed there, so the
 	// chain is preserved logically but not byte-for-byte.
-	IncludeTrace bool
+	IncludeLedger bool
 
 	// Selector, when non-nil, filters individual records by their kind and
 	// stable id (a record key, file path, series name, point id, document id,
@@ -325,7 +325,7 @@ func (e *exporter) run(flags uint16) error {
 	}
 	for _, section := range e.exportSections() {
 		if section.name == "ledger" {
-			if !e.opts.IncludeTrace {
+			if !e.opts.IncludeLedger {
 				continue
 			}
 		} else if !e.opts.wants(section.name) {
@@ -561,7 +561,7 @@ func recordType(sample any) (reflect.Type, error) {
 }
 
 func (e *exporter) exportLedger() error {
-	if e.src.trace == nil {
+	if e.src.ledger == nil {
 		return nil
 	}
 	events, err := ledger.QueryEvents(e.ctx, e.src.bs, ledger.EventFilter{}, 0)
@@ -569,7 +569,7 @@ func (e *exporter) exportLedger() error {
 		if errors.Is(err, ledger.ErrNoLog) {
 			return nil
 		}
-		return fmt.Errorf("tempest: export trace: %w", err)
+		return fmt.Errorf("tempest: export ledger: %w", err)
 	}
 	for i := range events {
 		event := events[i]

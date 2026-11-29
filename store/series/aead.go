@@ -71,11 +71,11 @@ type Config struct {
 	// minute is a good default for streaming metrics.
 	BlockDuration int64
 
-	// Trace, when non-nil, receives an entry for every committed write.
-	Trace ledger.Sink
+	// Ledger, when non-nil, receives an entry for every committed write.
+	Ledger ledger.Sink
 
 	// Metrics, when non-nil, receives operation counters, decode/aggregate
-	// timings and tracing spans. A nil Observer disables instrumentation.
+	// timings and ledger spans. A nil Observer disables instrumentation.
 	Metrics metrics.Observer
 }
 
@@ -470,7 +470,7 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 		b:      bdb,
 		root:   root,
 		series: make(map[string]*Series),
-		trace:  cfg.Trace,
+		ledger: cfg.Ledger,
 	}
 	s.now.Store(&nowProvider{fn: defaultNow})
 

@@ -17,7 +17,7 @@ type Command struct {
 
 	// At is the leader's instant for this command in Unix nanoseconds. The FSM
 	// pins the ledger clock to it while applying, so every replica signs the
-	// same trace event. Zero means the command predates the field.
+	// same ledger event. Zero means the command predates the field.
 	At int64 `json:"at,omitempty"`
 }
 

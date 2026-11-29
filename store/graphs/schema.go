@@ -127,9 +127,9 @@ func (g *graphStorage) SaveSchema(ctx context.Context, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	if g.store.trace != nil {
+	if g.store.ledger != nil {
 		for _, entry := range entries {
-			if err := g.store.trace.Record(entry); err != nil {
+			if err := g.store.ledger.Record(entry); err != nil {
 				return err
 			}
 		}

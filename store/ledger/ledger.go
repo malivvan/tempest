@@ -1,4 +1,4 @@
-// Package ledger provides a tamper-evident, append-only trace log for tempest.
+// Package ledger provides a tamper-evident, append-only ledger log for tempest.
 //
 // A Recorder appends signed, hash-linked events to a bbolt database: each event
 // carries the account, its identity, the schema and store, the operation, the
@@ -32,19 +32,19 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// Reserved bucket and record names under the database root. The trace log
+// Reserved bucket and record names under the database root. The ledger log
 // lives in its own top-level bucket, named by the internal/bucket registry.
 const (
-	traceBucket  = internal.LEDGER
+	ledgerBucket = internal.LEDGER
 	eventsBucket = "events"
 	headKey      = "head"
 	anchorKey    = "anchor"
 
-	// FormatVersion is the on-disk trace format. Unknown versions fail closed.
+	// FormatVersion is the on-disk ledger format. Unknown versions fail closed.
 	FormatVersion = 1
 
 	// genesisDomain anchors the start of every chain.
-	genesisDomain = "tempest/audit/v1/genesis"
+	genesisDomain = "tempest/ledger/v1/genesis"
 )
 
 // Store names used by the sub-stores. They are the root bucket names from the
@@ -61,10 +61,10 @@ const (
 )
 
 var (
-	// ErrNoLog is returned when verification finds no trace log.
-	ErrNoLog = errors.New("trace: no trace log")
+	// ErrNoLog is returned when verification finds no ledger log.
+	ErrNoLog = errors.New("ledger: no ledger log")
 	// ErrNilContext reports a nil context passed to a context-aware operation.
-	ErrNilContext = errors.New("trace: nil context")
+	ErrNilContext = errors.New("ledger: nil context")
 )
 
 // Entry is what a store reports after a committed write. It is the unsigned
@@ -138,7 +138,7 @@ func NewRecorder(b *bolt.DB, identity ed25519.PrivateKey, account, schema string
 // Record appends one signed event to the log.
 func (r *Recorder) Record(entry Entry) error {
 	if len(r.identity) != ed25519.PrivateKeySize {
-		return fmt.Errorf("trace: recorder has no identity key")
+		return fmt.Errorf("ledger: recorder has no identity key")
 	}
 	return r.b.Update(func(tx *bolt.Tx) error {
 		return r.recordTx(tx, entry)
@@ -149,7 +149,7 @@ func (r *Recorder) Record(entry Entry) error {
 // the log is empty. Operators use it to anchor the tip externally.
 func (r *Recorder) Head() (count uint64, tip []byte, err error) {
 	err = r.b.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(traceBucket))
+		root := tx.Bucket([]byte(ledgerBucket))
 		if root == nil {
 			count, tip = 0, genesisHash()
 			return nil
@@ -183,7 +183,7 @@ func (r *Recorder) clock() time.Time {
 }
 
 func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
-	root, err := tx.CreateBucketIfNotExists([]byte(traceBucket))
+	root, err := tx.CreateBucketIfNotExists([]byte(ledgerBucket))
 	if err != nil {
 		return err
 	}
@@ -200,7 +200,7 @@ func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
 
 	identityPub, ok := r.identity.Public().(ed25519.PublicKey)
 	if !ok {
-		return fmt.Errorf("trace: recorder identity has no public key")
+		return fmt.Errorf("ledger: recorder identity has no public key")
 	}
 	ev := Event{
 		Seq:      count,
@@ -215,7 +215,7 @@ func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
 		PrevHash: tip,
 	}
 	if len(ev.Digest) != 0 && len(ev.Digest) != sha256.Size {
-		return fmt.Errorf("trace: digest must be %d bytes, got %d", sha256.Size, len(ev.Digest))
+		return fmt.Errorf("ledger: digest must be %d bytes, got %d", sha256.Size, len(ev.Digest))
 	}
 
 	// Sign the canonical encoding, not encoding/json's struct order: an event
@@ -223,7 +223,7 @@ func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
 	// logical value. The bytes stored are the bytes signed.
 	encoded, err := canonicalBytes(ev)
 	if err != nil {
-		return fmt.Errorf("trace: encode event: %w", err)
+		return fmt.Errorf("ledger: encode event: %w", err)
 	}
 	sig := ed25519.Sign(r.identity, encoded)
 
@@ -239,14 +239,14 @@ func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
 	return writeHead(root, ev.Seq+1, sum)
 }
 
-// Verify replays the trace log in b and checks that every event has a valid
+// Verify replays the ledger log in b and checks that every event has a valid
 // signature from the identity it names, that the identity may write the event's
 // schema, and that the event links to its predecessor. It returns the event
 // count and tip.
 func Verify(b *bolt.DB, authorize Authorizer) (Result, error) {
 	var res Result
 	err := b.View(func(tx *bolt.Tx) error {
-		root := tx.Bucket([]byte(traceBucket))
+		root := tx.Bucket([]byte(ledgerBucket))
 		if root == nil {
 			return ErrNoLog
 		}
@@ -270,29 +270,29 @@ func Verify(b *bolt.DB, authorize Authorizer) (Result, error) {
 
 		err = events.ForEach(func(_, v []byte) error {
 			if len(v) < ed25519.SignatureSize {
-				return fmt.Errorf("trace: event %d: truncated record", count)
+				return fmt.Errorf("ledger: event %d: truncated record", count)
 			}
 			encoded := v[:len(v)-ed25519.SignatureSize]
 			sig := v[len(v)-ed25519.SignatureSize:]
 
 			var ev Event
 			if err := json.Unmarshal(encoded, &ev); err != nil {
-				return fmt.Errorf("trace: decode event %d: %w", count, err)
+				return fmt.Errorf("ledger: decode event %d: %w", count, err)
 			}
 			if ev.Seq != count {
-				return fmt.Errorf("trace: non-monotonic sequence: got %d want %d", ev.Seq, count)
+				return fmt.Errorf("ledger: non-monotonic sequence: got %d want %d", ev.Seq, count)
 			}
 			if len(ev.Identity) != ed25519.PublicKeySize {
-				return fmt.Errorf("trace: event %d names no identity", ev.Seq)
+				return fmt.Errorf("ledger: event %d names no identity", ev.Seq)
 			}
 			if authorize == nil || !authorize(ev.Identity, ev.Schema) {
-				return fmt.Errorf("trace: identity is not authorized for schema %q", ev.Schema)
+				return fmt.Errorf("ledger: identity is not authorized for schema %q", ev.Schema)
 			}
 			if !ed25519.Verify(ev.Identity, encoded, sig) {
-				return fmt.Errorf("trace: bad signature on event %d", ev.Seq)
+				return fmt.Errorf("ledger: bad signature on event %d", ev.Seq)
 			}
 			if !bytes.Equal(ev.PrevHash, prev) {
-				return fmt.Errorf("trace: broken chain at event %d", ev.Seq)
+				return fmt.Errorf("ledger: broken chain at event %d", ev.Seq)
 			}
 			sum := sha256.Sum256(encoded)
 			prev = sum[:]
@@ -315,7 +315,7 @@ func Verify(b *bolt.DB, authorize Authorizer) (Result, error) {
 func DeriveKey(seed []byte, path string) (ed25519.PublicKey, ed25519.PrivateKey, error) {
 	node, err := slip10.DeriveForPath(path, seed)
 	if err != nil {
-		return nil, nil, fmt.Errorf("trace: derive %s: %w", path, err)
+		return nil, nil, fmt.Errorf("ledger: derive %s: %w", path, err)
 	}
 	defer slip10.Destroy(node)
 	pub, priv := node.KeyPair()
@@ -341,10 +341,10 @@ func readHead(root *bolt.Bucket) (count uint64, tip []byte, err error) {
 		return 0, genesisHash(), nil
 	}
 	if len(raw) != 1+8+sha256.Size {
-		return 0, nil, fmt.Errorf("trace: corrupt head record")
+		return 0, nil, fmt.Errorf("ledger: corrupt head record")
 	}
 	if raw[0] != FormatVersion {
-		return 0, nil, fmt.Errorf("trace: unsupported trace format %d", raw[0])
+		return 0, nil, fmt.Errorf("ledger: unsupported ledger format %d", raw[0])
 	}
 	count = binary.BigEndian.Uint64(raw[1 : 1+8])
 	tip = append([]byte(nil), raw[1+8:]...)

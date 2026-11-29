@@ -16,7 +16,7 @@ import (
 
 func ledgerFixture(t *testing.T) (*bolt.DB, *Recorder, ed25519.PublicKey, [3]time.Time) {
 	t.Helper()
-	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "trace.db"), 0o600, &bolt.Options{Timeout: time.Second})
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "ledger.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bdb.Close() })
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)

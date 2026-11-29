@@ -268,10 +268,10 @@ func TestFieldNonIndexable(t *testing.T) {
 	require.ErrorIs(t, sealed.Find(ctx, "Email", "carol@example.com", &rows), ErrFieldNotQueryable)
 }
 
-// TestFieldPolicyTraceDigest pins what the ledger sees: a write's digest covers
+// TestFieldPolicyLedgerDigest pins what the ledger sees: a write's digest covers
 // the stored form, so two rows that differ only in a sealed field produce the same
 // digest and the sealed plaintext is never hashed.
-func TestFieldPolicyTraceDigest(t *testing.T) {
+func TestFieldPolicyLedgerDigest(t *testing.T) {
 	ctx := context.Background()
 	var entries []ledger.Entry
 	sink := ledger.SinkFunc(func(e ledger.Entry) error {
@@ -279,7 +279,7 @@ func TestFieldPolicyTraceDigest(t *testing.T) {
 		return nil
 	})
 	key := bytes.Repeat([]byte{7}, 32)
-	cfg := Config{Secret: key, Trace: sink}.WithFieldPolicy("Email", FieldPolicy{Sealed: true})
+	cfg := Config{Secret: key, Ledger: sink}.WithFieldPolicy("Email", FieldPolicy{Sealed: true})
 	st := openPolicyStore(t, policyTestDB(t), cfg)
 
 	// The same row, rewritten with a different sealed value: the digest covers the
@@ -295,7 +295,7 @@ func TestFieldPolicyTraceDigest(t *testing.T) {
 	require.NoError(t, st.Save(ctx, &row))
 	require.Len(t, entries, 2)
 	require.Equal(t, entries[0].Digest, entries[1].Digest,
-		"a sealed field must not reach the trace digest")
+		"a sealed field must not reach the ledger digest")
 
 	// A plain field still does.
 	row.Note = "b"

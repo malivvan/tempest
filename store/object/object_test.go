@@ -156,7 +156,7 @@ func TestPersistence(t *testing.T) {
 func TestIsolationFromFileStore(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "tempest.db")
-	store, err := tempest.Open(ctx, path, 0o600, &tempest.Options{Password: "object-password", Plaintext: true, NoTrace: true})
+	store, err := tempest.Open(ctx, path, 0o600, &tempest.Options{Password: "object-password", Plaintext: true, NoLedger: true})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 

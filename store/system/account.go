@@ -369,7 +369,7 @@ func (s *Session) Identity() ed25519.PublicKey {
 	return append(ed25519.PublicKey(nil), s.identity...)
 }
 
-// IdentityKey returns the account's ed25519 private key. It signs the trace
+// IdentityKey returns the account's ed25519 private key. It signs the ledger
 // events and any grant change the account makes as administrator.
 func (s *Session) IdentityKey() ed25519.PrivateKey {
 	if s == nil {

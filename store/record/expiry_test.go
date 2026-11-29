@@ -77,7 +77,7 @@ func TestExpiryHidesRecordFromEveryReadPath(t *testing.T) {
 	require.NoError(t, iter.Err())
 	require.NoError(t, iter.Close())
 
-	// The audit escape hatch still sees it.
+	// The ledger escape hatch still sees it.
 	var seen expiryDoc
 	require.NoError(t, store.One(WithExpired(ctx), "ID", "a", &seen))
 	require.Equal(t, "x", seen.Category)

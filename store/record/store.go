@@ -82,7 +82,7 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 
 	s := &Store{
 		bolt:        bdb,
-		trace:       cfg.Trace,
+		ledger:      cfg.Ledger,
 		obs:         cfg.Metrics,
 		cfgSchemas:  cfg.Schemas,
 		scopeFields: cfg.ScopeFields,
@@ -176,9 +176,9 @@ type Store struct {
 	changeHooks map[uint64]ChangeHook
 	nextHookID  uint64
 
-	// trace receives an entry for every committed write, or nil when the store
-	// was opened without trace. It is set once at Open and never mutated.
-	trace ledger.Sink
+	// ledger receives an entry for every committed write, or nil when the store
+	// was opened without ledger. It is set once at Open and never mutated.
+	ledger ledger.Sink
 
 	// obs receives operation metrics and spans, or nil when the store was
 	// opened without instrumentation. It is set once at Open and never
@@ -258,10 +258,10 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		root = append(root, []byte(part))
 	}
 	view := &Store{
-		bolt:  s.bolt,
-		base:  s.rootStore(),
-		trace: s.trace,
-		obs:   s.obs,
+		bolt:   s.bolt,
+		base:   s.rootStore(),
+		ledger: s.ledger,
+		obs:    s.obs,
 	}
 	view.Node = &node{s: view, codec: s.Codec(), root: root}
 	return view

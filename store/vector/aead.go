@@ -73,8 +73,8 @@ type Config struct {
 	// MinCompress skips compressing values smaller than this many bytes.
 	MinCompress int
 
-	// Trace, when non-nil, receives an entry for every committed write.
-	Trace ledger.Sink
+	// Ledger, when non-nil, receives an entry for every committed write.
+	Ledger ledger.Sink
 
 	// SharedDB reports that the caller owns the bbolt handle. Store.Close then
 	// flushes buffered points and releases the wrapper without closing the
@@ -84,7 +84,7 @@ type Config struct {
 	SharedDB bool
 
 	// Metrics, when non-nil, receives search/flush counters, candidate counts
-	// and tracing spans. A nil Observer disables instrumentation.
+	// and ledger spans. A nil Observer disables instrumentation.
 	Metrics metrics.Observer
 }
 

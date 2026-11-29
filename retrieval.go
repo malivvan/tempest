@@ -3,7 +3,7 @@ package tempest
 import "time"
 
 // RetrievalEvent describes one successful hybrid retrieval. It is a plain
-// value, so a caller can forward it to a log, a metrics system, or an audit
+// value, so a caller can forward it to a log, a metrics system, or an ledger
 // store without tempest depending on any of them.
 type RetrievalEvent struct {
 	// At is when the call finished.
