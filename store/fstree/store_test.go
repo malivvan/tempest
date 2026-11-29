@@ -287,7 +287,7 @@ func TestFileSystemWithExternalContentFS(t *testing.T) {
 	}
 	f.Close()
 
-	// Verify content is stored in the external filesystem, not BoltDB
+	// Verify content is stored in the external filesystem, not bbolt
 	// Get the inode number
 	info, err := fs.Stat("/test.txt")
 	if err != nil {
@@ -328,7 +328,7 @@ func TestFileSystemWithExternalContentFS(t *testing.T) {
 func TestFileSystemWithoutExternalStorage(t *testing.T) {
 	tmpfile := filepath.Join(t.TempDir(), "test.db")
 
-	// Open filesystem without external storage (uses BoltDB by default)
+	// Open filesystem without external storage (uses bbolt by default)
 	fs, err := openFSForTest(t, tmpfile, "")
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
@@ -487,7 +487,7 @@ func TestSetContentFS(t *testing.T) {
 func TestOpenWithContentFS(t *testing.T) {
 	tmpfile := filepath.Join(t.TempDir(), "test.db")
 
-	// Open BoltDB
+	// Open bbolt
 	db, err := bolt.Open(tmpfile, 0644, nil)
 	if err != nil {
 		t.Fatalf("bolt.Open failed: %v", err)

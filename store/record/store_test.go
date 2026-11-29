@@ -69,7 +69,7 @@ func TestNewTempestWithRootAndCodec(t *testing.T) {
 	require.Equal(t, dc, db2.Codec())
 }
 
-func TestBoltDB(t *testing.T) {
+func TestBBolt(t *testing.T) {
 	dir, _ := os.MkdirTemp(os.TempDir(), "tempest")
 	defer os.RemoveAll(dir)
 	bDB, err := bolt.Open(filepath.Join(dir, "bolt.db"), 0600, &bolt.Options{Timeout: 10 * time.Second})

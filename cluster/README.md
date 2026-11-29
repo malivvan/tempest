@@ -176,11 +176,11 @@ substituting the default on the replicas.
 
 ```go
 var u User
-err := node.Store().Record().One(ctx, "ID", "u1", &u)
+err := node.Store().Record(nil).One(ctx, "ID", "u1", &u)
 
-p, err := node.Store().Series().Series("cpu").Get(ctx, ts)
+p, err := node.Store().Series(nil).Series("cpu").Get(ctx, ts)
 
-fsys, _ := node.Store().Fstree().Open("data")
+fsys, _ := node.Store().Fstree(nil).Open("data")
 b, err := fsys.ReadFile("/docs/README.txt")
 ```
 
@@ -258,7 +258,7 @@ if errors.Is(err, cluster.ErrNotLeader) {
 
 store, err := node.Query().WithConsistency(cluster.ReadIndex).Store(ctx)
 if err == nil {
-    err = store.Record().One(ctx, "ID", "u1", &got) // read through the barrier
+    err = store.Record(nil).One(ctx, "ID", "u1", &got) // read through the barrier
 }
 ```
 

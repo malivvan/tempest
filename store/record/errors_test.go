@@ -422,7 +422,7 @@ func TestClassification_ExpiredContextNotErrNilContext(t *testing.T) {
 	require.NotErrorIs(t, err, ErrNilContext)
 }
 
-func TestClassification_ClosedBoltDB(t *testing.T) {
+func TestClassification_Closedbbolt(t *testing.T) {
 	bDB, err := bolt.Open(filepath.Join(t.TempDir(), "closed.db"), 0600, nil)
 	require.NoError(t, err)
 

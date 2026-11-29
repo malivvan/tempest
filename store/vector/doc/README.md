@@ -12,7 +12,7 @@ import (
     "github.com/malivvan/tempest/store/vector/doc"
 )
 
-idx, err := doc.Open(st.Vector(), "recall")
+idx, err := doc.Open(st.Vector(nil), "recall")
 if err != nil {
     log.Fatal(err)
 }

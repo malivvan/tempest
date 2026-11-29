@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 tempest is a self-contained, encrypted storage toolkit built on
-[BoltDB](https://github.com/etcd-io/bbolt). One database file, any number of
+[bbolt](https://github.com/etcd-io/bbolt). One database file, any number of
 accounts and schemas, and stores you can use together or on their own:
 
 - **`record`** — a structured record store with indexes, unique constraints, a
@@ -20,6 +20,9 @@ accounts and schemas, and stores you can use together or on their own:
 - **`search`** — a full-text index with BM25 ranking and word/CJK tokenizers.
 - **`graphs`** — an independent bitemporal property-graph store.
 - **`object`** — an independent flat object store with buckets and atomic puts.
+- **`events`** — an append-only, sequenced event-stream store with replay and
+  subscriptions.
+- **`queues`** — a durable job and lease registry for periodic work.
 
 The root `tempest` package opens a single bbolt file through an account, holds
 the unwrapped master key, and exposes each schema's stores through
@@ -149,18 +152,18 @@ func main() {
 
 	// Structured records and indexes.
 	user := User{Name: "alice", Email: "alice@example.com"}
-	if err := store.Record().Save(ctx, &user); err != nil {
+	if err := store.Record(nil).Save(ctx, &user); err != nil {
 		log.Fatal(err)
 	}
 
 	var found User
-	if err := store.Record().One(ctx, "Email", "alice@example.com", &found); err != nil {
+	if err := store.Record(nil).One(ctx, "Email", "alice@example.com", &found); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("saved user:", found.ID, found.Name)
 
 	// Time-series points.
-	cpuSeries := store.Series().Series("cpu")
+	cpuSeries := store.Series(nil).Series("cpu")
 	if err := cpuSeries.Insert(ctx, series.Point{
 		Timestamp: time.Now().UnixNano(),
 		Value:     0.42,
@@ -169,7 +172,7 @@ func main() {
 	}
 
 	// A file system inside the same database.
-	vfs, err := store.Fstree().Open("documents")
+	vfs, err := store.Fstree(nil).Open("documents")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -251,20 +254,25 @@ fails with `ErrInvalidPassword`.
 
 Important properties:
 
-- The first call creates the file and writes unencrypted metadata: the salt,
-  Argon2id parameters, encryption flags, and a sealed canary.
-- Later calls use the persisted settings. `KDFTime`, `KDFMemory`, `KDFThreads`,
-  `Encrypt` and `Plaintext` are ignored for an existing store.
-- The password is always required, including for plaintext stores, because the
-  canary is used to detect a wrong password.
+- A database with no header is **bootstrapped**: `Username` (default `"default"`)
+  and `Password` become the owner account, a random master key is generated, the
+  default schema is created, and the header records the owner identity. An
+  existing database authenticates the account and unwraps the master key from
+  its record.
+- `Username`, `Origin`, `Origins` and `Password` are the login. `KDFTime`,
+  `KDFMemory` and `KDFThreads` apply only when the account is created; an
+  existing account always uses its stored Argon2id costs.
+- `Encrypt` and `Trace` are per-open choices, not persisted. Their zero value
+  selects everything; use `Plaintext` to select no encryption and `NoTrace` to
+  disable tracing.
 - `Store.Close` flushes buffered vector writes and closes the database that
   `Open` created. It is safe to call twice, and the sub-store accessors return
   `nil` afterwards.
-- The accessors are `Record`, `Fstree`, `Series`, `Vector`, `Search`, `Graphs`
-  and `Objects`. Each takes optional bucket-path segments:
-  `store.Record("tenant", "records")` returns a rooted view of the already-open
-  store, while `store.Record()` keeps the conventional `record` root so existing
-  databases stay readable.
+- The accessors are `Record`, `Fstree`, `Series`, `Vector`, `Search`, `Graphs`,
+  `Objects`, `Events` and `Queues`. Each takes a `*tempest.Schema`; `nil` selects
+  the default schema. `CreateSchema(name, path...)` adds a namespace with its own
+  keys and optional bucket path, and `Schema(name)`/`Schemas()` read the
+  registry.
 
 `Options.Validate()` performs the checks `Open` applies when creating a store —
 password, complete and bounded Argon2id parameters, encryption-flag conflicts
@@ -326,7 +334,7 @@ explicit bucket.
 ### Save and fetch
 
 ```go
-users := store.Record()
+users := store.Record(nil)
 
 u := User{Name: "alice", Email: "alice@example.com", Team: "core"}
 if err := users.Save(ctx, &u); err != nil {
@@ -372,7 +380,7 @@ order, returning the missing IDs separately:
 
 ```go
 var users []User
-missing, err := store.Record().GetMany(ctx, []any{"u1", "u2"}, &users)
+missing, err := store.Record(nil).GetMany(ctx, []any{"u1", "u2"}, &users)
 ```
 
 ### Projection
@@ -381,7 +389,7 @@ missing, err := store.Record().GetMany(ctx, []any{"u1", "u2"}, &users)
 
 ```go
 var docs []Doc
-err := store.Record().Select().Project("ID", "Metadata").Find(ctx, &docs)
+err := store.Record(nil).Select().Project("ID", "Metadata").Find(ctx, &docs)
 ```
 
 The JSON codec decodes only the requested top-level fields; a custom codec
@@ -411,7 +419,7 @@ misspelled target at startup. See
 `Aggregate` groups records and computes measures without materializing them:
 
 ```go
-res, err := store.Record().From("Sale").Aggregate(ctx, record.AggregateSpec{
+res, err := store.Record(nil).From("Sale").Aggregate(ctx, record.AggregateSpec{
 	GroupBy:  []string{"Kind"},
 	Measures: []record.Measure{{Alias: "total", Type: record.MeasureSum, Field: "Amount"}},
 	Having:   []record.Having{{Alias: "total", Op: record.HavingGTE, Value: 100}},
@@ -451,9 +459,9 @@ Matchers include `Eq`, `StrictEq`, `Gt`, `Gte`, `Lt`, `Lte`, `In`, `Re`,
 
 With `Options.Expiry`, `SetExpiry` attaches a TTL to a record without rewriting
 it. Reads hide expired records, `record.WithExpired(ctx)` includes them for
-audit, and `SweepExpired` removes them in bounded batches per type. The store
-persists a capability bit, so reopening without the option still hides expired
-rows, and a build that does not implement the bit refuses to open the store.
+audit, and `SweepExpired` removes them in bounded batches per type. Expiry is a
+per-open option: open every store that writes or reads expiring records with
+`Expiry: true`.
 
 ```go
 rev, err := users.Revision(ctx, &u)
@@ -546,7 +554,7 @@ An `absfs`-compatible file system stored in the same bbolt file. File systems
 are named, so one store can hold many independent roots.
 
 ```go
-vfs, err := store.Fstree().Open("documents")
+vfs, err := store.Fstree(nil).Open("documents")
 if err != nil {
 	return err
 }
@@ -592,7 +600,7 @@ file: JSON sessions, uploaded documents, generated reports. Keep the meaning of
 those files in the application; tempest only stores them.
 
 ```go
-app, err := store.Fstree().Open("app")
+app, err := store.Fstree(nil).Open("app")
 err = app.MkdirAll("/sessions", 0o755)
 
 f, err := app.Create("/sessions/alice.json")
@@ -712,7 +720,7 @@ Points are keyed by their timestamp, so no secondary index is needed for range
 scans. Series carry labels and an optional retention policy.
 
 ```go
-series := store.Series().Series("requests")
+series := store.Series(nil).Series("requests")
 now := time.Now().UnixNano()
 
 if err := series.Insert(ctx, series.Point{Timestamp: now, Value: 148}); err != nil {
@@ -744,7 +752,7 @@ order, returning the missing IDs separately:
 
 ```go
 var users []User
-missing, err := store.Record().GetMany(ctx, []any{"u1", "u2"}, &users)
+missing, err := store.Record(nil).GetMany(ctx, []any{"u1", "u2"}, &users)
 ```
 
 ### Projection
@@ -753,7 +761,7 @@ missing, err := store.Record().GetMany(ctx, []any{"u1", "u2"}, &users)
 
 ```go
 var docs []Doc
-err := store.Record().Select().Project("ID", "Metadata").Find(ctx, &docs)
+err := store.Record(nil).Select().Project("ID", "Metadata").Find(ctx, &docs)
 ```
 
 The JSON codec decodes only the requested top-level fields; a custom codec
@@ -819,7 +827,7 @@ Collections store fixed-dimension vectors with payload filters. Choose HNSW for
 large collections or `FlatIndex` for exact search.
 
 ```go
-docs, err := store.Vector().NewCollection("docs", 3, vector.Cosine, true)
+docs, err := store.Vector(nil).NewCollection("docs", 3, vector.Cosine, true)
 if err != nil {
 	return err
 }
@@ -852,7 +860,7 @@ An HNSW collection can keep an index snapshot so a reopen loads the graph
 instead of rebuilding it:
 
 ```go
-docs, err := store.Vector().NewCollectionWithOptions(vector.CollectionOptions{
+docs, err := store.Vector(nil).NewCollectionWithOptions(vector.CollectionOptions{
 	Name:      "docs",
 	VectorLen: 3,
 	Metric:    vector.Cosine,
@@ -967,9 +975,9 @@ store, err := tempest.Open(ctx, "tempest.db", 0o600, &tempest.Options{
 })
 
 alice := record.WithScope(ctx, record.Scope{Tenant: "acme", Subject: "alice"})
-err = store.Record().Save(alice, &Todo{Title: "buy milk"}) // stamps tenant/subject
+err = store.Record(nil).Save(alice, &Todo{Title: "buy milk"}) // stamps tenant/subject
 var mine []Todo
-err = store.Record().All(bobCtx, &mine) // only what bob may read
+err = store.Record(nil).All(bobCtx, &mine) // only what bob may read
 ```
 
 - Visibility: `VisibilityPrivate` (the writing subject only, the default),
@@ -984,10 +992,10 @@ err = store.Record().All(bobCtx, &mine) // only what bob may read
   not-found (never as forbidden), and a write that targets another scope's row
   is refused. `vector` uses context-aware methods
   (`UpsertContext`/`SearchContext`/...) because its API had no context before.
-- The mode is persisted and fail-closed: `record` sets the `CapScope`
-  capability bit, `search` writes format 4, `object` format 3, and `vector`
-  records `CollectionMeta.Scope`; a build or an open with the wrong mode refuses
-  the store instead of serving unfiltered rows.
+- Scoping is a per-open option: `record` uses `ScopeFields`, `search` and
+  `object` use their `Scope` flag, and `vector` records `CollectionMeta.Scope`
+  per collection. Open a scoped store without the option and reads are not
+  filtered, so keep the option on every open that stores scoped data.
 
 ## Full-text search with `search`
 
@@ -995,7 +1003,7 @@ err = store.Record().All(bobCtx, &mine) // only what bob may read
 database and participates in cross-store transactions.
 
 ```go
-idx, err := store.Search().Open("articles", search.Config{})
+idx, err := store.Search(nil).Open("articles", search.Config{})
 if err != nil {
 	return err
 }
@@ -1015,7 +1023,7 @@ Wrap a tokenizer in an `Analyzer` to add stopword, stemmer or synonym filters;
 the chain runs on both the indexed text and the query:
 
 ```go
-idx, err := store.Search().Open("articles", search.Config{
+idx, err := store.Search(nil).Open("articles", search.Config{
 	Analyzer:  search.NewAnalyzer(search.Words(), search.Stopwords("en"), search.Stemmer("en")),
 	StoreText: true, // keep the text so Reindex can rebuild the index later
 })
@@ -1099,7 +1107,7 @@ import (
 	"github.com/malivvan/tempest/backup/blobstore"
 )
 
-objects := store.Objects()
+objects := store.Objects(nil)
 _, err := objects.Put(ctx, "tenant-a", "reports/q3.pdf", reader, 0, "application/pdf")
 
 snap := backup.New(blobstore.New(objects, "os"), backup.Config{DataPrefix: "os/"})
@@ -1155,7 +1163,7 @@ err = node.Graphs().UpsertNode("social", &graphs.Node{ID: "a", Type: "person"})
 
 // Reads hit the local store directly.
 var u User
-_ = node.Store().Record().One(ctx, "ID", "u1", &u)
+_ = node.Store().Record(nil).One(ctx, "ID", "u1", &u)
 ```
 
 Every node in a cluster must use the same password. A second node opens with
@@ -1167,11 +1175,11 @@ model and deployment notes.
 
 ## Encryption
 
-A new store is encrypted by default with `EncryptAll`. The password is never
-stored: it is stretched with Argon2id, then SLIP-0021 derives one key per
-sub-store. Encryption flags are persisted in unencrypted metadata and bound to
-a sealed canary, so opening a store with the wrong password, key, or mode fails
-loudly instead of returning garbage.
+Values are sealed with XChaCha20-Poly1305 by default. An account password is
+never stored: Argon2id stretches it into a KEK that unwraps the database's
+random master key, and each schema's seed derives independent per-store keys.
+A wrong password fails the wrap open with `ErrAuthFailed`, and a store's marker
+catches an encryption-mode mismatch, so neither returns garbage.
 
 ```go
 store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
@@ -1199,9 +1207,10 @@ flags:
 | `EncryptObjectValues` | object records |
 
 Aggregates (`EncryptRecord`, `EncryptFSTree`, `EncryptSeries`, `EncryptVector`,
-`EncryptGraph`, `EncryptObject`) and `EncryptAll` combine these bits. The encryption and KDF fields of `Options`
-only apply when creating a store; an existing store always uses its persisted
-settings.
+`EncryptGraph`, `EncryptObject`) and `EncryptAll` combine these bits. The zero
+value of `Options.Encrypt` selects `EncryptAll`; `Plaintext` selects none, and a
+partial set selects those components. The selection is per open and must match
+the stored data, because it is not persisted.
 
 ### Opening modes
 
@@ -1219,76 +1228,64 @@ settings.
 Migration from plaintext to encrypted storage is not supported. Export the data
 and import it into a new encrypted store.
 
-### Partitions and crypto-shredding
+### Accounts, schemas and crypto-shredding
 
-A partition is a key domain inside one database: its own random data key, its own
-per-store keys derived from it, and its own bucket subtree. Values written through
-a partition are unreadable through the main store or through another partition,
-and destroying the partition's key makes them permanently unreadable while the
-bytes stay on disk.
+A schema is a key domain and a namespace inside one database: its own random
+seed, its own per-store keys, and an optional bucket path. Partitions are gone;
+a schema with a path is the same mechanism.
 
 ```go
-tenant, err := store.Partition("tenant-a", tempest.PartitionOptions{Create: true})
+tenant, err := store.CreateSchema("tenant-a", "tenant-a")
 if err != nil {
 	return err
 }
-defer tenant.Close()
 
-// An ordinary store: every accessor works against this partition's own key.
-err = tenant.Record().Save(ctx, &Order{ID: "o-1", Total: 42})
-
-// Crypto-shredding: the key is destroyed, the ciphertext remains.
-err = store.DropPartition(ctx, "tenant-a", true)
+// An ordinary namespace: every accessor takes the schema.
+err = store.Record(tenant).Save(ctx, &Order{ID: "o-1", Total: 42})
 ```
 
-- `Store.Partition` returns a `*Store` bound to the partition. It shares the
-  parent's bbolt handle and never closes it; close the view itself.
-- The registry (`system/Partitions`) keeps the partition's data key sealed with
-  the store canary and a key id that identifies it without revealing it.
-- `DropPartition(ctx, id, true)` destroys the key and leaves a tombstone: the id
-  cannot be reused, because new data beside the old ciphertext would be confusing
-  rather than useful. `DropPartition(ctx, id, false)` deletes the partition's
-  buckets and its registry entry instead, which physically removes the data and
-  frees the id. Close partition views before dropping them.
-- `Store.Partitions()` lists the registry, including tombstones.
-- A store that never creates a partition keeps its exact previous layout.
-- `Store.RotatePartition(ctx, id)` (or `PartitionOptions{Rotate: true}`) gives a
-  partition a new data key and re-keys only that partition; the main store and
-  the other partitions keep theirs. The new key is staged in the registry and
-  committed last, with the number of stores already re-keyed recorded as it goes,
-  so an interrupted rotation is finished by the next open instead of leaving the
-  partition half on each key. `Store.Rotate` still re-keys the whole database
-  when the password changes.
+- `Store.CreateSchema(name, path...)` writes the registry record and grants the
+  calling account read+write. Only the administrator account may create a schema.
+- `Store.Schema(name)` returns a granted schema, `Store.Schemas()` lists the ones
+  this account may use, and `Store.DefaultSchema()` returns the bootstrap schema.
+- Values written under a schema are sealed with keys derived from its seed, so
+  the default store and another schema cannot read each other's data.
+- A schema seed is the input to `system.DeriveFromSeed`. Destroying it makes every
+  value written under the schema permanently unreadable while the bytes stay on
+  disk: `system.DropSchema(bdb, master, name, true)` writes a tombstone that keeps
+  the attestation key and refuses the name. Without `shred` the record is deleted
+  and the name may be reused; the caller removes the data subtree.
+- A store that never creates a schema keeps its exact previous layout.
 
 ### Rotation
 
-Key rotation rewrites existing data under a new raw 32-byte key. The root store
-rotates the whole database, including the password, in one call:
+`Store.Rotate` changes the password of the administrator account the store is
+open as:
 
 ```go
 err := store.Rotate(ctx, tempest.RotateOptions{
-	CurrentPassword: "old-password", // the password the store is open with
-	NewPassword:     "new-password", // the password it reopens with
-	Verify:          true,           // VerifyAll before rewriting anything
+	CurrentPassword: "old-password",
+	NewPassword:     "new-password",
+	Verify:          true, // VerifyAll every opened store first
 })
 ```
 
-- `Rotate` re-keys every encrypted sub-store, re-signs the retained trace events
-  under new signing keys (the chain, its count and its tip are unchanged, so an
-  external anchor stays valid) and rewrites the store header with a fresh salt,
-  the same Argon2id costs and a new canary.
-- The header is the switch, and it is committed last in one transaction. Before
-  it, a pending rotation record is written; if the process dies anywhere in
-  between, reopening with either password finishes the rotation automatically,
-  so an interrupted rekey never leaves the store unreadable.
-- The old password stops opening the store once the rotation completes. A
-  rotation needs an encrypted store (`ErrInvalidOptions` on a plaintext one) and
-  refuses to run while a transaction is open (`ErrRotateInTransaction`); it
-  blocks new transactions for its duration, so run it on a quiesced store and
-  take a backup first.
-- A raw key (rather than a password) is still only usable by opening a sub-store
-  yourself with `RotateAll`, because the root can only reopen what a password
-  derives.
+- The account identity is derived from the password, so rotation writes a new
+  account record with a fresh salt, a new KEK and identity, the same wrapped
+  master key, updates the header's administrator key and re-signs every grant
+  record in one transaction.
+- The master key and every schema seed do not change, so no stored value is
+  re-encrypted and all schemas stay readable.
+- Events signed before the change stay verifiable: the account keeps
+  `PreviousIdentities` and the trace verifier accepts them.
+- A non-administrator account cannot be rotated through this API, because its
+  grant record names its identity and re-signing it needs the administrator key.
+- Rotation refuses to run while a transaction is open
+  (`ErrRotateInTransaction`) and blocks new transactions for its duration.
+
+Rotating the data keys themselves is a schema-seed operation: drop and recreate a
+schema with a fresh seed, or use the sub-store `RotateAll` methods below with a
+caller-managed key.
 
 Sub-store rotation, for callers that manage their own keys, uses the whole-store
 methods:
@@ -1436,10 +1433,10 @@ store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
 ## Trace log
 
 tempest can record every mutating operation as a **tamper-evident, append-only
-trace log**. Each event is signed with an Ed25519 key derived from the store
-password (SLIP-0010, one key per sub-store) and linked to its predecessor by a
-hash chain, so the history cannot be forged, altered, reordered or spliced
-without the key material.
+trace log**. Each event names the account, its Ed25519 identity and the schema,
+is signed with that account identity, and is linked to its predecessor by a hash
+chain, so the history cannot be forged, altered, reordered or spliced without
+the identity key.
 
 Tracing is enabled per open with `Options.Trace`, mirroring the encryption
 flags:
@@ -1468,7 +1465,7 @@ writes an anchor so verification continues from the retained tail.
 
 | Flag | Records |
 |------|---------|
-| `TraceNone` | nothing (default) |
+| `TraceNone` | nothing (set `Options.NoTrace`) |
 | `TraceRecord` | `record` writes |
 | `TraceFSTree` | `fstree` writes |
 | `TraceSeries` | `series` writes |
@@ -1478,16 +1475,17 @@ writes an anchor so verification continues from the retained tail.
 | `TraceSearch` | `search` writes (index create/drop, upsert, delete) |
 | `TraceAll` | every store |
 
-Unlike encryption flags, trace flags are **not persisted**: they are a per-open
-runtime choice, so enabling or disabling tracing never changes the on-disk
-format. The trail lives in a `ledger/` bucket in the same file, so it travels
-with snapshots and backups.
+Trace flags are **not persisted**: they are a per-open runtime choice, so
+enabling or disabling tracing never changes the on-disk format. The zero value
+selects `TraceAll`; set `NoTrace` to disable it. The trail lives in a `ledger/`
+bucket in the same file, so it travels with snapshots and backups.
 
 The trail detects interior tampering but **cannot by itself detect tail
 truncation** — deleting the last N events leaves a self-consistent prefix.
-Anchor `store.Trace().Head()` out of band on a schedule to detect that. The
-signing keys derive from the password, so anyone holding it can produce valid
-events; the trail proves integrity against an attacker *without* the key, the
+Anchor `store.Trace().Head()` out of band on a schedule to detect that. A
+verifier checks each event against the identity it names and the write grant the
+account holds, so a revoked grant makes the trail unverifiable for that identity;
+the trail proves integrity against an attacker *without* the identity key, the
 same trust boundary as the encryption itself.
 
 See [store/ledger/README.md](store/ledger/README.md) for the event model, the recorded
@@ -1598,8 +1596,8 @@ The two entry points differ in who owns the bbolt handle:
 
 When embedding `vector` on a shared handle, set `vector.Config.SharedDB` (or call
 `SetOwnsDB(false)`): `vector.Store.Close` then flushes buffered points without
-closing the handle. Use `Store.Vector().Flush()` to drain explicitly and
-`Store.Vector().Closed()` to check the state. Per collection, `Pending()` reports
+closing the handle. Use `Store.Vector(nil).Flush()` to drain explicitly and
+`Store.Vector(nil).Closed()` to check the state. Per collection, `Pending()` reports
 buffered points and `Close()` flushes and retires that handle. The root store
 does this automatically: `tempest.Store.Close` and `tempest.Store.Backup` flush
 the vector buffer before touching the database.
@@ -1615,7 +1613,7 @@ as `context.Background()`.
 record or session log with replay and subscriptions.
 
 ```go
-stream := store.Events().Stream("orders")
+stream := store.Events(nil).Stream("orders")
 
 seq, err := stream.Append(ctx, payload, events.AppendOptions{Kind: "created", Key: "invoice-42"})
 entries, err := stream.Read(ctx, 0, 100)       // from the beginning, at most 100
@@ -1640,6 +1638,38 @@ for entry := range sub {                       // closes when ctx is cancelled
 - The root wires the store behind `Options` like the others: `EncryptAll` covers
   it, and `Store.Rotate` re-keys it with everything else.
 
+### Durable job registry (`queues`)
+
+`store/queues` persists named periodic jobs and an exclusive lease, so a
+scheduled task runs once even when several processes share the database. The
+store holds state only; the running process binds a handler.
+
+```go
+jobs := store.Queues(nil)
+err = jobs.Register(ctx, queues.JobSpec{
+	Name:     "cleanup",
+	Interval: time.Hour,
+	Handler:  cleanup,
+})
+
+// Drive due jobs from your own loop, or let backup.Scheduler do it.
+results, err := jobs.RunDue(ctx, time.Now())
+```
+
+- `Register` persists the schedule (`Interval`, last run, next due) and binds
+  the handler; a reopened registry has the schedule but no handler until one is
+  registered again.
+- `RunDue` checks the due instant and claims the lease in **one** write
+  transaction, so exactly one worker runs a due job even under a race. A failed
+  handler still clears the lease and increments the failure counter, so the job
+  is retried.
+- A missed interval yields one run, not a catch-up burst: the next due instant is
+  recomputed from the run time.
+- `Names`/`State` report the persisted schedule, `Lease` takes an explicit lease,
+  and `VerifyAll`/`RotateAll` cover the registry like any other store.
+- `backup.Scheduler` uses the registry when `Scheduler.Queue` is set, so a backup
+  schedule survives a restart and runs each interval once.
+
 ### Store stats and quotas
 
 `Store.Stats` reports the database file size, free pages and per-root-bucket
@@ -1651,7 +1681,7 @@ A quota is reported only unless `Quota.Enforce` is set. With it set, every
 `Store.WriteTransaction` is measured against the limit before it commits, so the
 transaction that would cross it rolls back whole with `ErrQuotaExceeded` instead
 of growing the store. Writes made straight through a sub-store handle (for
-example `store.Record().Save`) are not intercepted; check them with
+example `store.Record(nil).Save`) are not intercepted; check them with
 `CheckQuota` at your own boundary, or route them through `WriteTransaction`.
 
 ```go
@@ -1711,9 +1741,9 @@ info, err := tempest.RestoreBackup(ctx, backupPath, "/var/lib/app/tempest.db",
 `View` remains available for lower-level raw bbolt snapshots.
 
 `VerifyBackup` validates a copy before restoring it. It opens the file
-read-only and checks the metadata canary (so a wrong password is
-`ErrInvalidPassword`), every sub-store marker and format version, and the
-sidecar manifest when one exists. A truncated or corrupted copy fails; the
+read-only, authenticates the account (so a wrong password is
+`ErrInvalidPassword`), opens the default schema and checks every sub-store
+marker and format version, and the sidecar manifest when one exists. A truncated or corrupted copy fails; the
 verification never writes to the file.
 
 ```go
@@ -1825,7 +1855,7 @@ Classify errors with `errors.Is`, never by comparing strings:
 
 ```go
 var user User
-err := store.Record().One(ctx, "Email", "missing@example.com", &user)
+err := store.Record(nil).One(ctx, "Email", "missing@example.com", &user)
 switch {
 case errors.Is(err, record.ErrNotFound):
 	// Record does not exist.

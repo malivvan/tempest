@@ -188,7 +188,7 @@ func initFS(db *bolt.DB, bound *bolt.Tx, forceReadOnly bool, bucketpath string, 
 		rootIno:     rootIno,
 		cwd:         "/",
 		cache:       cache,
-		contentFS:   nil, // Use BoltDB by default (backward compatible)
+		contentFS:   nil, // Use bbolt by default (backward compatible)
 	}
 	fs.enc.Store(enc)
 	err := update(func(tx *bolt.Tx) error {
@@ -298,7 +298,7 @@ func (fs *FS) Close() error {
 // SetContentFS sets an external store for file content. The backend implements
 // the exported ContentFS interface; an *FS from this package can be adapted
 // with AsContentFS. File content is then stored in that backend instead of in
-// BoltDB. Call this before any file operations.
+// bbolt. Call this before any file operations.
 func (fs *FS) SetContentFS(contentFS ContentFS) {
 	fs.contentFS = contentFS
 }
@@ -715,7 +715,7 @@ func (fs *FS) saveData(ino uint64, data []byte) error {
 		return errNilIno
 	}
 
-	// Use external content filesystem if available, otherwise fall back to BoltDB data bucket
+	// Use external content filesystem if available, otherwise fall back to bbolt data bucket
 	if fs.contentFS != nil {
 		sealed, err := fs.enc.Load().sealContent(data)
 		if err != nil {
@@ -751,7 +751,7 @@ func (fs *FS) loadData(ino uint64) ([]byte, error) {
 		return nil, errNilIno
 	}
 
-	// Use external content filesystem if available, otherwise fall back to BoltDB data bucket
+	// Use external content filesystem if available, otherwise fall back to bbolt data bucket
 	if fs.contentFS != nil {
 		data, err := fs.contentFS.ReadFile(fs.contentPath(ino))
 		if err != nil {

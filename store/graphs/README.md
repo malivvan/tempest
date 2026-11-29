@@ -9,7 +9,7 @@ run over a `Store` (the default) or over a `record.Store` (the pre-existing
 record-backed layout).
 
 ```go
-g, err := store.Graphs().Open("social")
+g, err := store.Graphs(nil).Open("social")
 if err != nil {
     log.Fatal(err)
 }
@@ -140,9 +140,9 @@ application's rule, not this package's.
 
 `graphs.Open` borrows a caller-owned `*bolt.DB` and never closes it. The root
 `tempest.Store` opens the conventional store under `graphs/` and exposes it as
-`Graphs()`. Extra accessor segments select a rooted view
-(`store.Graphs("tenant")`). A transaction-bound view is available as
-`tx.Graphs()`.
+`Graphs(schema)`; `nil` selects the default schema and another
+schema gives a namespace with its own keys. A transaction-bound view is
+available as `tx.Graphs()`.
 
 `New` borrows the store it wraps; the caller closes it. `Init` is a no-op —
 buckets are created by the first write. Reads and writes honour
@@ -170,7 +170,7 @@ It is never reinterpreted in place. To move a graph, including its closed
 version history, into the independent store:
 
 ```go
-err := store.Graphs().MigrateFromRecord(ctx, "social", recordStore, "old")
+err := store.Graphs(nil).MigrateFromRecord(ctx, "social", recordStore, "old")
 ```
 
 `MigrateFromRecord` copies live records and every closed version in one write
@@ -221,11 +221,10 @@ err := g.CreatePropertyIndex(ctx, graphs.PropertyIndex{
 adults, err := g.RangeNodesByProperty(ctx, "age", 18, 65, graphs.FindOptions{Limit: 100})
 ```
 
-- `CreatePropertyIndex` writes the declaration, backfills it from the records
-  that already exist and raises the graph-store revision to
-  `FormatVersionIndexed` (2) in one transaction. A graph without indexes keeps
-  revision 1, and an older build refuses revision 2 instead of ignoring the
-  index.
+- `CreatePropertyIndex` writes the declaration and backfills it from the records
+  that already exist in one transaction. Property indexes are part of the single
+  graph-store v1; an encrypted graph refuses index creation because the index
+  keys would hold property values in the clear.
 - Entries are maintained by `UpsertNode`/`DeleteNode`/`UpsertEdge`
   /`DeleteEdge` inside their own transaction, so an index never disagrees with
   the data, including when a property is changed or removed.

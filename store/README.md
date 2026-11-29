@@ -1,11 +1,11 @@
 # store
 
-`store` manages the process-wide tempest store: one directory, one password file,
-one open handle.
+`store` manages the process-wide tempest store: one directory, one account
+password file, one open handle.
 
-A tempest deployment normally has exactly one database and one password, and every
-subsystem in the process should use the same handle rather than opening the file
-again. This package owns that convention.
+A tempest deployment normally has exactly one database and one account
+credential set, and every subsystem in the process should use the same handle
+rather than opening the file again. This package owns that convention.
 
 ```go
 import (
@@ -23,13 +23,13 @@ func main() {
     }
     defer store.Close()
 
-    _ = st.Record()
-    _ = st.Fstree()
-    _ = st.Series()
-    _ = st.Vector()
-    _ = st.Search()
-    _ = st.Graphs()
-    _ = st.Objects()
+    _ = st.Record(nil)
+    _ = st.Fstree(nil)
+    _ = st.Series(nil)
+    _ = st.Vector(nil)
+    _ = st.Search(nil)
+    _ = st.Graphs(nil)
+    _ = st.Objects(nil)
 }
 ```
 
@@ -60,7 +60,7 @@ genuinely fresh database instead of a stale handle.
 
 | Use | API |
 |---|---|
-| One default store for the process | `store.Open(ctx, cfg)`, `store.Store()`, `store.Record()`, `store.Fstree()`, `store.Series()`, `store.Vector()`, `store.Search()`, `store.Graphs()`, `store.Objects()`, `store.Close()` |
+| One default store for the process | `store.Open(ctx, cfg)`, `store.Store()`, `store.Record(nil)`, `store.Fstree(nil)`, `store.Series(nil)`, `store.Vector(nil)`, `store.Search(nil)`, `store.Graphs(nil)`, `store.Objects(nil)`, `store.Close()` |
 | Independent stores (tests, multiple tenants in one process) | `store.NewManager(cfg)` then `Manager.Open` and the same accessors |
 
 ## Config

@@ -6,7 +6,7 @@ in the object store's own root bucket (`object/`). It does not use the file
 store, so it works without a file system and never touches file-store buckets.
 
 ```go
-objects := store.Objects()
+objects := store.Objects(nil)
 _, err := objects.Put(ctx, "tenant-a", "reports/q3.pdf", reader, 0, "application/pdf")
 body, err := objects.ReadAll(ctx, "tenant-a", "reports/q3.pdf")
 infos, err := objects.List(ctx, "tenant-a", "reports/")
@@ -54,9 +54,10 @@ rc, err := store.GetRange(ctx, "media", "clip.mp4", offset, length)
 
 `object.Open` borrows a caller-owned `*bolt.DB` and never closes it. The root
 `tempest.Store` opens the conventional store under `object/` and exposes it as
-`Objects()`; extra segments select a rooted view (`store.Objects("tenant")`).
-A transaction-bound view is available as `tx.Objects()`, so object writes join
-the same bbolt transaction as the other stores.
+`Objects(schema)`; `nil` selects the default schema, and another schema is a
+namespace with its own keys. A transaction-bound view is available as
+`tx.Objects()`, so object writes join the same bbolt transaction as the other
+stores.
 
 - Values are sealed when `EncryptValues` is enabled. The root store enables it
   with `EncryptObjectValues` (or the db value flag on stores created before that
@@ -95,8 +96,8 @@ _, _, err = store.Get(bobCtx, "docs", "plan.txt") // os.ErrNotExist
   object exactly like a missing one (`os.ErrNotExist`), and `Delete` leaves it
   alone, so a scoped store cannot be used to probe keys.
 - A scoped store used without a context scope fails closed with
-  `scope.ErrMissing`. A scoped store is format 3 (`FormatVersionScoped`);
-  reopening it with the other mode fails closed.
+  `scope.ErrMissing`. Scoping is a per-open option (`Config.Scope`), not a
+  persisted format: open the store with the same mode on every use.
 - Object ownership is re-stamped when objects are imported: the importer writes
   through `Put` with its own context, so a cross-tenant import cannot carry
   another tenant's ownership.
@@ -186,11 +187,11 @@ system. Those bytes are untouched and remain readable through `fstree`. To copy
 a bucket into the independent store explicitly:
 
 ```go
-fsys, err := store.Fstree().Open("objects")
+fsys, err := store.Fstree(nil).Open("objects")
 if err != nil {
     return err
 }
-err = store.Objects().MigrateFromFile(ctx, fsys, "tenant-a")
+err = store.Objects(nil).MigrateFromFile(ctx, fsys, "tenant-a")
 ```
 
 The copy is idempotent. Nothing is deleted from the fstree store, and no old data

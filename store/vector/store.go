@@ -41,7 +41,7 @@ var reservedTopLevelBuckets = map[string]bool{
 	internal.OBJECT:       true,
 }
 
-// Store handles local persistence using BoltDB (bbolt).
+// Store handles local persistence using bbolt (bbolt).
 // It provides durable storage for vector collections and their points.
 type Store struct {
 	db *bbolt.DB
@@ -499,7 +499,7 @@ func normalizeJSONValue(v any) any {
 	}
 }
 
-// Open initializes a new BoltDB storage engine with optional vector quantization
+// Open initializes a new bbolt storage engine with optional vector quantization
 // and native AEAD crypto.
 //
 // A nil database is rejected with ErrInvalidConfig: the returned Store would
@@ -886,7 +886,7 @@ func (s *Store) flushCollections() error {
 }
 
 // EnsureCollection creates a bucket for the collection if it doesn't already exist.
-// Each collection is stored as a separate bucket in BoltDB.
+// Each collection is stored as a separate bucket in bbolt.
 func (s *Store) EnsureCollection(colName string) error {
 	if err := s.checkOpen(); err != nil {
 		return err

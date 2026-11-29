@@ -12,7 +12,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// TypeStore stores user defined types in BoltDB.
+// TypeStore stores user defined types in bbolt.
 type TypeStore interface {
 	Finder
 	// Init creates the indexes and buckets for a given structure

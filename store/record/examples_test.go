@@ -15,11 +15,11 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-var exampleBoltDBs []*bolt.DB
+var examplebbolts []*bolt.DB
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	for _, bdb := range exampleBoltDBs {
+	for _, bdb := range examplebbolts {
 		if err := bdb.Close(); err != nil {
 			log.Println("close error:", err)
 		}
@@ -704,7 +704,7 @@ func prepareDB() (string, *tempest.Store) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	exampleBoltDBs = append(exampleBoltDBs, bdb)
+	examplebbolts = append(examplebbolts, bdb)
 
 	db, err := tempest.Open(ctx, bdb, tempest.Config{})
 	if err != nil {

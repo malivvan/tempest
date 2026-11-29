@@ -8,7 +8,7 @@ bbolt file and
 participates in [cross-store transactions](../../README.md#cross-store-transactions).
 
 ```go
-idx, err := store.Search().Open("articles", search.Config{})
+idx, err := store.Search(nil).Open("articles", search.Config{})
 if err != nil {
     log.Fatal(err)
 }
@@ -51,7 +51,7 @@ An `Analyzer` is a tokenizer plus an ordered chain of `TokenFilter`s. The chain
 runs on the indexed text and on the query, so both sides agree on the terms.
 
 ```go
-idx, err := store.Search().Open("articles", search.Config{
+idx, err := store.Search(nil).Open("articles", search.Config{
     Analyzer:  search.NewAnalyzer(search.Words(), search.Stopwords("en"), search.Stemmer("en")),
     StoreText: true, // keep the text so the index can be rebuilt after a change
 })
@@ -177,7 +177,7 @@ full hit list before slicing it; the cursor contract is what stays stable.
 `Config.Scope` opts an index into store-enforced ownership:
 
 ```go
-idx, err := store.Search().Open("docs", search.Config{Scope: true})
+idx, err := store.Search(nil).Open("docs", search.Config{Scope: true})
 
 alice := scope.With(ctx, scope.Scope{Tenant: "acme", Subject: "alice"})
 err = idx.Upsert(alice, "doc-1", "quarterly plan")
@@ -194,9 +194,9 @@ hits, err := idx.Search(bob, "plan", 10) // only bob's own and shared documents
   So does opening it without `Config.Scope`, or opening an unscoped index with
   it (`ErrInvalidConfig`): the documents of one mode carry no scope for the
   other to filter on.
-- A scoped index is format 4 (`FormatVersionScope`), so an older build refuses
-  it. `IndexMeta`/`DocEntry` carry the ownership and the mode, so an export or a
-  `RestoreIndex` round trip keeps the index scoped.
+- Scoping is a metadata flag (`IndexMeta.Scope`), part of the single format v1.
+  `IndexMeta`/`DocEntry` carry the ownership, so an export or a `RestoreIndex`
+  round trip keeps the index scoped.
 
 ## Expiry
 
@@ -256,14 +256,11 @@ preserve the setting.
 
 ## Errors and format
 
-- The format version is `search.FormatVersion` (1). Expiry metadata upgrades an
-  index to `search.FormatVersionExpiry` (2), a non-default analyzer or retained
-  text to `search.FormatVersionAnalyzer` (3), ownership scope to
-  `search.FormatVersionScope` (4) and term positions to
-  `search.FormatVersionPositions` (5). Each marker only ever raises the revision,
-  so a feature can never lower the one another feature wrote. Older indexes keep
-  opening; an index written by another, newer version fails with
-  `search.ErrIncompatibleVersion` instead of being reinterpreted.
+- The on-disk format version is `search.FormatVersion` (1). Expiry, a
+  non-default analyzer, retained text, ownership scope and term positions are
+  all part of v1; none raises a separate revision. An index written by another,
+  newer format fails with `search.ErrIncompatibleVersion` instead of being
+  reinterpreted.
 - Values are sealed when `Config.EncryptValues` is set; the root store enables
   it with the `EncryptRecordValues` flag. `Config.EncryptTokens` additionally
   encrypts term keys deterministically, hiding the vocabulary while still

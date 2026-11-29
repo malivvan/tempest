@@ -13,7 +13,7 @@ import (
     "github.com/malivvan/tempest/backup/blobstore"
 )
 
-st := blobstore.New(store.Objects(), "app-data")
+st := blobstore.New(store.Objects(nil), "app-data")
 snap := backup.New(st, backup.Config{DataPrefix: "os/"})
 
 idx, err := snap.Create(ctx, backup.KindManual, "")   // capture
@@ -78,7 +78,7 @@ A scheduler can be queue-backed instead of purely in-process:
 
 ```go
 sc := backup.NewScheduler(snap, 24*time.Hour, backup.DefaultPolicy)
-sc.Queue = st.Queues() // the root store's durable job registry
+sc.Queue = st.Queues(nil) // the root store's durable job registry
 sc.Start(ctx)
 ```
 

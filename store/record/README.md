@@ -1,4 +1,4 @@
-# record — structured records on BoltDB
+# record — structured records on bbolt
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/malivvan/tempest/store/record.svg)](https://pkg.go.dev/github.com/malivvan/tempest/store/record)
 
@@ -9,9 +9,9 @@ record store used by the root `tempest` package.
 It can be used in two ways:
 
 ```go
-// 1. Through the root package (one file, one password, every store).
+// 1. Through the root package (one file, one account, every store).
 store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{Password: password})
-records := store.Record()
+records := store.Record(nil)
 
 // 2. Directly with a caller-owned bbolt handle.
 bdb, err := bolt.Open("app.db", 0o600, &bolt.Options{Timeout: time.Second})
@@ -481,9 +481,9 @@ missing record returns `record.ErrNotFound`.
 bounded by a limit. Reads exclude expired records by default;
 `record.WithExpired(ctx)` includes them for audit and maintenance.
 
-The first `SetExpiry` writes a `capabilities` bit in `__database`, so reopening
-the store without `Expiry` still filters expired records, and a build that does
-not implement the bit refuses to open it instead of serving them.
+Expiry is a per-open option (`Config.Expiry`, root `Options.Expiry`). Open every
+store that writes or reads expiring records with it enabled; there is no
+persisted capability bit.
 
 ```go
 records, err := record.Open(ctx, bdb, record.Config{Expiry: true})
@@ -502,9 +502,8 @@ updated or resurrected by clearing its expiry.
 without removing the record or its indexes. Normal reads hide it;
 `record.WithDeleted(ctx)` includes it for audit. `Restore` clears the tombstone,
 `Deleted` lists tombstones, and `PurgeDeleted` hard-deletes them. A normal
-`Save` or `Update` resurrects the record. The first soft delete writes the
-`CapTombstone` capability bit, so reopening without the option still hides the
-record.
+`Save` or `Update` resurrects the record. Tombstones are a per-open option
+(`Config.Tombstone`); open every store that soft-deletes with it enabled.
 
 ```go
 err = records.DeleteStructWith(ctx, &Todo{ID: "1"}, record.DeleteOptions{Soft: true})
@@ -539,8 +538,8 @@ for cursor != nil {
 update and hard delete in a per-record `__tempest_history__` bucket. `History`
 returns them oldest first, `AsOf` reconstructs the value at an instant, `Diff`
 returns the revisions around a range, and `TrimHistory` prunes older entries.
-The first write sets the `CapHistory` capability bit, so reopening without the
-option keeps recording; `ReIndex` does not append a revision.
+History is a per-open option (`Config.History`); open every store that records
+revisions with it enabled. `ReIndex` does not append a revision.
 
 ```go
 revs, err := records.History(ctx, &User{ID: 10})
@@ -612,15 +611,13 @@ err = store.Find(bob, "Title", "shopping", &notes) // record.ErrNotFound
   tenant, subject and visibility, and a `Save`/`Delete` that targets a record the
   caller cannot read fails with `ErrScopeDenied` (write) or `ErrNotFound`
   (update, delete).
-- A scoped store without a context scope fails closed with `ErrNoScope`, and the
-  first scoped write sets the `CapScope` bit in `__database/capabilities`, so a
-  build that does not implement scoping refuses the store instead of serving
-  every tenant's rows. Opening such a store without `ScopeFields` fails with
-  `ErrScopeRequired`.
+- A scoped store without a context scope fails closed with `ErrNoScope`.
+  Scoping is a per-open option (`Config.ScopeFields`); open every store that
+  holds scoped records with it enabled, or reads are not filtered.
 - `Raw`/`RawEach` need a sample type on a scoped store (`ErrSampleRequired`):
   without one there is no record to compare the scope against.
-- A zero `ScopeFields` leaves the store byte-identical: no capability record, no
-  extra bucket, no format change.
+- A zero `ScopeFields` leaves the store byte-identical: no extra bucket and no
+  format change.
 
 ## Transactions
 

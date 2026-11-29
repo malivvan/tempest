@@ -10,14 +10,14 @@ separate `docs/` tree.
 
 | Package | Responsibility |
 |---------|----------------|
-| `github.com/malivvan/tempest` | Opens one bbolt file, derives per-store keys from a password, and exposes `Record()`, `Fstree()`, `Series()`, `Vector()`, `Search()`, `Graphs()`, `Objects()`, `Flags()` and `Meta()`. Each accessor takes optional bucket-path segments. `HybridSearch` fuses the full-text and vector arms; `RegisterLink`/`Forget`/`Orphans` erase an entity across linked stores; `Stats`/`CheckQuota` report usage and check an opt-in byte quota. It also carries the retrieval helpers that are not a store: the rank fusion (`Fusion`, `Fuse`, `RRF`, `Weighted`) and the text splitter (`Split`, `WithProvenance`, `WindowFilter`, `ChunkOptions`). |
+| `github.com/malivvan/tempest` | Opens one bbolt file through an account, holds the master key, and exposes every schema through `Record(schema)`, `Fstree(schema)`, `Series(schema)`, `Vector(schema)`, `Search(schema)`, `Graphs(schema)`, `Objects(schema)`, `Events(schema)`, `Queues(schema)`, `Flags()` and `Meta()`. A nil schema selects the default; `CreateSchema`/`Schema`/`Schemas` manage namespaces. `HybridSearch` fuses the full-text and vector arms; `RegisterLink`/`Forget`/`Orphans` erase an entity across linked stores; `Stats`/`CheckQuota` report usage and check an opt-in byte quota. It also carries the retrieval helpers that are not a store: the rank fusion (`Fusion`, `Fuse`, `RRF`, `Weighted`) and the text splitter (`Split`, `WithProvenance`, `WindowFilter`, `ChunkOptions`). |
 | `.../store/record` | Struct-to-bucket mapping, indexes, matchers, managed transactions, key/value access, codecs. |
 | `.../store/fstree` | Named file systems implementing the `absfs` interfaces, with symlinks, snapshots, inode cache and chunked content. It also carries the content backends: `OSFS` (local disk), `HTTPFS` (serve over HTTP) and `S3FS` (S3-compatible object storage), all in-package. |
 | `.../store/series` | Named time series with ordered scans, aggregation, labels and retention. |
 | `.../store/vector` | Vector collections with Flat/HNSW indexes, payload filters and quantization. |
 | `.../store/search` | Full-text indexes: BM25 ranking, word and CJK tokenizers, posting lists and corpus statistics. |
 | `.../store/graphs` | Bitemporal property-graph store and the reusable graph core: `Store` keeps node/edge records and closed versions in its own root bucket, while `Graph` (also runnable over `record` for the legacy layout) provides adjacency, traversal, counts, history/as-of/diff/purge, schema validation, PPR/community/degree/weighted-path analytics and JSON interchange. |
-| `.../store/system` | Store header manager: metadata record, KDF settings, encryption/trace flags, canary and every per-store key derivation. |
+| `.../store/system` | Identity layer: plaintext header, account and grant registries, schema registry, master key, KDF settings, per-store flag vocabulary and schema key derivation. |
 | `.../store` | Process-wide database manager: resolves a directory, reads or creates the password file (published atomically by link, `O_EXCL` fallback, mode 0600, never logged), and opens one handle. It sits next to the sub-store packages it opens. |
 | `.../store/vector/hnsw` | The vendored HNSW graph implementation used by `vector`. |
 | `.../store/vector/hnsw/heap` | The heap used on the HNSW search hot path. |
@@ -103,7 +103,6 @@ User/                          one bucket per mapped struct
 __tempest_expiry_/             expiry index: expiry + type + key
 __database/
   version                      "1.0.0"
-  capabilities                 big-endian uint64 feature bits
   \x00__db_enc__                optional encryption marker (DENC)
 ```
 
@@ -144,9 +143,8 @@ the store's root bucket in that transaction and never commits or rolls back.
 
 `record.Config.ScopeFields` names the three string fields (tenant, subject,
 visibility) that carry ownership on every mapped type. The other stores carry the
-same ownership in the keys they own: `search` in the document record (format 4,
-`FormatVersionScope`), `object` in the object record (format 3,
-`FormatVersionScoped`) and `vector` in the reserved payload keys
+same ownership in the keys they own: `search` in the document record (`IndexMeta.Scope`),
+`object` in the object record (`Config.Scope`) and `vector` in the reserved payload keys
 `__tenant__`/`__subject__`/`__visibility__` with `CollectionMeta.Scope`
 recording the mode. `vector` had no context in its API, so scoping uses the
 context-aware entry points (`UpsertContext`, `SearchContext`, `GetContext`,
@@ -159,10 +157,9 @@ foreign record with `ErrScopeDenied`) and one read gate — `sorter.filter` — 
 `node.one`, `allByIndex`, `GetMany`, `Iterator.match`, typed `Get` and the
 `Raw`/`RawEach` sample requirement. The predicate itself is `internal.Values`,
 shared with the other stores; a scoped store forces a decode
-so a key-only sink cannot skip it. The first scoped write sets `CapScope` in
-`__database/capabilities`, `knownCapabilities` includes it so an older build
-refuses the store, and opening a scoped store without `ScopeFields` fails with
-`ErrScopeRequired`. Invisible records read as `ErrNotFound`, never as
+so a key-only sink cannot skip it. Scoping is a per-open option: opening a
+scoped store without `ScopeFields` (or `Config.Scope` for search/object) serves
+unfiltered rows, so keep the option on every open. Invisible records read as `ErrNotFound`, never as
 forbidden, so a scoped store cannot be used to probe another scope's IDs. Search
 and object do the same (`ErrNotFound`/`os.ErrNotExist`). The predicate is shared
 by every store, so one `scope.With` context drives a cross-store write.
@@ -338,8 +335,8 @@ __collections_meta__/         collection metadata records
   kind byte, then a dense length-prefixed vector or sparse index/weight pairs), so
   a default-only point keeps the original bytes and `Vectors["default"]` folds
   into `Vector`; `StoredPoint.Named` carries them in memory. The first such point
-  raises the collection to `CollectionFormatVersionNamed` (3) and the metadata
-  check accepts it. `SearchVector`/`SearchVectors` score by name and weight: the
+  is part of the single collection v1; the default-only point keeps the original
+  bytes. `SearchVector`/`SearchVectors` score by name and weight: the
   default name uses the index, every other name is an exact scan over the
   filtered points (the Flat and HNSW indexes cover the default vector only).
   Sparse vectors round-trip but only the dense part is scored.
@@ -503,7 +500,7 @@ Inside the configured root, one record per job:
 - Records and the canary are sealed when `EncryptValues` is set; `VerifyAll`
   re-reads them and `RotateAll` re-keys them. The registry records its own
   format revision and mode byte, and refuses a mismatched mode or version.
-- The root `Store` opens the registry as `Store.Queues()` under the `queues`
+- The root `Store` opens the registry as `Store.Queues(nil)` under the `queues`
   root bucket, with its own derived key (`tempest/queues/v1`) and encryption flag
   `EncryptQueuesValues`. It takes part in `Store.Rotate`, and the pending-rotation
   record carries its key like every other sub-store, so an interrupted rotation
@@ -1095,8 +1092,8 @@ schema seed (random 32 B)
 
 Partial KDF settings are rejected. The reader validates the persisted
 parameters before deriving a key, and caps them at `t=100`, `m=1 GiB`,
-`p=64`, with `m >= 8*p`, so a tampered metadata record cannot force an
-unbounded Argon2id allocation.
+`p=64`, with `m >= 8*p`, so a tampered account head cannot force an unbounded
+Argon2id allocation.
 
 ### Authentication and the wrapped master
 
@@ -1119,8 +1116,9 @@ is sealed.
   hidden name: encrypted index keys, primary keys, series names, collection
   names, point IDs, and key/value keys.
 - Every store writes an unencrypted marker that records its encryption mode.
-  The root store records the flags in the metadata record; the sub-stores write
-  their own versioned markers (`DENC`, `FENC`, `TENC`, `VENC`).
+  Encryption is a per-open choice, not a persisted store flag; the sub-stores
+  write their own versioned markers (`DENC`, `FENC`, `TENC`, `VENC`) and a
+  mismatch fails the open.
 
 ### Store-specific implementation behavior
 
@@ -1190,8 +1188,9 @@ There is no plaintext ↔ encrypted in-place migration. Export and re-import.
 
 ### Security invariants
 
-- The salt and KDF parameters are public; the canary is ciphertext.
-- The canary plaintext binds the encryption flags. Never change the binding
+- An account's salt and KDF parameters are public; its wrapped master key is
+  ciphertext.
+- The wrapped master key is the authentication primitive. Never weaken it
   without versioning the on-disk format.
 - A sealed empty value is distinguishable from an empty payload at rest.
 - Deterministic encryption is only used for values that must be looked up by
@@ -1240,10 +1239,11 @@ verifies every section before applying its records.
 
 ### Application schema migrations
 
-`Store.Migrate` applies a `Schema` of ordered `Step`s inside one
+`Store.Migrate` applies a `MigrationSchema` of ordered `Step`s inside one
 `WriteTransaction`; the application version lives in its own top-level
 `tempest.schema` bucket (8-byte big-endian), not in the system header, so
-existing stores keep opening. Steps must be contiguous, end at `Schema.Version`
+existing stores keep opening. Steps must be contiguous, end at
+`MigrationSchema.Version`
 and be deterministic/idempotent. A newer stored version fails with
 `ErrSchemaTooNew`; malformed plans fail with `ErrInvalidSchema`. The version is
 re-read inside the transaction, so concurrent `Migrate` calls apply each step
@@ -1255,9 +1255,9 @@ once.
 read transaction after flushing vec buffers. `BackupFile` hashes the stream,
 returns `BackupInfo` and can write a JSON sidecar
 (`<path>.manifest.json`). `VerifyBackup` reopens the copy with
-`bolt.Options{ReadOnly: true}` and validates the metadata canary plus each
-sub-store's marker and version through the normal `record.Open`/`fstree.Open`/`series.Open`/
-`vector.Open` paths. Those paths therefore must not write when the data is intact:
+`bolt.Options{ReadOnly: true}`, authenticates the account, opens the default
+schema and validates each sub-store's marker and version through the normal
+`record.Open`/`fstree.Open`/`series.Open`/`vector.Open` paths. Those paths therefore must not write when the data is intact:
 `series.ensureFormatVersion` reads before it writes, `fstree.OpenReadOnly` and
 `search.OpenReadOnly` exist for read-only traversal, and fstree filesystems are opened
 with `OpenReadOnly` per name. The manifest is a sidecar, so the backup bytes are
@@ -1379,9 +1379,9 @@ See [.github/workflows/ci.yml](.github/workflows/ci.yml).
 - Preserve context semantics: check at boundaries and loop checkpoints, do not
   spawn goroutines to fake cancellation, and never rewrite committed writes or
   published read results to cancellation errors.
-- Preserve encryption invariants above. Do not weaken the canary binding, add
-  unauthenticated plaintext fields, or change marker framing without a version
-  bump.
+- Preserve encryption invariants above. Do not weaken the account/grant
+  authentication, add unauthenticated plaintext fields, or change marker
+  framing without a version bump.
 - Add focused regression tests for bug fixes and run the race detector for
   concurrency changes. Keep benchmarks for hot paths.
 - Run `gofmt`, `go vet`, `go build`, the test suite and `staticcheck` before

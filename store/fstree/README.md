@@ -1,4 +1,4 @@
-# fstree — a file system inside BoltDB
+# fstree — a file system inside bbolt
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/malivvan/tempest/store/fstree.svg)](https://pkg.go.dev/github.com/malivvan/tempest/store/fstree)
 [![CI](https://github.com/malivvan/tempest/actions/workflows/ci.yml/badge.svg)](https://github.com/malivvan/tempest/actions/workflows/ci.yml)
@@ -12,7 +12,7 @@ A `Store` manages any number of named file systems under one root bucket:
 
 ```go
 // Through the root package.
-vfs, err := store.Fstree().Open("documents")
+vfs, err := store.Fstree(nil).Open("documents")
 
 // Or directly, with a caller-owned bbolt handle.
 fsStore, err := fstree.Open(ctx, bdb, fstree.Config{
@@ -181,7 +181,7 @@ Named file systems are a natural fit for application state that is already
 file-shaped: session JSON, documents, generated reports.
 
 ```go
-vfs, err := store.Fstree().Open("app")
+vfs, err := store.Fstree(nil).Open("app")
 err = vfs.MkdirAll("/sessions", 0o755)
 err = writeFile(vfs, "/sessions/alice.json", sessionJSON)
 ```
@@ -253,9 +253,9 @@ err = store.DeleteSnapshot(ctx, "docs", info.ID)
 - Snapshots are persisted in a `snapshots/` bucket inside the filesystem and are
   still listed after a reopen. They need the content-addressed layout
   (`Config.Dedup`); any other layout returns `ErrSnapshotUnsupported`.
-- The first snapshot raises the filesystem to `FormatVersionSnapshots` (3), so a
-  build without snapshot support refuses it instead of restoring an empty
-  filesystem.
+- Snapshots are part of the single filesystem v1: no revision is raised. A build
+  that does not know the `snapshots/` bucket still opens the filesystem; it
+  simply does not list or restore its snapshots.
 - `RestoreSnapshot` replaces the live tree with the snapshot's, releases the live
   chunk references and takes the snapshot's again, so reference counts stay
   exact. Run it on a quiesced filesystem; `SnapshotCurrent` snapshots the live

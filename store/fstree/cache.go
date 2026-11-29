@@ -9,7 +9,7 @@ import (
 )
 
 // inodeCache provides a thread-safe in-memory cache for inodes to improve
-// performance by reducing BoltDB read operations. The cache uses a simple
+// performance by reducing bbolt read operations. The cache uses a simple
 // LRU-like eviction policy based on access time and size limits.
 type inodeCache struct {
 	mu      sync.RWMutex

@@ -1,4 +1,4 @@
-# series — time series on BoltDB
+# series — time series on bbolt
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/malivvan/tempest/store/series.svg)](https://pkg.go.dev/github.com/malivvan/tempest/store/series)
 
@@ -9,7 +9,7 @@ an optional encryption mode seals values or whole time blocks.
 
 ```go
 // Through the root package.
-series := store.Series().Series("cpu")
+series := store.Series(nil).Series("cpu")
 
 // Or directly, with a caller-owned bbolt handle.
 tsStore, err := series.Open(ctx, bdb, series.Config{

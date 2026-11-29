@@ -54,7 +54,7 @@ log.Printf("trace: %d events, tip %x", res.Count, res.Tip)
 
 | Flag | Records |
 |------|---------|
-| `TraceNone` | nothing (default) |
+| `TraceNone` | nothing (set `Options.NoTrace`) |
 | `TraceRecord` | `record` writes |
 | `TraceFSTree` | `fstree` writes |
 | `TraceSeries` | `series` writes |

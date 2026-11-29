@@ -1,4 +1,4 @@
-// Package record is a toolkit for BoltDB that provides indexes, a wide range
+// Package record is a toolkit for bbolt that provides indexes, a wide range
 // of methods to store and fetch data, an advanced query system, and managed
 // transactions with context support.
 package record
@@ -138,7 +138,7 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 	return s, nil
 }
 
-// Store is the wrapper around BoltDB. It contains an instance of BoltDB and uses it to perform all the
+// Store is the wrapper around bbolt. It contains an instance of bbolt and uses it to perform all the
 // needed operations
 type Store struct {
 	// The root node that points to the root bucket.

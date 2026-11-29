@@ -144,8 +144,8 @@ func TestSnapshot_IsolatedFromWrites(t *testing.T) {
 		return
 	}
 
-	// Release snapshot before modifying the file to avoid BoltDB deadlock.
-	// BoltDB read transactions can block write transactions that need to remap
+	// Release snapshot before modifying the file to avoid bbolt deadlock.
+	// bbolt read transactions can block write transactions that need to remap
 	// the file (when the database grows), causing a deadlock.
 	snap.Release()
 
@@ -168,7 +168,7 @@ func TestSnapshot_IsolatedFromWrites(t *testing.T) {
 
 	// Create a new snapshot to verify the original snapshot captured the old state
 	// (This test now verifies that snapshots capture state at creation time,
-	// rather than testing concurrent read/write which BoltDB doesn't support well)
+	// rather than testing concurrent read/write which bbolt doesn't support well)
 	snap2, err := fs.CreateSnapshot("test2")
 	if err != nil {
 		t.Fatal(err)

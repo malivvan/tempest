@@ -8,7 +8,7 @@ payload filters, scalar quantization, buffered writes and optional encryption.
 
 ```go
 // Through the root package.
-docs, err := store.Vector().NewCollection("docs", 3, vector.Cosine, true)
+docs, err := store.Vector(nil).NewCollection("docs", 3, vector.Cosine, true)
 
 // Or directly, with a caller-owned bbolt handle.
 vstore, err := vector.Open(ctx, bdb, vector.Config{
@@ -166,9 +166,8 @@ hits, err := col.SearchVector("title", []float32{0.4, 0.5, 0.6}, nil, 10)
 - A point with named vectors is encoded with an optional tail after the classic
   layout, so a point that only has the default vector is byte-identical to a
   point written before named vectors existed, and `Vectors["default"]` is
-  accepted as a synonym for `Vector`. The first named-vector write raises the
-  collection to `CollectionFormatVersionNamed` (3); an older build refuses that
-  revision instead of dropping the vectors it cannot decode.
+  accepted as a synonym for `Vector`. Named vectors are part of the single
+  collection v1; the default-only layout is kept byte-identical.
 - Names must be non-empty and may not start with `__` (reserved), and a dense
   named vector must match the collection dimension.
 - `UpdatePayload` merges a payload patch without touching the vectors (a nil
