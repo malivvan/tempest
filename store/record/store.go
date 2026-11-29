@@ -483,3 +483,6 @@ func numberfromb(raw []byte) (int64, error) {
 	}
 	return int64(binary.BigEndian.Uint64(raw)), nil
 }
+
+// Version is the database metadata marker written to newly initialized databases.
+const Version = "1.0.0"
