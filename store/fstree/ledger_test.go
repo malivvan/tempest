@@ -26,7 +26,7 @@ func openLedgeredStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	rec := ledger.NewRecorder(db, priv, "test", "default")
+	rec := ledger.NewRecorder(db, priv)
 	store, err := Open(context.Background(), db, Config{Root: [][]byte{[]byte(internal.FSTREE)}, Ledger: rec})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -34,7 +34,7 @@ func openLedgeredStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 }
 
 func TestLedgerRecordsFSWrites(t *testing.T) {
-	store, db, _ := openLedgeredStore(t)
+	store, db, pub := openLedgeredStore(t)
 	fsys, err := store.Open("fs")
 	require.NoError(t, err)
 
@@ -49,7 +49,7 @@ func TestLedgerRecordsFSWrites(t *testing.T) {
 	require.NoError(t, fsys.RemoveAll("/dir"))
 	require.NoError(t, store.DeleteFS("fs"))
 
-	res, err := ledger.Verify(db, func(ed25519.PublicKey, string) bool { return true })
+	res, err := ledger.Verify(db, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(11), res.Count)
 }
@@ -60,7 +60,7 @@ func TestLedgerDisabledRecordsNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, fsys.Mkdir("/dir", 0o755))
 
-	_, err = ledger.Verify(db, func(ed25519.PublicKey, string) bool { return false })
+	_, err = ledger.Verify(db)
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 
@@ -82,14 +82,14 @@ func writeFile(t *testing.T, fsys *FS, name, content string) error {
 // Rule: Copy records one ledger event under the destination name. Content and
 // inode writes are part of the copy and must not be invisible.
 func TestLedgerRecordsCopy(t *testing.T) {
-	store, db, _ := openLedgeredStore(t)
+	store, db, pub := openLedgeredStore(t)
 	fsys, err := store.Open("fs")
 	require.NoError(t, err)
 
 	require.NoError(t, writeFile(t, fsys, "/src.txt", "hello"))
 	require.NoError(t, fsys.Copy("/src.txt", "/dst.txt"))
 
-	res, err := ledger.Verify(db, func(ed25519.PublicKey, string) bool { return true })
+	res, err := ledger.Verify(db, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), res.Count, "write, close and copy must be recorded")
 

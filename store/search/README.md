@@ -164,7 +164,7 @@ full hit list before slicing it; the cursor contract is what stays stable.
   `Store.VerifyAll` re-reads them and reports `crypto.ErrAuthFailed` on any value
   that does not authenticate. `Store.ReEncryptIndex` rotates one index and keeps
   the previous key as a fallback, but it is rejected when `EncryptTokens` is
-  enabled: the deterministic term keys are derived from one master key, so the
+  enabled: the deterministic term keys are derived from the store key, so the
   indexes that were not rewritten could no longer be found.
 - `Config.Ledger` receives one event per committed index write (`create_index`,
   `upsert`, `delete`, `drop_index`) under the `search` store identifier.

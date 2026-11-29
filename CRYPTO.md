@@ -7,7 +7,8 @@ current build only; tempest is pre-release and every on-disk format has a single
 version.
 
 The implementation lives in `internal/crypto` (primitives and helpers),
-`store/system` (identity, accounts, grants, schemas and derivation) and
+`store/system` (the header, the rotation checkpoint, the flag vocabulary and
+key derivation) and
 `store/ledger` (signed append-only log). The stores consume the derived keys
 through their `Config` values; they never derive keys themselves.
 
@@ -17,20 +18,19 @@ through their `Config` values; they never derive keys themselves.
 2. [Key hierarchy](#key-hierarchy)
 3. [Password KDF](#password-kdf)
 4. [Key derivation](#key-derivation)
-5. [Accounts and authentication](#accounts-and-authentication)
-6. [Grants and authorization](#grants-and-authorization)
-7. [Value encryption](#value-encryption)
-8. [Deterministic AES-SIV](#deterministic-aes-siv)
-9. [Store-specific encryption](#store-specific-encryption)
-10. [Markers and canaries](#markers-and-canaries)
-11. [Field-level policies](#field-level-policies)
-12. [Ledger signing](#ledger-signing)
-13. [Rotation](#rotation)
-14. [Backups, restore and export](#backups-restore-and-export)
-15. [Compression and deduplication](#compression-and-deduplication)
-16. [Key material lifecycle](#key-material-lifecycle)
-17. [Threat model](#threat-model)
-18. [Primitive inventory](#primitive-inventory)
+5. [Store header and authentication](#store-header-and-authentication)
+6. [Value encryption](#value-encryption)
+7. [Deterministic AES-SIV](#deterministic-aes-siv)
+8. [Store-specific encryption](#store-specific-encryption)
+9. [Markers and canaries](#markers-and-canaries)
+10. [Field-level policies](#field-level-policies)
+11. [Ledger signing](#ledger-signing)
+12. [Rotation](#rotation)
+13. [Backups, restore and export](#backups-restore-and-export)
+14. [Compression and deduplication](#compression-and-deduplication)
+15. [Key material lifecycle](#key-material-lifecycle)
+16. [Threat model](#threat-model)
+17. [Primitive inventory](#primitive-inventory)
 
 ---
 
@@ -44,7 +44,7 @@ through their `Config` values; they never derive keys themselves.
 | Value encryption | XChaCha20-Poly1305 | 32-byte key, 24-byte nonce, 16-byte tag | `internal/crypto.AEADEngine` |
 | Deterministic names/keys | AES-SIV (RFC 5297) | 64-byte key (two AES-256 halves), 16-byte tag | `internal/crypto.SIVEngine` |
 | SIV key derivation | HKDF-SHA256 | 64-byte output | `internal/crypto.DeriveSIV` |
-| Signing | Ed25519 | 32-byte public key, 64-byte private key, 64-byte signature | accounts, grants, ledger |
+| Signing | Ed25519 | 32-byte public key, 64-byte private key, 64-byte signature | ledger events |
 | Hashing | SHA-256 | 32-byte digest | chain, field key, KeyID, dedup |
 | Compression | Zstandard | self-describing `ZCMP` envelope | `internal/compress` |
 
@@ -60,57 +60,55 @@ working.
 
 ## Key hierarchy
 
-Nothing symmetric is stored in plaintext. There are three layers:
+One public secret, one optional password, one seed per database:
 
 ```text
-account password
-   │  Argon2id(account salt, cost)
+optional password
+   │  Argon2id(header salt, stored costs)
    ▼
-account seed (32 B)
-   ├── SLIP-0021 "tempest/account/kek/v1"  → KEK (32 B)
-   └── SLIP-0010  m/0'                     → account Ed25519 identity
+password key (32 B, empty when the store has no password)
 
-master key M (random 32 B, once per database)
-   ├── XChaCha20(M, schema seed)            → each schema's wrapped seed
-   └── XChaCha20(KEK, M)                    → each account's wrapped master
-
-schema seed (random 32 B, once per schema)
+header secret (32 B, random, plaintext, once per database)
+   │  HKDF-SHA256(ikm = secret, salt = password key, info = "tempest/store/seed/v1")
+   ▼
+store seed (32 B)
    └── system.DeriveFromSeed
         ├── SLIP-0021 "tempest/<store>/v1"  → per-store AES key
-        └── SLIP-0010  m/0' … m/7'          → per-store Ed25519 keys and the
-                                              schema attestation key (m/7')
+        └── SLIP-0010  m/0'                 → the ledger identity
 ```
 
-- **`M` never appears on disk.** It exists only wrapped inside account records
-  and as the wrapping key of schema seeds.
-- **A schema seed never appears on disk.** It is stored wrapped with `M` in the
-  schema registry.
-- **Authentication is key possession.** A correct password derives the KEK and
-  opens the account's wrapped master; a wrong password fails the AEAD open with
-  `crypto.ErrAuthFailed`.
-- **Only the account password is a shared secret.** The salt and Argon2id
-  parameters are public (stored in the account's plaintext head); the identity,
-  attestation and wrapped keys are public-key or ciphertext.
+- **Nothing that decrypts data is stored in plaintext.** The header holds the
+  secret and, with a password, its public KDF parameters and the sealed canary.
+- **The seed never appears on disk.** It exists only in the process that just
+  derived it, and `Store.Rotate` re-derives it when the password changes.
+- **Authentication is key possession.** A correct password derives the expected
+  seed, which opens the canary; a wrong one derives a different seed and the
+  AEAD open fails with `crypto.ErrAuthFailed`.
+- **Without a password there is no secret input.** The seed follows from the
+  public header, so the file is the key: the header documents this as
+  obfuscation rather than confidentiality.
 
 ## Password KDF
 
-Passwords are stretched with **Argon2id** (`crypto.IDKey`) to a 32-byte seed.
-The salt is 16 random bytes per account (`system.SaltSize`), stored in the
-account head because it is needed before any key exists.
+A password is stretched with **Argon2id** (`system.KDFKey` →
+`crypto.IDKey`) to a 32-byte password key. The salt is 16 random bytes per
+database (`system.SaltSize`), stored in the header because it is needed before
+the password key exists.
 
 | Set | Time | Memory | Threads | Use |
 |-----|------|--------|---------|-----|
 | `FastKDF*` | 1 | 64 MiB | 1 | Tests and short-lived development data |
-| `DefaultKDF*` | 3 | 64 MiB | 4 | New accounts (RFC 9106 second recommendation) |
+| `DefaultKDF*` | 3 | 64 MiB | 4 | New passwords (RFC 9106 second recommendation) |
 | `StrongKDF*` | 4 | 256 MiB | 8 | High-value secrets on capable hardware |
 
 Validation (`system.ValidateKDFParams`) rejects partial settings and caps the
 parameters before deriving: `time <= 100`, `memory <= 1 GiB`,
-`threads <= 64`, and `memory >= 8*threads`. A tampered account head therefore
-cannot make Argon2id allocate unbounded memory.
+`threads <= 64`, and `memory >= 8*threads`. A tampered header therefore cannot
+make Argon2id allocate unbounded memory.
 
-`tempest.Options.KDFTime`, `KDFMemory` and `KDFThreads` apply only when an
-account is created; an existing account always uses its stored costs.
+`tempest.Options.KDFTime`, `KDFMemory` and `KDFThreads` apply when a password is
+set on a new store or added later; a store that already has a password always
+uses its stored costs.
 
 ## Key derivation
 
@@ -119,269 +117,108 @@ account is created; an existing account always uses its stored costs.
 SLIP-0021 labels are fixed `/v1` domains. Changing one changes every key it
 derives:
 
-| Store | Label | Per-store key | Ed25519 path |
-|-------|-------|---------------|--------------|
-| canary | `tempest/canary/v1` | `Keys.Canary` | — |
-| record | `tempest/db/v1` | `Keys.Record` | `m/0'` |
-| fstree | `tempest/fs/v1` | `Keys.FSTree` | `m/1'` |
-| series | `tempest/ts/v1` | `Keys.Series` | `m/2'` |
-| vector | `tempest/vec/v1` | `Keys.Vector` | `m/3'` |
-| graphs | `tempest/graphs/v1` | `Keys.Graphs` | `m/4'` |
-| object | `tempest/object/v1` | `Keys.Object` | `m/5'` |
-| search | `tempest/fts/v1` | `Keys.Search` | `m/6'` |
-| events | `tempest/events/v1` | `Keys.Events` | — |
-| queues | `tempest/queues/v1` | `Keys.Queues` | — |
+| Store | Label | Per-store key |
+|-------|-------|---------------|
+| canary | `tempest/canary/v1` | `Keys.Canary` |
+| record | `tempest/db/v1` | `Keys.Record` |
+| fstree | `tempest/fs/v1` | `Keys.FSTree` |
+| series | `tempest/ts/v1` | `Keys.Series` |
+| vector | `tempest/vec/v1` | `Keys.Vector` |
+| search | `tempest/fts/v1` | `Keys.Search` |
+| graphs | `tempest/graphs/v1` | `Keys.Graphs` |
+| object | `tempest/object/v1` | `Keys.Object` |
+| events | `tempest/events/v1` | `Keys.Events` |
+| queues | `tempest/queues/v1` | `Keys.Queues` |
 
-The schema attestation keypair is derived at `m/7'`
-(`system.AttestationPath`). The account identity is derived at `m/0'`
-(`system.IdentityPath`). The KEK uses the SLIP-0021 label
-`tempest/account/kek/v1`.
+`system.DeriveFromSeed(seed)` builds a `Keys` value from a 32-byte seed: ten
+SLIP-0021 keys, one per store plus the canary key. It accepts any 32-byte seed,
+which is what makes the derivation testable in isolation.
 
-`system.DeriveFromSeed(seed)` builds a `Keys` value from a 32-byte seed:
-ten SLIP-0021 keys and the seven per-store Ed25519 private keys. It is used for
-a schema seed; the same function accepts any 32-byte seed, which is what makes
-the derivation testable in isolation. `Derive(password, salt, …)` is the
-password → seed → `Keys` convenience path.
+The canary key seals the header canary. The ledger identity is the only
+asymmetric key the root derives:
 
-### Schema derivation
+```go
+pub, priv, err := ledger.DeriveKey(seed, system.StoreIdentityPath) // m/0'
+```
 
-`system.DeriveSchema(seed, name, path)` calls `DeriveFromSeed` and shapes the
-result into the public `Schema` value:
+It is SLIP-0010 hardened derivation from the same seed
+(`ledger.DeriveKey`), so the identity rotates with the password. A store that
+has rotated keeps signing with the new identity and treats the ones in the
+header's `PreviousIdentities` as valid for older events.
 
-- `Schema.Secret(store)` — the store's symmetric AEAD key (a copy).
-- `Schema.SigningKey(store)` / `Schema.PublicKey(store)` — the store's Ed25519
-  keypair; nil for events and queues.
-- `Schema.Attestation()` / `Schema.AttestationKey()` — the `m/7'` keypair.
-- `Schema.SIVInfo(store, domain)` — the domain string for the deterministic
-  name cipher.
-
-The per-store Ed25519 keys are schema-scoped attestation keys. The active
-append-only ledger signs with the **account identity**, not these keys (see
-[Ledger signing](#ledger-signing)).
-
-## Accounts and authentication
+## Store header and authentication
 
 ### Header
 
-`system/header` is the only record read before any key exists. It is plaintext
-and holds no secret:
+`system/header` is the only record read before any key exists, and it is
+plaintext:
 
 ```text
-"TEMP" | version(1) | schemaNameLen(2, BE) | default schema name | admin pub(32)
+"TEMP"(4) | version(1) | flags(1) | secret(32)
+          | saltLen(1) | salt | time(4) | memory(4) | threads(1)
+          | canaryLen(2) | canary
+          | prevCount(2) | previous identities (32 B each)
 ```
 
-The administrator public key authenticates grant records. A malformed header is
-refused with `ErrCorruptHeader`; a database without one is bootstrapped by
-`tempest.Open` (`system.Bootstrap`). A second bootstrap is refused with
-`ErrAlreadyInitialized`.
+- `flags` has one defined bit: whether the store has a password.
+- `secret` is a random 32-byte value generated when the database is created. It
+  is public, and it is the baseline every derivation starts from.
+- `salt`, `time`, `memory` and `threads` are present only when a password is
+  set: they are needed before the password key exists, so they cannot be secret.
+- `canary` is the sealed authentication record described below.
+- `previous identities` are the ledger identities used before past password
+  changes.
 
-### Account record
+A malformed record fails with `ErrCorruptHeader`, and a second bootstrap fails
+with `ErrAlreadyInitialized`.
 
-`system/accounts/<username>`:
+### Bootstrapping
 
-```text
-headLen(4, BE) | head JSON | body JSON
-head = { version, username, salt, kdf_time, kdf_memory, kdf_threads,
-         identity, origins, previous_identities }
-body = { wrapped_master }
+The first `tempest.Open` on a database with no header:
+
+1. generates the 32-byte secret (`system.NewSecret`);
+2. derives the store seed with `system.DeriveStoreSeed`, mixing in the Argon2id
+   password key when `Options.Password` is set;
+3. seals the canary with a key derived from that seed;
+4. writes the header.
+
+`tempest.Open` on an existing database re-derives the seed the same way, so the
+supplied password has to match the one the header was written with. A password
+can be added to a passwordless store later with `Store.Rotate`; that is a
+complete re-key, because the seed changes.
+
+### The canary
+
+```go
+plain := system.CanaryPlaintext(header.Password) // "tempest/store/v1/0x01"
+err := system.VerifyStoreCanary(seed, header.Password, header.Canary)
 ```
 
-- The **head is plaintext** because the salt and KDF costs are needed before the
-  KEK exists; the public identity and origin rules are not secret.
-- `wrapped_master` is `XChaCha20(KEK, M)` — already ciphertext, so it is stored
-  as produced rather than sealed a second time.
-- `previous_identities` are the identities the account used before password
-  changes. They keep old ledger events verifiable without rewriting history.
+The canary plaintext binds the password/no-password mode, so a canary taken from
+a passwordless store cannot be replayed into one that expects a password. A
+wrong password derives a different seed, the AEAD open fails with
+`crypto.ErrAuthFailed`, and `tempest.Open` reports `ErrInvalidPassword`:
+authentication and decryption are one operation. There is no username, so there
+is nothing to enumerate.
 
-`system.NewAccount` generates the salt, derives the KEK and identity, wraps the
-master and returns the record. `system.CreateAccount` persists it and refuses a
-duplicate username.
+A passwordless store verifies the canary with the seed derived from the public
+secret, which is why anyone holding the file can open it.
 
-### Authentication
+### What the header reveals
 
-`system.Authenticate(bdb, username, password, originLabel)`:
+The secret, the salt and the KDF costs are public by construction. The canary
+and the stored data are ciphertext. The file therefore reveals that a tempest
+store exists, whether it has a password, its Argon2id costs and the ledger
+identities it has used — but nothing that helps derive the seed without the
+password.
 
-1. Loads the plaintext head.
-2. Derives `(KEK, identity)` from the password and the stored salt/costs.
-3. Opens `wrapped_master` with the KEK. Failure is `ErrAuthFailed` (which wraps
-   `crypto.ErrAuthFailed`).
-4. Compares the derived identity with the stored identity in **constant time**
-   (`crypto/subtle`).
-5. Applies the origin filter. A mismatch is `ErrOriginDenied`.
-6. Loads and verifies the grant record.
-7. Returns a `Session` holding the unwrapped master, the account identity, its
-   private key and the verified grants.
+### Losing the password
 
-**Anti-enumeration.** An unknown username runs the same Argon2id work with a
-fixed dummy salt and a failing AEAD open (`dummyAuthenticate`) and returns the
-same `ErrAuthFailed`, so a caller cannot tell "unknown user" from "wrong
-password" by result or by the KDF's cost.
-
-**Origin rules.** `OriginRule{Label, Suffix, Deny}` is an opaque caller-supplied
-label matched exactly or as a prefix. Deny rules win; if any allow rule exists,
-the label must match one. No rules means every origin is allowed. The filter is
-evaluated only after the password proves out.
-
-The password is a Go string and cannot be reliably wiped from memory; temporary
-`[]byte` copies used for derivation are wiped. `Session.Close` wipes the master.
-
-### Account record and validation
-
-An account record is versioned (`accountRecordVersion = 1`) and validated before
-it is written:
-
-- Username: non-empty, at most 128 bytes, no NUL byte and no `/`.
-- Salt: at least 16 bytes (`system.SaltSize` is the generated length).
-- KDF costs: complete and inside the bounds in [Password KDF](#password-kdf).
-- Identity: exactly 32 bytes.
-- Wrapped master: present and non-empty.
-
-The body holds only the KEK-wrapped master, which is already ciphertext; it is
-not sealed a second time. The head is plaintext, so an attacker with the file
-sees the username, salt, KDF costs, public identity and origin rules, plus the
-size of the wrapped key — but cannot derive the KEK without the password.
-
-### Bootstrap
-
-The first `tempest.Open` on a database with no header bootstraps it
-(`system.Bootstrap`):
-
-1. Generates a random 32-byte master key `M`.
-2. Creates the default schema (name `default` unless `BootstrapOptions`
-   overrides it), which stores `XChaCha20(M, seed)`.
-3. Creates the owner account from the supplied username and password, wrapping
-   `M` under the owner's KEK.
-4. Writes the header with the default schema name and the owner identity as the
-   administrator public key.
-5. Signs the owner's grants (`read+write` on the default schema) with the owner
-   identity and returns the owner's session.
-
-A second bootstrap is refused with `ErrAlreadyInitialized`. `tempest.Open`
-calls bootstrap when the header is absent; `Options.Username` defaults to
-`"default"`, and `Options.Origins` configures the owner's origin filter.
-
-### Adding an account
-
-An account is added by creating a record with `system.NewAccount(username,
-password, master, kdf, origins)` and persisting it with
-`system.CreateAccount(bdb, master, rec)`:
-
-- `NewAccount` generates a fresh salt, derives the new account's KEK and
-  Ed25519 identity from the supplied password, and wraps the **same master key**
-  `M` under that KEK. The new password is therefore an input to account
-  creation; the creator supplies it.
-- `CreateAccount` validates the record and refuses a duplicate username with
-  `ErrAccountExists`.
-- Creating an account requires `M`, so it is an authenticated operation. The
-  root package exposes schema administration (`CreateSchema`) to the
-  administrator; account creation is a `system` operation performed by a caller
-  that already holds the master (typically the administrator).
-
-### Multiple accounts
-
-Every account wraps the same `M` under its own KEK, so any correct
-username/password pair opens the database and unwraps the same master key:
-
-- Different credentials, same database: accounts do not have separate data
-  keys. Schema seeds are derived from `M` and are the same for every account.
-- **Read access is gated by grants, not by per-account key isolation.** An
-  account with `M` can derive any schema seed; `Store.Schema` and the accessors
-  check the verified grants first, and the ledger verifier requires a write
-  grant. This is the documented trade-off of the single-master model: a
-  compromised account password exposes `M` and therefore every schema seed,
-  even if that account was not granted every schema.
-- The per-account KEK prevents one account from opening another account's
-  wrapped master without its password; it does not partition the data keys.
-- `system.ListAccounts` returns usernames sorted; `system.LoadAccount` returns
-  the plaintext head and wrapped body.
-- `Session.Close` wipes the session's copy of `M`; the account record keeps only
-  the wrapped copy.
-
-### Deleting an account
-
-`system.DeleteAccount(bdb, username)` removes the account record and its grant
-record in one transaction. It refuses to delete the last account
-(`ErrInvalidAccount`): a database with no credential could never be opened
-again. Deleting an account does not shred or re-key any data — it only removes
-one way to unwrap `M`.
-
-### Session
-
-`system.Authenticate` and `system.OpenSession` return a `Session`:
-
-- `Master()` — a copy of the unwrapped master key.
-- `Identity()` / `IdentityKey()` — the account's Ed25519 public/private key.
-- `CanRead(schema)` / `CanWrite(schema)` — answered from the verified grants.
-- `Username()`, `Grants()`, `SetGrants(verified)`.
-- `Close()` — wipes the master copy.
-
-`OpenSession` performs the same KEK derivation and master unwrap as
-`Authenticate` but skips the origin filter; it is used after a password change
-to rebuild the running session.
-
-### Administrator and account rotation
-
-The owner account created at bootstrap is the administrator: its identity is
-`header.Admin`. Consequences:
-
-- Only a key whose public half equals `header.Admin` can sign grant records
-  (`SetGrants` refuses any other signer with `ErrGrantTampered`).
-- Only the administrator account can change its password through
-  `Store.Rotate`/`system.RotateAccount`. A non-administrator is refused because
-  re-signing its grant record needs the administrator key.
-- Administrator rotation re-derives the salt, KEK and identity from the new
-  password, keeps the same `M`, re-signs **every** grant record with the new
-  identity, updates `header.Admin`, and appends the old identity to the
-  account's `previous_identities`. It is one transaction; the old password
-  stops working and existing ledger events remain verifiable through the
-  previous identity.
-- Rotation preserves the account's origin rules and KDF costs.
-
-### Losing credentials
-
-- Losing one account password loses that credential only; the database stays
-  openable through any other account, and the data is untouched.
-- Losing **every** account password makes `M` unrecoverable: there is no
-  recovery key and no escrow. Keep the password material backed up separately
-  from the database file.
-- Deleting the last account is refused for the same reason.
-- A backup contains the wrapped masters, so a backup is only as useful as the
-  passwords that unwrap it; `BackupFileWithKey` re-keys a copy under a new
-  backup password without changing the live account.
-
-### What an attacker learns from account records
-
-The username, salt, KDF costs, public identity and origin rules are readable,
-and so are the header's default schema name and administrator public key. The
-wrapped master and the sealed grant records are ciphertext. The file therefore
-does not reveal the master key or schema seeds, but it does reveal account
-names and the existence of schemas. Choose account names and schema names
-accordingly.
-
-## Grants and authorization
-
-`system/grants/<username>` is one record per account:
-
-```text
-sealed with M: { identity, grants[], signature }
-grant = { schema, read, write }
-```
-
-- The record is sealed with the master key (`XChaCha20-Poly1305`), so only an
-  authenticated account can read grants.
-- The `signature` is Ed25519 by the **administrator identity key** from the
-  header over a deterministic binary encoding: identity length + identity +
-  grant count + each `(schema length + schema + flags byte)`.
-- `SetGrants` refuses a signer whose public key is not `header.Admin`.
-- `LoadGrants` verifies the signature, validates the grant set, checks that the
-  record's identity matches the account's current identity, and returns
-  `ErrGrantTampered` otherwise.
-- `Session.CanRead`/`CanWrite` consult the verified grants. The ledger verifier
-  requires a write grant for the event's schema (see below).
-
-Grants are re-signed by the new administrator identity during an administrator
-password rotation; the identity stored in a grant record must stay equal to the
-account's identity.
+There is no recovery path and no back door. The seed is not stored anywhere it
+could be recovered from, and every per-store key derives from it, so a lost
+password means every encrypted value is permanently unreadable while its bytes
+stay on disk. Back up the password with the data, and note that a passwordless
+store's seed follows from the file itself.
 
 ## Value encryption
 
@@ -401,9 +238,9 @@ All encrypted values use **XChaCha20-Poly1305**:
 - A nil `Keychain` is a plaintext passthrough; the stores use this when
   encryption is disabled for a component.
 
-`tempest.Options.Encrypt` selects components. The **zero value means
-`EncryptAll`**; `Plaintext: true` selects none; a partial bit set selects those
-components. The selection is per open and is not persisted: each store's marker
+`tempest.Options.Encrypt` selects components. **`EncryptAll` is the zero value**
+and means every component; `EncryptNone` is the maximum `uint16` and means none;
+any other value selects the components whose bits are set. The selection is per open and is not persisted: each store's marker
 fails an open whose mode does not match the stored data.
 
 `Options.Ledger` follows the same zero-value rule (see
@@ -575,9 +412,7 @@ The ledger (`store/ledger`) is a tamper-evident, append-only, hash-linked log.
 ```go
 type Event struct {
     Seq      uint64
-    Account  string
     Identity ed25519.PublicKey
-    Schema   string
     Store    string
     Op       string
     Entity   string
@@ -607,9 +442,9 @@ anchor can detect tail truncation.
 
 ### Recorder
 
-`ledger.NewRecorder(db, identity, account, schema)` signs every event with the
-authenticated account identity and stamps the account and schema. `SetNow`
-pins the clock for a replicated FSM so every replica signs the same instant.
+`ledger.NewRecorder(db, identity)` signs every event with the store's ledger
+identity, which is derived from the store seed at `m/0'`. `SetNow` pins the
+clock for a replicated FSM so every replica signs the same instant.
 
 `Entry` (store, op, entity, digest, at) is the raw material the sub-stores
 report after a committed write. The recorder appends the event in its own short
@@ -617,46 +452,51 @@ write transaction, after the data commit.
 
 ### Verification
 
-`ledger.Verify(db, authorize)` replays the chain:
+`ledger.Verify(db, identities...)` replays the chain:
 
 1. `Seq` must increase by one from the start/anchor.
-2. `authorize(identity, schema)` must return true. The root builds this from the
-   account registry and the verified grant records, including the identities an
-   account used before a password change; a revoked write grant makes the trail
-   unverifiable for that identity.
+2. The event's `Identity` must be one of the accepted identities. The root
+   accepts the current ledger identity and every identity a previous password
+   left in the header's `PreviousIdentities`.
 3. `Ed25519.Verify(event.Identity, encoded, signature)` must pass.
 4. `PrevHash` must equal the previous encoded event's SHA-256.
 
 It returns the event count and tip. A missing log is `ledger.ErrNoLog`.
 
-The ledger is enabled per open with `Options.Ledger`; the zero value selects
-`LedgerAll`, and `NoLedger` disables it. The flags are not persisted.
+The ledger is enabled per open with `Options.Ledger`; `LedgerAll` is the zero
+value and records every store, `LedgerNone` is the maximum `uint16` and disables
+it, and any other value selects the stores whose bits are set. The flags are not
+persisted.
 
 ## Rotation
 
-### Account password rotation
+### Store password rotation
 
-`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, Verify})`
-changes the password of the **administrator account** the store is open as:
+`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, KDFTime, KDFMemory, KDFThreads, Verify})`
+adds, changes or removes the store's one password:
 
 1. Takes `txMu` with `TryLock` (`ErrRotateInTransaction` inside a transaction).
-2. Proves the current password with the account's KDF and wrapped master.
-3. Optionally runs `VerifyAll` on every opened store.
-4. In one transaction: writes a new account record (fresh salt, new KEK and
-   identity, the **same wrapped master**), updates the header's administrator
-   key and re-signs every grant record with the new identity.
-5. Appends the old identity to `previous_identities`, so old ledger events stay
-   verifiable.
-6. Rebuilds the running session.
+2. Derives the current seed from the header and `CurrentPassword`, and verifies
+   the canary, so the caller has to prove the old password.
+3. Optionally runs `VerifyAll` on every encrypted store.
+4. Prepares the next header and seed: a new salt and the requested costs, or no
+   password at all.
+5. Writes the checkpoint (`system/pending_rotation`): the next header plus old
+   and new seeds, each sealed with the other seed's canary key.
+6. Re-keys every encrypted sub-store from the old key set to the new one.
+7. Writes the new header, deletes the checkpoint and reopens the sub-stores with
+   the new keys.
 
-The master key and every schema seed do not change, so **no data is
-re-encrypted** and every schema stays readable. The old password stops opening
-the account. A non-administrator cannot be rotated through this API because its
-grant record names its identity and re-signing it needs the administrator key.
+Because the seed changes, **every encrypted value is re-encrypted**; the header
+secret does not change. The ledger identity also changes, so events signed after
+the rotation use the new key and the header keeps the old ones in
+`PreviousIdentities`.
 
-Rotating the master `M` itself is not offered: every account stores
-`XChaCha20(KEK, M)`, and the KEKs exist only while their passwords are supplied,
-so re-wrapping `M` for every account needs every account's password.
+The checkpoint makes the operation restartable: a crash between steps 5 and 7
+leaves `ErrRotationIncomplete`, and reopening with either password finds the
+checkpoint, finishes the re-key (each store is probed by opening it with the new
+key and running `VerifyAll`, so a store already rewritten is left alone) and
+commits the pending header.
 
 ### Sub-store key rotation
 
@@ -696,11 +536,12 @@ rotate through sub-stores opened with caller-managed keys.
 - `Backup`/`BackupTo`/`BackupFile` copy the on-disk image (ciphertext included)
   under one bbolt read transaction after flushing vector buffers. The backup is
   a normal encrypted store; restoring it keeps the password and flags.
-- `VerifyBackup` reopens the copy read-only, authenticates the account, opens
-  the default schema and validates each sub-store's marker and version without
-  writing.
+- `VerifyBackup` reopens the copy read-only, derives the seed from the copy's
+  own header and verifies its canary, then validates each sub-store's marker and
+  version without writing. The manifest records the encryption selection
+  `Store.Flags()` reports.
 - `BackupFileWithKey` produces a backup under a different password: it copies
-  the image and re-keys the copy through the account-rotation path. The derived
+  the image and re-keys the copy through the password-rotation path. The derived
   password is `"tempest-backup-v1:" + hex(backupKey)`; the manifest records
   `KeyID = SHA-256(backupKey)` (hex), never the key. The live password is not
   accepted on the result.
@@ -737,20 +578,20 @@ Deduplication is opt-in and content-addressed with **SHA-256 of the plaintext**:
 ## Key material lifecycle
 
 - Derived byte slices are wiped with `system.Keys.Wipe`/`wipe` (zeroing plus
-  `runtime.KeepAlive`). The schema derivation wipes the temporary `Keys` after
-  copying the secrets it keeps.
-- `tempest.Store.Close` wipes the master, closes the session and clears the
-  schema/store caches.
-- The account password is a Go string and cannot be reliably wiped; temporary
-  `[]byte` copies are wiped after KDF use. Keep passwords out of long-lived
-  state, logs and crash reports.
-- Schema seeds and the master key are held in memory while the store is open;
-  they are not memory-locked.
+  `runtime.KeepAlive`). `tempest.Open` wipes the temporary `Keys` once the
+  sub-stores have copied the keys they need.
+- `tempest.Store.Close` wipes the store seed and the ledger identity and clears
+  the sub-store accessors.
+- The password is a Go string and cannot be reliably wiped; temporary `[]byte`
+  copies are wiped after KDF use. Keep passwords out of long-lived state, logs
+  and crash reports.
+- The store seed is held in memory while the store is open; it is not
+  memory-locked. A passwordless store has no secret state at all: its seed is
+  recomputable from the file.
 - Nonces come from `crypto/rand` (buffered, not reused). The AEAD tag is 16
   bytes; the SIV tag is 16 bytes.
-- Constant-time comparisons are used for the SIV tag and for the derived-vs-
-  stored identity check. Ed25519 verification is the standard constant-time
-  implementation.
+- Constant-time comparisons are used for the SIV tag. Ed25519 verification is
+  the standard constant-time implementation.
 - A sealed empty value is distinguishable from an empty payload at rest.
 
 ## Threat model
@@ -769,15 +610,16 @@ It does **not** protect against:
   data;
 - deduplication under encryption, which leaks plaintext equality.
 
-Metadata that remains visible includes: the header (default schema name,
-administrator public key), account salts/KDF costs/identities/origins, schema
-names and paths, bucket names, record counts, and the sizes and timestamps of
-encrypted values. Markers reveal the store kind, format version, cipher and
+Metadata that remains visible includes: the header (the 32-byte secret, whether
+a password is set, its salt and costs, the canary and the previous ledger
+identities), bucket names, record counts, and the sizes and timestamps of
+encrypted values. A passwordless store is not confidential at all: its seed
+follows from the header. Markers reveal the store kind, format version, cipher and
 feature flags. Database file permissions (for example `0600`) remain the
 caller's responsibility.
 
-The ledger proves integrity against an attacker without an identity key; a
-password holder can produce valid events for that account. The trail detects
+The ledger proves integrity against an attacker without the identity key; a
+password holder can produce valid events for that store. The trail detects
 interior tampering but cannot by itself detect tail truncation — anchor
 `Store.Ledger().Head()` out of band to detect that. A password change starts a
 new signing identity and keeps old events verifiable through
@@ -787,18 +629,16 @@ new signing identity and keeps old events verifiable through
 
 | Component | Algorithm | Key source | Notes |
 |-----------|-----------|------------|-------|
-| Password KDF | Argon2id v0x13 | password + per-account salt | 32-byte output; costs capped |
-| KEK | SLIP-0021 | account seed | label `tempest/account/kek/v1` |
-| Account identity | SLIP-0010 Ed25519 | account seed | path `m/0'` |
-| Master key | CSPRNG | — | 32 random bytes, never stored plaintext |
-| Schema seed | CSPRNG | — | 32 random bytes, wrapped with `M` |
-| Per-store AEAD key | SLIP-0021 | schema seed | `tempest/<store>/v1` |
-| Per-store attestation | SLIP-0010 Ed25519 | schema seed | `m/0'`…`m/6'`, `m/7'` |
+| Password KDF | Argon2id v0x13 | password + per-store salt | 32-byte output; costs capped |
+| Store secret | CSPRNG | — | 32 random bytes in the plaintext header |
+| Store seed | HKDF-SHA256 | secret, salted with the password key | label `tempest/store/seed/v1` |
+| Header canary | XChaCha20-Poly1305 | key derived from the store seed | binds the password bit |
+| Per-store AEAD key | SLIP-0021 | store seed | `tempest/<store>/v1` |
+| Ledger identity | SLIP-0010 Ed25519 | store seed | path `m/0'` |
 | Value encryption | XChaCha20-Poly1305 | per-store secret | 24-byte nonce, 16-byte tag |
 | Names/keys | AES-SIV (RFC 5297) | HKDF-SHA256 of per-store secret | 64-byte key, deterministic |
 | Field sealing | XChaCha20-Poly1305 | SHA-256 domain-separated field key | per-field ciphertext |
-| Grant signature | Ed25519 | administrator identity | deterministic binary message |
-| Ledger signature | Ed25519 | account identity | canonical event bytes |
+| Ledger signature | Ed25519 | store ledger identity | canonical event bytes |
 | Ledger chain | SHA-256 | — | genesis `tempest/ledger/v1/genesis` |
 | Backup KeyID | SHA-256 | backup key | hex digest, never the key |
 | Content dedup | SHA-256 | — | plaintext content hash |

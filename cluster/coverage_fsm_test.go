@@ -120,7 +120,7 @@ func TestFsmApplyAllCommands(t *testing.T) {
 	ok(opFstreeRemoveAll, fstreePathArg{Fstree: "data", Name: "/a"})
 
 	// Verify a representative effect before tearing the file system down.
-	fsys, err := n.Store().Fstree(nil).Open("data")
+	fsys, err := n.Store().Fstree().Open("data")
 	require.NoError(t, err)
 	info, err := fsys.Stat("/d/g")
 	require.NoError(t, err)
@@ -249,9 +249,9 @@ func TestFsmSnapshotRestoreRoundTrip(t *testing.T) {
 	require.NoError(t, f.Restore(io.NopCloser(bytes.NewReader(data))))
 
 	var got testUser
-	require.NoError(t, n.Store().Record(nil).One(ctx, "ID", "keep", &got), "restored record missing")
+	require.NoError(t, n.Store().Record().One(ctx, "ID", "keep", &got), "restored record missing")
 	require.Equal(t, "kept", got.Name)
-	require.Error(t, n.Store().Record(nil).One(ctx, "ID", "drop", &got), "post-snapshot write survived restore")
+	require.Error(t, n.Store().Record().One(ctx, "ID", "drop", &got), "post-snapshot write survived restore")
 }
 
 // TestFsmRecordDecodeErrors locks in that a registered type with a bad payload,

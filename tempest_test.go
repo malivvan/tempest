@@ -41,8 +41,14 @@ func testOptions(password string) *Options {
 		KDFTime:    1,
 		KDFMemory:  8 * MiB,
 		KDFThreads: 1,
-		NoLedger:   true,
+		Ledger:     LedgerNone,
 	}
+}
+
+// deriveTestKeys follows the production path for the per-store keys: Argon2id
+// stretches the password, then the result seeds every derived key.
+func deriveTestKeys(password string, salt []byte) (*system.Keys, error) {
+	return system.DeriveFromSeed(system.KDFKey([]byte(password), salt, FastKDFTime, FastKDFMemory, FastKDFThreads))
 }
 
 func mustOpen(t *testing.T, path, password string) *Store {
@@ -68,11 +74,11 @@ func TestStoreRoundTrip(t *testing.T) {
 
 	s := mustOpen(t, path, password)
 
-	if s.Record(nil) == nil || s.Fstree(nil) == nil || s.Series(nil) == nil || s.Vector(nil) == nil {
+	if s.Record() == nil || s.Fstree() == nil || s.Series() == nil || s.Vector() == nil {
 		t.Fatal("one or more sub-stores are nil")
 	}
 
-	col, err := s.Vector(nil).NewCollection("documents", 3, vector.Cosine, true)
+	col, err := s.Vector().NewCollection("documents", 3, vector.Cosine, true)
 	if err != nil {
 		t.Fatalf("new collection: %v", err)
 	}
@@ -104,7 +110,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("flush collection: %v", err)
 	}
 
-	cpu := s.Series(nil).Series("cpu")
+	cpu := s.Series().Series("cpu")
 	now := time.Now().UnixNano()
 	if err := cpu.Insert(ctx, series.Point{Timestamp: now, Value: 0.5}); err != nil {
 		t.Fatalf("ts insert: %v", err)
@@ -120,11 +126,11 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("ts aggregate returned %d samples, want 1", len(samples))
 	}
 
-	if err := s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}); err != nil {
+	if err := s.Record().Save(ctx, &tempestRecord{Name: "alice"}); err != nil {
 		t.Fatalf("db save: %v", err)
 	}
 
-	vfs, err := s.Fstree(nil).Open("test_fs")
+	vfs, err := s.Fstree().Open("test_fs")
 	if err != nil {
 		t.Fatalf("fs open: %v", err)
 	}
@@ -147,7 +153,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	s = mustOpen(t, path, password)
 	t.Cleanup(func() { _ = s.Close() })
 
-	loaded, err := s.Vector(nil).LoadCollection("documents")
+	loaded, err := s.Vector().LoadCollection("documents")
 	if err != nil {
 		t.Fatalf("load collection: %v", err)
 	}
@@ -155,17 +161,17 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("loaded %d points, want 2", len(loaded))
 	}
 
-	points, err := s.Series(nil).Series("cpu").Range(ctx, now, now)
+	points, err := s.Series().Series("cpu").Range(ctx, now, now)
 	if err != nil || len(points) != 1 {
 		t.Fatalf("ts range after reopen = %v, %v; want 1 point", points, err)
 	}
 
 	var rec tempestRecord
-	if err := s.Record(nil).One(ctx, "Name", "alice", &rec); err != nil {
+	if err := s.Record().One(ctx, "Name", "alice", &rec); err != nil {
 		t.Fatalf("db one after reopen: %v", err)
 	}
 
-	vfs, err = s.Fstree(nil).Open("test_fs")
+	vfs, err = s.Fstree().Open("test_fs")
 	if err != nil {
 		t.Fatalf("fs open after reopen: %v", err)
 	}
@@ -211,8 +217,6 @@ func TestOpenValidation(t *testing.T) {
 		options *Options
 		want    error
 	}{
-		{name: "nil options", ctx: ctx, options: nil, want: ErrInvalidPassword},
-		{name: "empty password", ctx: ctx, options: testOptions(""), want: ErrInvalidPassword},
 		{
 			name: "incomplete KDF",
 			ctx:  ctx,
@@ -235,15 +239,14 @@ func TestOpenValidation(t *testing.T) {
 			want: ErrInvalidOptions,
 		},
 		{
-			name: "plaintext conflicts with flags",
+			name: "unknown ledger flags",
 			ctx:  ctx,
 			options: &Options{
 				Password:   "pw",
 				KDFTime:    1,
 				KDFMemory:  8 * MiB,
 				KDFThreads: 1,
-				Encrypt:    EncryptRecord,
-				Plaintext:  true,
+				Ledger:     unknownFlag,
 			},
 			want: ErrInvalidOptions,
 		},
@@ -405,7 +408,7 @@ func TestOpenAppliesDefaultLockTimeout(t *testing.T) {
 
 	// Zero Timeout selects the tempest default rather than bbolt's wait-forever.
 	start := time.Now()
-	_, err := Open(context.Background(), path, 0o600, &Options{Password: "pw", NoLedger: true})
+	_, err := Open(context.Background(), path, 0o600, &Options{Password: "pw"})
 	require.ErrorIs(t, err, bolterrors.ErrTimeout)
 	require.GreaterOrEqual(t, time.Since(start), time.Second)
 }
@@ -439,7 +442,7 @@ func TestPlaintextStore(t *testing.T) {
 	password := "pw"
 
 	opts := testOptions(password)
-	opts.Plaintext = true
+	opts.Encrypt = EncryptNone
 	s, err := Open(context.Background(), path, 0600, opts)
 	if err != nil {
 		t.Fatalf("Open plaintext: %v", err)
@@ -451,7 +454,7 @@ func TestPlaintextStore(t *testing.T) {
 
 	// Encryption is a per-open choice: reopening a plaintext store asks for it.
 	reopen := testOptions(password)
-	reopen.Plaintext = true
+	reopen.Encrypt = EncryptNone
 	s, err = Open(context.Background(), path, 0600, reopen)
 	if err != nil {
 		t.Fatalf("reopen plaintext: %v", err)
@@ -524,7 +527,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
-	if s.Record(nil) != nil || s.Fstree(nil) != nil || s.Series(nil) != nil || s.Vector(nil) != nil {
+	if s.Record() != nil || s.Fstree() != nil || s.Series() != nil || s.Vector() != nil {
 		t.Fatal("sub-store accessors must return nil after Close")
 	}
 	if _, _, _, _, _, err := s.Meta(); !errors.Is(err, ErrClosed) {
@@ -535,8 +538,8 @@ func TestCloseIsIdempotent(t *testing.T) {
 	if err := nilStore.Close(); err != nil {
 		t.Fatalf("nil Close: %v", err)
 	}
-	if nilStore.Record(nil) != nil || nilStore.Flags() != 0 {
-		t.Fatal("nil receiver accessors must return zero values")
+	if nilStore.Record() != nil || nilStore.Flags() != EncryptNone || nilStore.LedgerFlags() != LedgerNone {
+		t.Fatal("nil receiver accessors must report nothing enabled")
 	}
 }
 
@@ -569,14 +572,14 @@ func TestOpenRejectsWrongPassword(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "password.db")
 	mustClose(t, mustOpen(t, path, "pw"))
 
-	if _, err := Open(context.Background(), path, 0600, testOptions("other")); !errors.Is(err, system.ErrAuthFailed) {
+	if _, err := Open(context.Background(), path, 0600, testOptions("other")); !errors.Is(err, crypto.ErrAuthFailed) {
 		t.Fatalf("Open with a wrong password = %v, want ErrAuthFailed", err)
 	}
 }
 
 func TestDeriveKeys(t *testing.T) {
 	salt := []byte("0123456789abcdef")
-	first, err := system.Derive("password", salt, FastKDFTime, FastKDFMemory, FastKDFThreads)
+	first, err := deriveTestKeys("password", salt)
 	if err != nil {
 		t.Fatalf("deriveKeys: %v", err)
 	}
@@ -600,7 +603,7 @@ func TestDeriveKeys(t *testing.T) {
 		seen[string(key)] = name
 	}
 
-	again, err := system.Derive("password", salt, FastKDFTime, FastKDFMemory, FastKDFThreads)
+	again, err := deriveTestKeys("password", salt)
 	if err != nil {
 		t.Fatalf("deriveKeys again: %v", err)
 	}
@@ -609,7 +612,7 @@ func TestDeriveKeys(t *testing.T) {
 		t.Fatal("deriveKeys is not deterministic for the same password and salt")
 	}
 
-	otherPassword, err := system.Derive("other", salt, FastKDFTime, FastKDFMemory, FastKDFThreads)
+	otherPassword, err := deriveTestKeys("other", salt)
 	if err != nil {
 		t.Fatalf("deriveKeys other password: %v", err)
 	}
@@ -618,7 +621,7 @@ func TestDeriveKeys(t *testing.T) {
 		t.Fatal("different passwords derived the same key")
 	}
 
-	otherSalt, err := system.Derive("password", []byte("fedcba9876543210"), FastKDFTime, FastKDFMemory, FastKDFThreads)
+	otherSalt, err := deriveTestKeys("password", []byte("fedcba9876543210"))
 	if err != nil {
 		t.Fatalf("deriveKeys other salt: %v", err)
 	}
@@ -629,7 +632,7 @@ func TestDeriveKeys(t *testing.T) {
 }
 
 func TestStoreKeysWipe(t *testing.T) {
-	keys, err := system.Derive("password", []byte("0123456789abcdef"), FastKDFTime, FastKDFMemory, FastKDFThreads)
+	keys, err := deriveTestKeys("password", []byte("0123456789abcdef"))
 	if err != nil {
 		t.Fatalf("deriveKeys: %v", err)
 	}
@@ -652,7 +655,7 @@ func TestStoreKeysWipe(t *testing.T) {
 func TestOpenFailsWhenSubstoreIsCorrupt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "corrupt-sub.db")
 	s := mustOpen(t, path, "pw")
-	require.NoError(t, s.Record(nil).Save(context.Background(), &tempestRecord{ID: 1, Name: "x"}))
+	require.NoError(t, s.Record().Save(context.Background(), &tempestRecord{ID: 1, Name: "x"}))
 	require.NoError(t, s.Close())
 
 	raw, err := bolt.Open(path, 0600, nil)
@@ -686,7 +689,7 @@ func TestOpenNilReceiverHelpers(t *testing.T) {
 	}
 	_, _, _, _, _, err := s.Meta()
 	require.ErrorIs(t, err, ErrClosed)
-	if s.Record(nil) != nil || s.Fstree(nil) != nil || s.Series(nil) != nil || s.Vector(nil) != nil {
+	if s.Record() != nil || s.Fstree() != nil || s.Series() != nil || s.Vector() != nil {
 		t.Fatal("nil sub-store accessors must return nil")
 	}
 }
@@ -697,7 +700,6 @@ func TestLedgerTrailEndToEnd(t *testing.T) {
 	const password = "correct horse battery staple"
 
 	opts := testOptions(password)
-	opts.NoLedger = false
 	opts.Ledger = LedgerAll
 	s, err := Open(ctx, path, 0600, opts)
 	require.NoError(t, err)
@@ -707,15 +709,15 @@ func TestLedgerTrailEndToEnd(t *testing.T) {
 	require.NotNil(t, s.Ledger())
 
 	// One write per store.
-	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
-	require.NoError(t, s.Series(nil).Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 1}))
+	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Series().Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 1}))
 
-	col, err := s.Vector(nil).NewCollection("docs", 3, vector.Cosine, false)
+	col, err := s.Vector().NewCollection("docs", 3, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "a", Vector: []float32{1, 2, 3}}}))
 	require.NoError(t, col.Flush())
 
-	vfs, err := s.Fstree(nil).Open("ledger_fs")
+	vfs, err := s.Fstree().Open("ledger_fs")
 	require.NoError(t, err)
 	f, err := vfs.Create("blob.txt")
 	require.NoError(t, err)
@@ -740,7 +742,7 @@ func TestLedgerDisabledHasNoTrail(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tempest-noledger.db")
 
 	opts := testOptions("pw")
-	opts.NoLedger = true
+	opts.Ledger = LedgerNone
 	s, err := Open(ctx, path, 0600, opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
@@ -748,7 +750,7 @@ func TestLedgerDisabledHasNoTrail(t *testing.T) {
 	require.Equal(t, LedgerNone, s.LedgerFlags())
 	require.Nil(t, s.Ledger())
 
-	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
 
 	_, err = s.VerifyLedger()
 	require.ErrorIs(t, err, ledger.ErrNoLog)
@@ -762,7 +764,7 @@ func TestLedgerWrongPasswordIsRejectedOnOpen(t *testing.T) {
 	opts.Ledger = LedgerRecord
 	s, err := Open(ctx, path, 0600, opts)
 	require.NoError(t, err)
-	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
 	require.NoError(t, s.Close())
 
 	// The ledger signing keys derive from the same seed as the encryption keys,
@@ -778,29 +780,25 @@ type rootedRow struct {
 	Name string `tempest:"index"`
 }
 
-// TestSchemasAreIsolatedAndPersist proves a schema with its own bucket path is
-// separate from the default schema, and that both survive a reopen.
-func TestSchemasAreIsolatedAndPersist(t *testing.T) {
+// TestRootedViewsAreIsolatedAndPersist proves a rooted view of every store is
+// separate from the conventional root, and that both survive a reopen.
+func TestRootedViewsAreIsolatedAndPersist(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "rooted.db")
 	s := mustOpen(t, path, "rooted-password")
 
-	tenant, err := s.CreateSchema("tenant", "tenant")
-	require.NoError(t, err)
-	require.Equal(t, [][]byte{[]byte("tenant")}, tenant.Path())
-
-	// Record: the schema's root is separate from the conventional root.
-	require.NoError(t, s.Record(tenant).Save(ctx, &rootedRow{ID: "r1", Name: "custom"}))
-	require.NoError(t, s.Record(nil).Save(ctx, &rootedRow{ID: "r2", Name: "default"}))
+	// Record: the rooted view is separate from the conventional root.
+	require.NoError(t, s.Record("tenant").Save(ctx, &rootedRow{ID: "r1", Name: "custom"}))
+	require.NoError(t, s.Record().Save(ctx, &rootedRow{ID: "r2", Name: "default"}))
 
 	var row rootedRow
-	require.NoError(t, s.Record(tenant).One(ctx, "ID", "r1", &row))
+	require.NoError(t, s.Record("tenant").One(ctx, "ID", "r1", &row))
 	require.Equal(t, "custom", row.Name)
-	require.Error(t, s.Record(nil).One(ctx, "ID", "r1", &row), "the default schema must not see the tenant record")
-	require.NoError(t, s.Record(nil).One(ctx, "ID", "r2", &row))
+	require.Error(t, s.Record().One(ctx, "ID", "r1", &row), "the default root must not see the tenant record")
+	require.NoError(t, s.Record().One(ctx, "ID", "r2", &row))
 
 	// File.
-	tenantFS, err := s.Fstree(tenant).Open("app")
+	tenantFS, err := s.Fstree("tenant").Open("app")
 	require.NoError(t, err)
 	f, err := tenantFS.Create("/note.txt")
 	require.NoError(t, err)
@@ -808,58 +806,56 @@ func TestSchemasAreIsolatedAndPersist(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	defaultFS, err := s.Fstree(nil).Open("app")
+	defaultFS, err := s.Fstree().Open("app")
 	require.NoError(t, err)
 	_, err = defaultFS.ReadFile("/note.txt")
-	require.Error(t, err, "the default schema must not see the tenant fstree")
+	require.Error(t, err, "the default root must not see the tenant fstree")
 
 	// Series.
-	require.NoError(t, s.Series(tenant).Series("cpu").Insert(ctx, series.Point{Timestamp: 1_000, Value: 7}))
-	defaultPoints, err := s.Series(nil).Series("cpu").Range(ctx, 0, 10_000)
+	require.NoError(t, s.Series("tenant").Series("cpu").Insert(ctx, series.Point{Timestamp: 1_000, Value: 7}))
+	defaultPoints, err := s.Series().Series("cpu").Range(ctx, 0, 10_000)
 	require.NoError(t, err)
 	require.Empty(t, defaultPoints)
-	tenantPoints, err := s.Series(tenant).Series("cpu").Range(ctx, 0, 10_000)
+	tenantPoints, err := s.Series("tenant").Series("cpu").Range(ctx, 0, 10_000)
 	require.NoError(t, err)
 	require.Len(t, tenantPoints, 1)
 
 	// Vector.
-	col, err := s.Vector(tenant).NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector("tenant").NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "p1", Vector: []float32{1, 0}}}))
-	defaultCol, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	defaultCol, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.Zero(t, defaultCol.Count())
 	require.Equal(t, 1, col.Count())
 
 	// Search.
-	idx, err := s.Search(tenant).Open("docs", search.Config{})
+	idx, err := s.Search("tenant").Open("docs", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "tenant text"))
-	defaultIdx, err := s.Search(nil).Open("docs", search.Config{})
+	defaultIdx, err := s.Search().Open("docs", search.Config{})
 	require.NoError(t, err)
 	defaultCount, err := defaultIdx.Count(ctx)
 	require.NoError(t, err)
 	require.Zero(t, defaultCount)
 
 	// The base Flush drains vector views too.
-	require.NoError(t, s.Vector(nil).Flush())
+	require.NoError(t, s.Vector().Flush())
 	require.NoError(t, s.Close())
 
-	// Reopen: the schema and its path persisted, and the data is separate.
+	// Reopen: the rooted view and the default root still hold their own data.
 	reopened := mustOpen(t, path, "rooted-password")
 	defer mustClose(t, reopened)
 
-	tenantAgain, err := reopened.Schema("tenant")
-	require.NoError(t, err)
-	require.NoError(t, reopened.Record(tenantAgain).One(ctx, "ID", "r1", &row))
+	require.NoError(t, reopened.Record("tenant").One(ctx, "ID", "r1", &row))
 	require.Equal(t, "custom", row.Name)
-	require.NoError(t, reopened.Record(nil).One(ctx, "ID", "r2", &row))
+	require.NoError(t, reopened.Record().One(ctx, "ID", "r2", &row))
 
-	reopenedCol, err := reopened.Vector(tenantAgain).NewCollection("docs", 2, vector.Cosine, false)
+	reopenedCol, err := reopened.Vector("tenant").NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.Equal(t, 1, reopenedCol.Count())
 
-	reopenedIdx, err := reopened.Search(tenantAgain).Open("docs", search.Config{})
+	reopenedIdx, err := reopened.Search("tenant").Open("docs", search.Config{})
 	require.NoError(t, err)
 	count, err := reopenedIdx.Count(ctx)
 	require.NoError(t, err)
@@ -872,13 +868,13 @@ func TestAccessorPathsDoNotChangeDefaults(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "defaults.db")
 	s := mustOpen(t, path, "default-password")
-	require.NoError(t, s.Record(nil).Save(ctx, &rootedRow{ID: "d1"}))
+	require.NoError(t, s.Record().Save(ctx, &rootedRow{ID: "d1"}))
 	require.NoError(t, s.Close())
 
 	reopened := mustOpen(t, path, "default-password")
 	defer mustClose(t, reopened)
 	var row rootedRow
-	require.NoError(t, reopened.Record(nil).One(ctx, "ID", "d1", &row))
+	require.NoError(t, reopened.Record().One(ctx, "ID", "d1", &row))
 }
 
 // TestSingleVersionOnePolicy pins the first-release policy: every persisted
@@ -899,7 +895,9 @@ func TestOptionsValidate(t *testing.T) {
 	var nilOptions *Options
 	require.ErrorIs(t, nilOptions.Validate(), ErrInvalidOptions)
 
-	require.ErrorIs(t, (&Options{}).Validate(), ErrInvalidPassword)
+	// The password is optional: the zero Options opens a store whose keys
+	// derive from the header secret alone.
+	require.NoError(t, (&Options{}).Validate())
 
 	valid := testOptions("pw")
 	require.NoError(t, valid.Validate())
@@ -908,10 +906,11 @@ func TestOptionsValidate(t *testing.T) {
 	partial.KDFThreads = 0
 	require.ErrorIs(t, partial.Validate(), ErrInvalidOptions)
 
-	conflict := testOptions("pw")
-	conflict.Plaintext = true
-	conflict.Encrypt = EncryptAll
-	require.ErrorIs(t, conflict.Validate(), ErrInvalidOptions)
+	// EncryptAll is the zero value and EncryptNone the maximum, so both ends of
+	// the selection are valid and no combination conflicts.
+	all := testOptions("pw")
+	all.Encrypt = EncryptAll
+	require.NoError(t, all.Validate())
 
 	unknownEnc := testOptions("pw")
 	unknownEnc.Encrypt = 1 << 15
@@ -926,7 +925,7 @@ func TestOptionsValidate(t *testing.T) {
 	require.ErrorIs(t, beyondLimits.Validate(), ErrInvalidOptions)
 
 	plaintext := testOptions("pw")
-	plaintext.Plaintext = true
+	plaintext.Encrypt = EncryptNone
 	require.NoError(t, plaintext.Validate())
 }
 
@@ -968,7 +967,7 @@ func TestFSSessionSurvivesReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.db")
 
 	s := mustOpen(t, path, "session-password")
-	fsys, err := s.Fstree(nil).Open("app")
+	fsys, err := s.Fstree().Open("app")
 	require.NoError(t, err)
 	require.NoError(t, fsys.MkdirAll("/sessions", 0o755))
 
@@ -985,7 +984,7 @@ func TestFSSessionSurvivesReopen(t *testing.T) {
 	reopened := mustOpen(t, path, "session-password")
 	defer mustClose(t, reopened)
 
-	app, err := reopened.Fstree(nil).Open("app")
+	app, err := reopened.Fstree().Open("app")
 	require.NoError(t, err)
 	body, err := app.ReadFile("/sessions/alice.json")
 	require.NoError(t, err)
@@ -1033,13 +1032,12 @@ func ledgerEventStores(t *testing.T, s *Store) []string {
 func TestLedgerAllIncludesSearch(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("pw")
-	opts.NoLedger = false
 	opts.Ledger = LedgerAll
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "ledger-search.db"), 0o600, opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
-	idx, err := s.Search(nil).Open("docs", search.Config{})
+	idx, err := s.Search().Open("docs", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "alpha beta"))
 
@@ -1057,15 +1055,14 @@ func TestLedgerAllIncludesSearch(t *testing.T) {
 func TestLedgerAllCoversEveryStore(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("pw")
-	opts.NoLedger = false
 	opts.Ledger = LedgerAll
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "ledger-every-store.db"), 0o600, opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
-	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
 
-	vfs, err := s.Fstree(nil).Open("data")
+	vfs, err := s.Fstree().Open("data")
 	require.NoError(t, err)
 	f, err := vfs.Create("/note.txt")
 	require.NoError(t, err)
@@ -1073,21 +1070,21 @@ func TestLedgerAllCoversEveryStore(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	require.NoError(t, s.Series(nil).Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 1}))
+	require.NoError(t, s.Series().Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 1}))
 
-	col, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "p1", Vector: []float32{1, 0}}}))
 	require.NoError(t, col.Flush())
 
-	g, err := s.Graphs(nil).Open("social")
+	g, err := s.Graphs().Open("social")
 	require.NoError(t, err)
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person"}))
 
-	_, err = s.Objects(nil).Put(ctx, "tenant", "k", strings.NewReader("v"), 1, "")
+	_, err = s.Objects().Put(ctx, "tenant", "k", strings.NewReader("v"), 1, "")
 	require.NoError(t, err)
 
-	idx, err := s.Search(nil).Open("idx", search.Config{})
+	idx, err := s.Search().Open("idx", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "alpha"))
 

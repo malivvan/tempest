@@ -127,7 +127,7 @@ func (f *fsm) applySeriesInsert(ctx context.Context, a seriesInsertArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Series(nil).Series(a.Series).InsertAt(ctx, a.Point, a.Now)
+	return st.Series().Series(a.Series).InsertAt(ctx, a.Point, a.Now)
 }
 
 func (f *fsm) applySeriesInsertMany(ctx context.Context, a seriesInsertManyArg) any {
@@ -135,7 +135,7 @@ func (f *fsm) applySeriesInsertMany(ctx context.Context, a seriesInsertManyArg) 
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Series(nil).Series(a.Series).InsertManyAt(ctx, a.Points, a.Now)
+	return st.Series().Series(a.Series).InsertManyAt(ctx, a.Points, a.Now)
 }
 
 func (f *fsm) applySeriesDeleteRange(ctx context.Context, a seriesRangeArg) any {
@@ -143,7 +143,7 @@ func (f *fsm) applySeriesDeleteRange(ctx context.Context, a seriesRangeArg) any 
 	if st == nil {
 		return ErrClosed
 	}
-	n, err := st.Series(nil).Series(a.Series).DeleteRange(ctx, a.Start, a.End)
+	n, err := st.Series().Series(a.Series).DeleteRange(ctx, a.Start, a.End)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func (f *fsm) applySeriesDrop(ctx context.Context, a seriesNameArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Series(nil).Series(a.Series).Drop(ctx)
+	return st.Series().Series(a.Series).Drop(ctx)
 }
 
 func (f *fsm) applySeriesSetLabels(ctx context.Context, a seriesLabelsArg) any {
@@ -163,7 +163,7 @@ func (f *fsm) applySeriesSetLabels(ctx context.Context, a seriesLabelsArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Series(nil).Series(a.Series).SetLabels(ctx, a.Labels)
+	return st.Series().Series(a.Series).SetLabels(ctx, a.Labels)
 }
 
 func (f *fsm) applySeriesSetRetention(ctx context.Context, a seriesRetentionArg) any {
@@ -171,7 +171,7 @@ func (f *fsm) applySeriesSetRetention(ctx context.Context, a seriesRetentionArg)
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Series(nil).Series(a.Series).SetRetention(ctx, a.Retention)
+	return st.Series().Series(a.Series).SetRetention(ctx, a.Retention)
 }
 
 func (f *fsm) applySeriesDeleteSeries(ctx context.Context, a seriesNameArg) any {
@@ -179,5 +179,5 @@ func (f *fsm) applySeriesDeleteSeries(ctx context.Context, a seriesNameArg) any 
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Series(nil).DeleteSeries(ctx, a.Series)
+	return st.Series().DeleteSeries(ctx, a.Series)
 }

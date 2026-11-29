@@ -420,42 +420,42 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 	defer func() { _ = bdb.Close() }()
 
-	header, err := system.ReadHeader(bdb)
-	if errors.Is(err, system.ErrNotInitialized) {
-		return info, fmt.Errorf("%w: %s holds no tempest header", ErrInvalidBackup, path)
-	}
+	header, found, err := system.ReadHeader(bdb)
 	if err != nil {
 		return info, fmt.Errorf("%w: %w", ErrInvalidBackup, err)
 	}
-
-	username := "default"
-	if opts != nil && opts.Username != "" {
-		username = opts.Username
+	if !found {
+		return info, fmt.Errorf("%w: %s holds no tempest header", ErrInvalidBackup, path)
 	}
-	session, err := system.OpenSession(bdb, username, password)
+	seed, err := system.DeriveStoreSeed(header.Secret[:], password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads)
 	if err != nil {
 		return info, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
 	}
-	defer session.Close()
-	schema, err := system.OpenSchema(bdb, session.Master(), header.DefaultSchema)
+	if err := system.VerifyStoreCanary(seed, header.Password, header.Canary); err != nil {
+		return info, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
+	}
+	keys, err := system.DeriveFromSeed(seed)
 	if err != nil {
-		return info, fmt.Errorf("%w: %w", ErrInvalidBackup, err)
+		return info, err
 	}
-	master := session.Master()
-	defer wipeSecret(master)
-	flags := opts.encryptionFlags()
-	if hasManifest && manifest.Flags != flags {
-		return info, fmt.Errorf("%w: manifest flags %#x, verify flags %#x", ErrBackupManifest, manifest.Flags, flags)
+	defer keys.Wipe()
+
+	// The manifest records the selection Flags reports, so the comparison stays
+	// in that vocabulary while the sub-stores open with the concrete mask.
+	selection := opts.encryptionFlags()
+	flags := system.EncryptionMask(selection)
+	if reported := system.EncryptionSelection(flags); hasManifest && manifest.Flags != reported {
+		return info, fmt.Errorf("%w: manifest flags %#x, verify flags %#x", ErrBackupManifest, manifest.Flags, reported)
 	}
-	info.Flags = flags
+	info.Flags = system.EncryptionSelection(flags)
 
 	// Validate every sub-store through its normal open path. A complete backup
 	// needs no writes, so a read-only handle succeeds; an incomplete one fails
 	// instead of being "repaired" during verification.
 	if _, err := record.Open(ctx, bdb, record.Config{
-		Root:            schemaRoot(schema, internal.RECORD),
+		Root:            namedRoot(internal.RECORD),
 		Codec:           codec,
-		Secret:          schema.Secret(internal.RECORD),
+		Secret:          keys.Record,
 		EncryptKeys:     system.HasFlag(flags, EncryptRecordKeys),
 		EncryptValues:   system.HasFlag(flags, EncryptRecordValues),
 		EncryptMetadata: system.HasFlag(flags, EncryptRecordMetadata),
@@ -464,8 +464,8 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 
 	fsStore, err := fstree.Open(ctx, bdb, fstree.Config{
-		Root:            schemaRoot(schema, internal.FSTREE),
-		Secret:          schema.Secret(internal.FSTREE),
+		Root:            namedRoot(internal.FSTREE),
+		Secret:          keys.FSTree,
 		EncryptMetadata: system.HasFlag(flags, EncryptFSTreeMetadata),
 		EncryptContent:  system.HasFlag(flags, EncryptFSTreeContent),
 	})
@@ -483,8 +483,8 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 
 	if _, err := series.Open(ctx, bdb, series.Config{
-		Root:               schemaRoot(schema, internal.SERIES),
-		Secret:             schema.Secret(internal.SERIES),
+		Root:               namedRoot(internal.SERIES),
+		Secret:             keys.Series,
 		EncryptValues:      system.HasFlag(flags, EncryptSeriesValues),
 		EncryptSeriesNames: system.HasFlag(flags, EncryptSeriesNames),
 	}); err != nil {
@@ -492,8 +492,8 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 
 	vecStore, err := vector.Open(ctx, bdb, vector.Config{
-		Root:                   schemaRoot(schema, internal.VECTOR),
-		Secret:                 schema.Secret(internal.VECTOR),
+		Root:                   namedRoot(internal.VECTOR),
+		Secret:                 keys.Vector,
 		EncryptPoints:          system.HasFlag(flags, EncryptVectorPoints),
 		EncryptPointIDs:        system.HasFlag(flags, EncryptVectorPointIDs),
 		EncryptCollectionNames: system.HasFlag(flags, EncryptVectorCollectionNames),
@@ -513,8 +513,8 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	}
 
 	ftsStore, err := search.OpenReadOnly(ctx, bdb, search.Config{
-		Root:          schemaRoot(schema, internal.SEARCH),
-		Secret:        schema.Secret(internal.SEARCH),
+		Root:          namedRoot(internal.SEARCH),
+		Secret:        keys.Search,
 		EncryptValues: system.HasFlag(flags, EncryptRecordValues),
 	})
 	if err != nil {
@@ -532,8 +532,8 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 
 	if bucketExists(bdb, internal.GRAPHS) {
 		graphStore, err := graphs.OpenReadOnly(ctx, bdb, graphs.Config{
-			Root:          schemaRoot(schema, internal.GRAPHS),
-			Secret:        schema.Secret(internal.GRAPHS),
+			Root:          namedRoot(internal.GRAPHS),
+			Secret:        keys.Graphs,
 			EncryptValues: system.HasFlag(flags, EncryptGraphValues) || system.HasFlag(flags, EncryptRecordValues),
 		})
 		if err != nil {
@@ -552,8 +552,8 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 
 	if bucketExists(bdb, internal.OBJECT) {
 		if _, err := object.OpenReadOnly(ctx, bdb, object.Config{
-			Root:          schemaRoot(schema, internal.OBJECT),
-			Secret:        schema.Secret(internal.OBJECT),
+			Root:          namedRoot(internal.OBJECT),
+			Secret:        keys.Object,
 			EncryptValues: system.HasFlag(flags, EncryptObjectValues) || system.HasFlag(flags, EncryptRecordValues),
 		}); err != nil {
 			return info, fmt.Errorf("tempest: verify backup: object: %w", err)

@@ -21,12 +21,11 @@ func openExportLedgerStore(t *testing.T, ledger uint16) *Store {
 	ctx := context.Background()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "export.db"), 0o600, &Options{
 		Password:   "export-password",
-		Plaintext:  true,
+		Encrypt:    EncryptNone,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,
 		KDFThreads: FastKDFThreads,
 		Ledger:     ledger,
-		NoLedger:   ledger == LedgerNone,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -50,8 +49,8 @@ func exportKinds(t *testing.T, raw []byte) map[string]int {
 func TestExportSelectiveStoresAndLedger(t *testing.T) {
 	ctx := context.Background()
 	src := openExportLedgerStore(t, LedgerRecord)
-	require.NoError(t, src.Record(nil).Save(ctx, &exportLedgerDoc{ID: "a", Name: "alice"}))
-	fsys, err := src.Fstree(nil).Open("files")
+	require.NoError(t, src.Record().Save(ctx, &exportLedgerDoc{ID: "a", Name: "alice"}))
+	fsys, err := src.Fstree().Open("files")
 	require.NoError(t, err)
 	file, err := fsys.Create("/note")
 	require.NoError(t, err)
@@ -88,14 +87,14 @@ func TestExportSelectiveStoresAndLedger(t *testing.T) {
 	require.NoError(t, err)
 	require.Positive(t, summary.Records)
 	var got exportLedgerDoc
-	require.NoError(t, dest.Record(nil).One(ctx, "ID", "a", &got))
+	require.NoError(t, dest.Record().One(ctx, "ID", "a", &got))
 	require.Equal(t, "alice", got.Name)
 
 	result, err := dest.VerifyLedger()
 	require.NoError(t, err)
 	require.Positive(t, result.Count)
 
-	fsys2, err := dest.Fstree(nil).Open("files")
+	fsys2, err := dest.Fstree().Open("files")
 	require.NoError(t, err)
 	data, err := fsys2.ReadFile("/note")
 	require.NoError(t, err)
@@ -105,7 +104,7 @@ func TestExportSelectiveStoresAndLedger(t *testing.T) {
 func TestImportLedgerRequiresDestinationLedger(t *testing.T) {
 	ctx := context.Background()
 	src := openExportLedgerStore(t, LedgerRecord)
-	require.NoError(t, src.Record(nil).Save(ctx, &exportLedgerDoc{ID: "a"}))
+	require.NoError(t, src.Record().Save(ctx, &exportLedgerDoc{ID: "a"}))
 	var buf bytes.Buffer
 	_, err := Export(ctx, src, &buf, ExportOptions{
 		RecordTypes:   []any{&exportLedgerDoc{}},

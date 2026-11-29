@@ -6,8 +6,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 tempest is a self-contained, encrypted storage toolkit built on
-[bbolt](https://github.com/etcd-io/bbolt). One database file, any number of
-accounts and schemas, and stores you can use together or on their own:
+[bbolt](https://github.com/etcd-io/bbolt). One database file, one optional
+password, and stores you can use together or on their own:
 
 - **`record`** — a structured record store with indexes, unique constraints, a
   matcher-based query API, and callback-managed transactions.
@@ -24,12 +24,12 @@ accounts and schemas, and stores you can use together or on their own:
   subscriptions.
 - **`queues`** — a durable job and lease registry for periodic work.
 
-The root `tempest` package opens a single bbolt file through an account, holds
-the unwrapped master key, and exposes each schema's stores through
-`Record(schema)`, `Fstree(schema)`, `Series(schema)`, `Vector(schema)`,
-`Search(schema)`, `Graphs(schema)` and `Objects(schema)`. A `nil` schema selects
-the default one; `CreateSchema` adds a namespace with its own keys and optional
-bucket path. Every store can also be used directly with its own `*bolt.DB`.
+The root `tempest` package opens a single bbolt file behind one optional
+password, holds the store seed, and exposes the stores through `Record()`,
+`Fstree()`, `Series()`, `Vector()`, `Search()`, `Graphs()`, `Objects()`,
+`Events()` and `Queues()`. Passing path segments to an accessor selects a
+rooted view of the same store instead of its conventional root. Every store can
+also be used directly with its own `*bolt.DB`.
 
 ## Table of contents
 
@@ -60,9 +60,12 @@ bucket path. Every store can also be used directly with its own `*bolt.DB`.
 
 ## Features
 
-- **One file, many accounts and schemas.** Each account password derives a KEK
-  that unwraps the master key; each schema's seed derives independent per-store
-  keys, and the zero value of `Options.Encrypt`/`Options.Ledger` means "all".
+- **One file, one optional password.** Argon2id stretches the password and the
+  result is mixed into the store seed, which derives an independent key per
+  store. A passwordless store derives from the header's public secret, and
+  `Store.Rotate` adds, changes or removes the password later. The zero value of
+  `Options.Encrypt`/`Options.Ledger` means "all", and their `*None` values are
+  the maximum `uint16`.
 - **Encryption is built in, not bolted on.** XChaCha20-Poly1305 seals records,
   files, points and documents; deterministic AES-SIV keeps exact lookups working
   when keys themselves must be hidden.
@@ -293,39 +296,42 @@ before changing a field when you open a bbolt handle yourself (for example to
 pass the same database to `record.Open`), and do not mutate it in place, because
 it is the default for every store in the process.
 
-A nil `options` value is accepted and selects every default, but the password
-has no default, so pass at least `&tempest.Options{Password: "..."}`; a nil value
-fails with `ErrInvalidPassword`.
+A nil `options` value is accepted and selects every default, including a
+passwordless store.
 
 Important properties:
 
-- A database with no header is **bootstrapped**: `Username` (default `"default"`)
-  and `Password` become the owner account, a random master key is generated, the
-  default schema is created, and the header records the owner identity. An
-  existing database authenticates the account and unwraps the master key from
-  its record.
-- `Username`, `Origin`, `Origins` and `Password` are the login. `KDFTime`,
-  `KDFMemory` and `KDFThreads` apply only when the account is created; an
-  existing account always uses its stored Argon2id costs.
+- A database with no header is **bootstrapped**: a random 32-byte secret is
+  written to the unencrypted header, the store seed is derived from it (mixed
+  with the Argon2id-derived password key when `Password` is set), and the sealed
+  canary is stored beside them. An existing database re-derives the seed from
+  its header and verifies the canary, so a wrong password fails with
+  `ErrInvalidPassword`.
+- The password is optional and there is exactly one, with no username. Without
+  one, the seed derives from the header's public secret: that is obfuscation,
+  not confidentiality. `Store.Rotate` adds, changes or removes the password
+  later. `KDFTime`, `KDFMemory` and `KDFThreads` apply when a password is set;
+  an existing password always uses its stored Argon2id costs.
 - `Encrypt` and `Ledger` are per-open choices, not persisted. Their zero value
-  selects everything; use `Plaintext` to select no encryption and `NoLedger` to
-  disable ledger.
+  (`EncryptAll`, `LedgerAll`) selects everything, `EncryptNone` and `LedgerNone`
+  are the maximum `uint16` and select nothing, and any other value selects the
+  bits that are set. `Store.Flags()` and `Store.LedgerFlags()` report the
+  selection in that same vocabulary.
 - `Store.Close` flushes buffered vector writes and closes the database that
   `Open` created. It is safe to call twice, and the sub-store accessors return
   `nil` afterwards.
 - The accessors are `Record`, `Fstree`, `Series`, `Vector`, `Search`, `Graphs`,
-  `Objects`, `Events` and `Queues`. Each takes a `*tempest.Schema`; `nil` selects
-  the default schema. `CreateSchema(name, path...)` adds a namespace with its own
-  keys and optional bucket path, and `Schema(name)`/`Schemas()` read the
-  registry.
+  `Objects`, `Events` and `Queues`. Passing path segments roots the same store
+  under another bucket, which is how two isolates share one file without
+  sharing data.
 
-`Options.Validate()` performs the checks `Open` applies when creating a store —
-password, complete and bounded Argon2id parameters, encryption-flag conflicts
-and ledger flags — without touching the file. The sub-store configs expose the
-same `Validate()`/`Normalize()` pair, and their `Open` functions use it.
+`Options.Validate()` performs the checks `Open` applies — complete and bounded
+Argon2id parameters, and valid encryption and ledger selections — without
+touching the file. The sub-store configs expose the same `Validate()`/
+`Normalize()` pair, and their `Open` functions use it.
 
-Use `Options{Plaintext: true}` for an unencrypted store, or select individual
-encryption flags with `Options.Encrypt`. See [Encryption](#encryption) for the
+Select encryption with `Options.Encrypt`: `EncryptNone` for an unencrypted
+store, or explicit bits for a subset. See [Encryption](#encryption) for the
 flags, rotation rules and threat model.
 
 ## Records with `record`
@@ -1220,11 +1226,12 @@ model and deployment notes.
 
 ## Encryption
 
-Values are sealed with XChaCha20-Poly1305 by default. An account password is
-never stored: Argon2id stretches it into a KEK that unwraps the database's
-random master key, and each schema's seed derives independent per-store keys.
-A wrong password fails the wrap open with `ErrAuthFailed`, and a store's marker
-catches an encryption-mode mismatch, so neither returns garbage.
+Values are sealed with XChaCha20-Poly1305 by default. The password is never
+stored: Argon2id stretches it, the result is mixed into the store seed derived
+from the header's random secret, and that seed derives an independent key per
+store. A wrong password derives a different seed, so opening the sealed header
+canary fails with `ErrAuthFailed`, and a store's own marker catches an
+encryption-mode mismatch, so neither returns garbage.
 
 ```go
 store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
@@ -1233,8 +1240,7 @@ store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
 })
 ```
 
-Use `Plaintext: true` to create an unencrypted store, or choose individual
-flags:
+Use `EncryptNone` to create an unencrypted store, or choose individual flags:
 
 | Flag | Protects |
 |------|----------|
@@ -1252,10 +1258,13 @@ flags:
 | `EncryptObjectValues` | object records |
 
 Aggregates (`EncryptRecord`, `EncryptFSTree`, `EncryptSeries`, `EncryptVector`,
-`EncryptGraph`, `EncryptObject`) and `EncryptAll` combine these bits. The zero
-value of `Options.Encrypt` selects `EncryptAll`; `Plaintext` selects none, and a
-partial set selects those components. The selection is per open and must match
-the stored data, because it is not persisted.
+`EncryptGraph`, `EncryptObject`, `EncryptEvents`, `EncryptQueues`) combine these
+bits. `EncryptAll` is the zero value and selects every component, `EncryptNone`
+is the maximum `uint16` and selects none, and any other value selects the
+components whose bits are set. `Store.Flags()` reports the selection in the same
+vocabulary, so it can be passed straight back into `Options.Encrypt`. The
+selection is per open and must match the stored data, because it is not
+persisted.
 
 ### Opening modes
 
@@ -1273,64 +1282,54 @@ the stored data, because it is not persisted.
 Migration from plaintext to encrypted storage is not supported. Export the data
 and import it into a new encrypted store.
 
-### Accounts, schemas and crypto-shredding
+### Rooted views
 
-A schema is a key domain and a namespace inside one database: its own random
-seed, its own per-store keys, and an optional bucket path. Partitions are gone;
-a schema with a path is the same mechanism.
+Passing path segments to an accessor roots the same store under another bucket,
+which is how two isolates share one database file without sharing data:
 
 ```go
-tenant, err := store.CreateSchema("tenant-a", "tenant-a")
-if err != nil {
-	return err
-}
-
-// An ordinary namespace: every accessor takes the schema.
-err = store.Record(tenant).Save(ctx, &Order{ID: "o-1", Total: 42})
+// The conventional root and a rooted view hold separate records.
+err := store.Record("tenant-a").Save(ctx, &Order{ID: "o-1", Total: 42})
 ```
 
-- `Store.CreateSchema(name, path...)` writes the registry record and grants the
-  calling account read+write. Only the administrator account may create a schema.
-- `Store.Schema(name)` returns a granted schema, `Store.Schemas()` lists the ones
-  this account may use, and `Store.DefaultSchema()` returns the bootstrap schema.
-- Values written under a schema are sealed with keys derived from its seed, so
-  the default store and another schema cannot read each other's data.
-- A schema seed is the input to `system.DeriveFromSeed`. Destroying it makes every
-  value written under the schema permanently unreadable while the bytes stay on
-  disk: `system.DropSchema(bdb, master, name, true)` writes a tombstone that keeps
-  the attestation key and refuses the name. Without `shred` the record is deleted
-  and the name may be reused; the caller removes the data subtree.
-- A store that never creates a schema keeps its exact previous layout.
+- `Store.Record("tenant-a")`, `Fstree`, `Series`, `Vector`, `Search`, `Graphs`
+  and `Objects` all take the same variadic path.
+- Every view decrypts with the same per-store key, so a rooted view is a
+  namespace, not a separate key domain. Two callers that must not read each
+  other's data belong in separate database files with different passwords.
+- A store that never uses a path keeps its exact previous layout.
+
+There is no schema registry, no per-schema seed and no crypto-shredding call: a
+value is unreadable once the seed that sealed it is gone, which means losing the
+password, and nothing in the API deletes a key separately from its data.
 
 ### Rotation
 
-`Store.Rotate` changes the password of the administrator account the store is
-open as:
+`Store.Rotate` adds, changes or removes the store's one password:
 
 ```go
 err := store.Rotate(ctx, tempest.RotateOptions{
 	CurrentPassword: "old-password",
 	NewPassword:     "new-password",
-	Verify:          true, // VerifyAll every opened store first
+	Verify:          true, // VerifyAll every encrypted store first
 })
 ```
 
-- The account identity is derived from the password, so rotation writes a new
-  account record with a fresh salt, a new KEK and identity, the same wrapped
-  master key, updates the header's administrator key and re-signs every grant
-  record in one transaction.
-- The master key and every schema seed do not change, so no stored value is
-  re-encrypted and all schemas stay readable.
-- Events signed before the change stay verifiable: the account keeps
-  `PreviousIdentities` and the ledger verifier accepts them.
-- A non-administrator account cannot be rotated through this API, because its
-  grant record names its identity and re-signing it needs the administrator key.
+- The store seed derives from the secret and the password, so a password change
+  re-derives the seed and re-keys every encrypted sub-store. The header secret
+  itself does not change.
+- `CurrentPassword` may be empty to add a password to a passwordless store, and
+  `NewPassword` may be empty to remove it. `KDFTime`, `KDFMemory` and
+  `KDFThreads` select the costs for a new password.
+- The rewrite is restartable: a checkpoint is written first, each store is
+  re-keyed, and only then is the new header committed. A crash in between
+  leaves `ErrRotationIncomplete`, and reopening with either password finishes
+  the work.
+- The ledger identity derives from the seed, so rotation re-signs with a new
+  key. Events signed earlier stay verifiable through the header's
+  `PreviousIdentities`.
 - Rotation refuses to run while a transaction is open
   (`ErrRotateInTransaction`) and blocks new transactions for its duration.
-
-Rotating the data keys themselves is a schema-seed operation: drop and recreate a
-schema with a fresh seed, or use the sub-store `RotateAll` methods below with a
-caller-managed key.
 
 Sub-store rotation, for callers that manage their own keys, uses the whole-store
 methods:
@@ -1364,7 +1363,7 @@ it from a fresh process. Closing a store between a partial rotation and
 Partial rotation cannot run when deterministic names are encrypted: `series` with
 `EncryptSeriesNames`, `vector` with `EncryptPointIDs` or
 `EncryptVectorCollectionNames`, or `search` with `EncryptTokens`. In those modes
-the physical names are derived from one master key, so the remaining entities
+the physical names are derived from the store key, so the remaining entities
 could neither be found nor decrypted after the new key is installed. The methods
 return `ErrInvalidConfig`; use `RotateAll`.
 
@@ -1478,8 +1477,8 @@ store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
 ## Ledger
 
 tempest can record every mutating operation as a **tamper-evident, append-only
-ledger**. Each event names the account, its Ed25519 identity and the schema,
-is signed with that account identity, and is linked to its predecessor by a hash
+ledger**. Each event names its store, operation and entity, is signed with the
+store's Ed25519 ledger identity, and is linked to its predecessor by a hash
 chain, so the history cannot be forged, altered, reordered or spliced without
 the identity key.
 
@@ -1509,7 +1508,7 @@ writes an anchor so verification continues from the retained tail.
 
 | Flag | Records |
 |------|---------|
-| `LedgerNone` | nothing (set `Options.NoLedger`) |
+| `LedgerNone` | nothing (the maximum `uint16`) |
 | `LedgerRecord` | `record` writes |
 | `LedgerFSTree` | `fstree` writes |
 | `LedgerSeries` | `series` writes |
@@ -1521,16 +1520,17 @@ writes an anchor so verification continues from the retained tail.
 
 Ledger flags are **not persisted**: they are a per-open runtime choice, so
 enabling or disabling ledger never changes the on-disk format. The zero value
-selects `LedgerAll`; set `NoLedger` to disable it. The trail lives in a `ledger/`
+selects `LedgerAll`, `LedgerNone` disables the ledger, and any other value
+selects the stores whose bits are set. The trail lives in a `ledger/`
 bucket in the same file, so it travels with snapshots and backups.
 
 The trail detects interior tampering but **cannot by itself detect tail
 truncation** — deleting the last N events leaves a self-consistent prefix.
 Anchor `store.Ledger().Head()` out of band on a schedule to detect that. A
-verifier checks each event against the identity it names and the write grant the
-account holds, so a revoked grant makes the trail unverifiable for that identity;
-the trail proves integrity against an attacker *without* the identity key, the
-same trust boundary as the encryption itself.
+verifier checks each event against the identities the store accepts: the current
+one plus the ones a previous password kept in `PreviousIdentities`. The trail
+proves integrity against an attacker *without* the identity key, the same trust
+boundary as the encryption itself.
 
 See [store/ledger/README.md](store/ledger/README.md) for the event model, the recorded
 operations, the full threat model and how to use the `ledger` package directly.
@@ -1785,7 +1785,8 @@ info, err := tempest.RestoreBackup(ctx, backupPath, "/var/lib/app/tempest.db",
 `View` remains available for lower-level raw bbolt snapshots.
 
 `VerifyBackup` validates a copy before restoring it. It opens the file
-read-only, authenticates the account (so a wrong password is
+read-only, derives the seed from the copy's header and verifies its canary (so a
+wrong password is
 `ErrInvalidPassword`), opens the default schema and checks every sub-store
 marker and format version, and the sidecar manifest when one exists. A truncated or corrupted copy fails; the
 verification never writes to the file.
@@ -1946,7 +1947,7 @@ go test -run '^$' -bench . -benchmem ./vec ./ts
 
 ## Documentation
 
-- [CRYPTO.md](CRYPTO.md) — primitives, key hierarchy, accounts, signing, rotation,
+- [CRYPTO.md](CRYPTO.md) — primitives, key hierarchy, the secret and password, signing, rotation,
   field policies and the threat model.
 - [store/record/README.md](store/record/README.md) — models, tags, CRUD, queries, transactions,
   key/value access, and codecs.

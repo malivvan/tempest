@@ -495,7 +495,7 @@ vstore, err := vector.Open(ctx, bdb, vector.Config{
 `ReEncryptCollection` is a partial rotation. It keeps the old key available in
 the process and must be followed by `RotateAll` before closing the store. It
 cannot run when `EncryptPointIDs` or `EncryptCollectionNames` is enabled,
-because those physical names are derived from the master key; in that case it
+because those physical names are derived from the store key; in that case it
 returns `vector.ErrInvalidConfig`. Plaintext stores cannot be migrated in place.
 
 See [Encryption](../../README.md#encryption) and [AGENTS.md](../../AGENTS.md#encryption-internals).

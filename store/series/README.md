@@ -228,7 +228,7 @@ series that were not rewritten keep working. Finish with `RotateAll` before
 closing the store; a fresh process cannot read the whole store in between.
 
 Partial rotation is impossible with `EncryptSeriesNames`, because the physical
-names are derived from one master key. `ReEncryptSeries` returns
+names are derived from the store key. `ReEncryptSeries` returns
 `series.ErrInvalidConfig` in that mode instead of leaving the database
 unrecoverable. Use `RotateAll`.
 

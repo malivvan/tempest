@@ -587,7 +587,7 @@ func (e *exporter) exportDB() error {
 			return err
 		}
 		records := reflect.New(reflect.SliceOf(reflect.PointerTo(t)))
-		if err := e.src.Record(nil).Select().Find(e.ctx, records.Interface()); err != nil && !errors.Is(err, record.ErrNotFound) {
+		if err := e.src.Record().Select().Find(e.ctx, records.Interface()); err != nil && !errors.Is(err, record.ErrNotFound) {
 			return fmt.Errorf("tempest: export db %s: %w", t, err)
 		}
 		slice := records.Elem()
@@ -608,7 +608,7 @@ func (e *exporter) exportDB() error {
 }
 
 func (e *exporter) exportFS() error {
-	names, err := e.src.Fstree(nil).FileSystems()
+	names, err := e.src.Fstree().FileSystems()
 	if err != nil {
 		return fmt.Errorf("tempest: export fs: %w", err)
 	}
@@ -617,7 +617,7 @@ func (e *exporter) exportFS() error {
 		if err := e.ctx.Err(); err != nil {
 			return err
 		}
-		vfs, err := e.src.Fstree(nil).Open(name)
+		vfs, err := e.src.Fstree().Open(name)
 		if err != nil {
 			return fmt.Errorf("tempest: export fs %q: %w", name, err)
 		}
@@ -688,7 +688,7 @@ func (e *exporter) exportFSTree(container string, vfs *fstree.FS, dir string) er
 }
 
 func (e *exporter) exportTS() error {
-	seriesInfos, err := e.src.Series(nil).ListSeries(e.ctx)
+	seriesInfos, err := e.src.Series().ListSeries(e.ctx)
 	if err != nil {
 		return fmt.Errorf("tempest: export ts: %w", err)
 	}
@@ -696,7 +696,7 @@ func (e *exporter) exportTS() error {
 		if err := e.ctx.Err(); err != nil {
 			return err
 		}
-		ser := e.src.Series(nil).Series(info.Name)
+		ser := e.src.Series().Series(info.Name)
 		var batch []series.Point
 		flush := func() error {
 			if len(batch) == 0 {
@@ -741,7 +741,7 @@ func (e *exporter) exportTS() error {
 }
 
 func (e *exporter) exportVec() error {
-	names, err := e.src.Vector(nil).ListCollections()
+	names, err := e.src.Vector().ListCollections()
 	if err != nil {
 		return fmt.Errorf("tempest: export vec: %w", err)
 	}
@@ -750,7 +750,7 @@ func (e *exporter) exportVec() error {
 		if err := e.ctx.Err(); err != nil {
 			return err
 		}
-		meta, err := e.src.Vector(nil).LoadCollectionMeta(name)
+		meta, err := e.src.Vector().LoadCollectionMeta(name)
 		if err != nil {
 			return fmt.Errorf("tempest: export collection %q: %w", name, err)
 		}
@@ -765,7 +765,7 @@ func (e *exporter) exportVec() error {
 			return err
 		}
 
-		points, err := e.src.Vector(nil).LoadCollection(name)
+		points, err := e.src.Vector().LoadCollection(name)
 		if err != nil {
 			return fmt.Errorf("tempest: export collection %q: %w", name, err)
 		}
@@ -815,7 +815,7 @@ func (e *exporter) exportVec() error {
 // (Config.StoreText), so a reindexable index stays reindexable after a round
 // trip; otherwise search is exported at the postings level.
 func (e *exporter) exportSearch() error {
-	names, err := e.src.Search(nil).Indexes(e.ctx)
+	names, err := e.src.Search().Indexes(e.ctx)
 	if err != nil {
 		return fmt.Errorf("tempest: export search: %w", err)
 	}
@@ -824,7 +824,7 @@ func (e *exporter) exportSearch() error {
 		if err := e.ctx.Err(); err != nil {
 			return err
 		}
-		idx, err := e.src.Search(nil).Open(name, search.Config{})
+		idx, err := e.src.Search().Open(name, search.Config{})
 		if err != nil {
 			return fmt.Errorf("tempest: export search %q: %w", name, err)
 		}
@@ -882,7 +882,7 @@ func (e *exporter) exportSearch() error {
 // is exported; the closed bitemporal version history stays behind in the
 // per-store buckets.
 func (e *exporter) exportGraphs() error {
-	names, err := e.src.Graphs(nil).Names(e.ctx)
+	names, err := e.src.Graphs().Names(e.ctx)
 	if err != nil {
 		return fmt.Errorf("tempest: export graphs: %w", err)
 	}
@@ -891,7 +891,7 @@ func (e *exporter) exportGraphs() error {
 		if err := e.ctx.Err(); err != nil {
 			return err
 		}
-		g, err := e.src.Graphs(nil).Open(name)
+		g, err := e.src.Graphs().Open(name)
 		if err != nil {
 			return fmt.Errorf("tempest: export graph %q: %w", name, err)
 		}
@@ -913,13 +913,13 @@ func (e *exporter) exportGraphs() error {
 
 // exportObjects writes one object.put record per object, bucket by bucket.
 func (e *exporter) exportObjects() error {
-	buckets, err := e.src.Objects(nil).Buckets(e.ctx)
+	buckets, err := e.src.Objects().Buckets(e.ctx)
 	if err != nil {
 		return fmt.Errorf("tempest: export objects: %w", err)
 	}
 	sort.Strings(buckets)
 	for _, bucket := range buckets {
-		infos, err := e.src.Objects(nil).List(e.ctx, bucket, "")
+		infos, err := e.src.Objects().List(e.ctx, bucket, "")
 		if err != nil {
 			return fmt.Errorf("tempest: export object bucket %q: %w", bucket, err)
 		}
@@ -927,7 +927,7 @@ func (e *exporter) exportObjects() error {
 			if err := e.ctx.Err(); err != nil {
 				return err
 			}
-			data, err := e.src.Objects(nil).ReadAll(e.ctx, bucket, info.Key)
+			data, err := e.src.Objects().ReadAll(e.ctx, bucket, info.Key)
 			if err != nil {
 				return fmt.Errorf("tempest: export object %q/%q: %w", bucket, info.Key, err)
 			}
@@ -1204,13 +1204,13 @@ func ExportFile(ctx context.Context, src *Store, path string, opts ExportOptions
 // exportEvents writes one events.entry record per stream entry, in sequence
 // order, so an import replays them into the same order.
 func (e *exporter) exportEvents() error {
-	names, err := e.src.Events(nil).Streams(e.ctx)
+	names, err := e.src.Events().Streams(e.ctx)
 	if err != nil {
 		return fmt.Errorf("tempest: export events: %w", err)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		events := e.src.Events(nil).Stream(name)
+		events := e.src.Events().Stream(name)
 		var from uint64
 		for {
 			if err := e.ctx.Err(); err != nil {

@@ -21,7 +21,7 @@ func ledgerFixture(t *testing.T) (*bolt.DB, *Recorder, ed25519.PublicKey, [3]tim
 	t.Cleanup(func() { _ = bdb.Close() })
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	rec := NewRecorder(bdb, priv, "test", "default")
+	rec := NewRecorder(bdb, priv)
 	t0 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
 	t1 := t0.Add(time.Hour)
 	t2 := t1.Add(time.Hour)
@@ -75,7 +75,7 @@ func TestPruneKeepsVerifiableTail(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, removed)
 
-	result, err := Verify(bdb, func(id ed25519.PublicKey, schema string) bool { return bytes.Equal(id, pub) })
+	result, err := Verify(bdb, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), result.Count)
 
@@ -87,7 +87,7 @@ func TestPruneKeepsVerifiableTail(t *testing.T) {
 	// New events continue the chain from the retained tail.
 	t3 := times[2].Add(time.Hour)
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "put", Entity: "c", At: t3}))
-	_, err = Verify(bdb, func(id ed25519.PublicKey, schema string) bool { return bytes.Equal(id, pub) })
+	_, err = Verify(bdb, pub)
 	require.NoError(t, err)
 
 	head, tip, err := rec.Head()
@@ -103,7 +103,7 @@ func TestPruneAllAndRetention(t *testing.T) {
 	removed, err := rec.Prune(ctx, times[2].Add(time.Second))
 	require.NoError(t, err)
 	require.Equal(t, 3, removed)
-	result, err := Verify(bdb, func(id ed25519.PublicKey, schema string) bool { return bytes.Equal(id, pub) })
+	result, err := Verify(bdb, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), result.Count)
 
@@ -118,7 +118,7 @@ func TestPruneAllAndRetention(t *testing.T) {
 	n, err := rec.ApplyRetention(ctx, times[2].Add(10*time.Hour), Retention{MaxCount: 1})
 	require.NoError(t, err)
 	require.Positive(t, n)
-	result, err = Verify(bdb, func(id ed25519.PublicKey, schema string) bool { return bytes.Equal(id, pub) })
+	result, err = Verify(bdb, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(6), result.Count)
 

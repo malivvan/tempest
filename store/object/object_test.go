@@ -156,11 +156,11 @@ func TestPersistence(t *testing.T) {
 func TestIsolationFromFileStore(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "tempest.db")
-	store, err := tempest.Open(ctx, path, 0o600, &tempest.Options{Password: "object-password", Plaintext: true, NoLedger: true})
+	store, err := tempest.Open(ctx, path, 0o600, &tempest.Options{Password: "object-password", Encrypt: tempest.EncryptNone, Ledger: tempest.LedgerNone})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	fsys, err := store.Fstree(nil).Open("objects")
+	fsys, err := store.Fstree().Open("objects")
 	require.NoError(t, err)
 	require.NoError(t, fsys.MkdirAll("/bucket", 0o755))
 	f, err := fsys.Create("/bucket/file.txt")
@@ -170,9 +170,9 @@ func TestIsolationFromFileStore(t *testing.T) {
 	require.NoError(t, f.Close())
 
 	// The object store does not see the file-store object, and vice versa.
-	_, err = store.Objects(nil).ReadAll(ctx, "bucket", "file.txt")
+	_, err = store.Objects().ReadAll(ctx, "bucket", "file.txt")
 	require.Error(t, err)
-	_, err = store.Objects(nil).Put(ctx, "bucket", "object.txt", strings.NewReader("object-backed"), 13, "")
+	_, err = store.Objects().Put(ctx, "bucket", "object.txt", strings.NewReader("object-backed"), 13, "")
 	require.NoError(t, err)
 	if _, err := fsys.ReadFile("/bucket/object.txt"); err == nil {
 		t.Fatal("the fstree store sees an object-store key")
@@ -196,9 +196,9 @@ func TestRootStoreAccessAndTransactions(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	_, err = store.Objects(nil).Put(ctx, "b", "committed", strings.NewReader("yes"), 3, "")
+	_, err = store.Objects().Put(ctx, "b", "committed", strings.NewReader("yes"), 3, "")
 	require.NoError(t, err)
-	body, err := store.Objects(nil).ReadAll(ctx, "b", "committed")
+	body, err := store.Objects().ReadAll(ctx, "b", "committed")
 	require.NoError(t, err)
 	require.Equal(t, "yes", string(body))
 
@@ -210,19 +210,17 @@ func TestRootStoreAccessAndTransactions(t *testing.T) {
 		return abort
 	})
 	require.ErrorIs(t, err, abort)
-	if _, err := store.Objects(nil).ReadAll(ctx, "b", "aborted"); err == nil {
+	if _, err := store.Objects().ReadAll(ctx, "b", "aborted"); err == nil {
 		t.Fatal("an aborted object write is visible")
 	}
 
-	// A schema with its own bucket path is isolated.
-	tenantSchema, err := store.CreateSchema("tenant", "tenant")
-	require.NoError(t, err)
-	tenant := store.Objects(tenantSchema)
+	// A rooted view lives under its own bucket and stays isolated.
+	tenant := store.Objects("tenant")
 	require.NotNil(t, tenant)
 	// The rooted accessor returns a store; buckets remain per-call.
 	_, err = tenant.Put(ctx, "b", "k", strings.NewReader("tenant"), 6, "")
 	require.NoError(t, err)
-	if _, err := store.Objects(nil).ReadAll(ctx, "b", "k"); err == nil {
+	if _, err := store.Objects().ReadAll(ctx, "b", "k"); err == nil {
 		t.Fatal("a rooted view leaked into the default root")
 	}
 }

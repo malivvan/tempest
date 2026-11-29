@@ -21,7 +21,7 @@ func TestOpenCreatesOneStoreAndKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if st.Record(nil) == nil || st.Fstree(nil) == nil || st.Vector(nil) == nil {
+	if st.Record() == nil || st.Fstree() == nil || st.Vector() == nil {
 		t.Fatal("Open returned a store with a nil sub-store")
 	}
 	if _, err := os.Stat(filepath.Join(dir, DefaultDBFile)); err != nil {
@@ -173,7 +173,7 @@ func TestConcurrentFirstOpenAgreesOnOneKey(t *testing.T) {
 			// This test opens the same directory eight times: every winner
 			// holds the file lock through Argon2id, so it must not use the
 			// short production lock timeout.
-			opts := &tempest.Options{Timeout: time.Minute, NoLedger: true}
+			opts := &tempest.Options{Timeout: time.Minute, Ledger: tempest.LedgerNone}
 			m := NewManager(Config{Dir: dir, Options: opts})
 			if _, oerr := m.Open(context.Background()); oerr != nil {
 				mu.Lock()
@@ -249,7 +249,7 @@ func TestProcessWideDefault(t *testing.T) {
 	if Store() != st {
 		t.Fatal("Store did not return the process-wide store")
 	}
-	if Record(nil) == nil || Fstree(nil) == nil || Vector(nil) == nil {
+	if Record() == nil || Fstree() == nil || Vector() == nil {
 		t.Fatal("a process-wide accessor returned nil")
 	}
 
@@ -342,11 +342,11 @@ func TestAllFourStoresAreExposed(t *testing.T) {
 	if _, err := m.Open(context.Background()); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if m.Record(nil) == nil || m.Fstree(nil) == nil || m.Series(nil) == nil || m.Vector(nil) == nil {
+	if m.Record() == nil || m.Fstree() == nil || m.Series() == nil || m.Vector() == nil {
 		t.Fatalf("manager accessors: DB=%v FS=%v TS=%v Vec=%v",
-			m.Record(nil) != nil, m.Fstree(nil) != nil, m.Series(nil) != nil, m.Vector(nil) != nil)
+			m.Record() != nil, m.Fstree() != nil, m.Series() != nil, m.Vector() != nil)
 	}
-	if m.Series(nil) != m.Store().Series(nil) {
+	if m.Series() != m.Store().Series() {
 		t.Fatal("Manager.TS does not return the store's series store")
 	}
 
@@ -355,7 +355,7 @@ func TestAllFourStoresAreExposed(t *testing.T) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = Close() })
-	if Series(nil) == nil || Record(nil) == nil || Fstree(nil) == nil || Vector(nil) == nil {
+	if Series() == nil || Record() == nil || Fstree() == nil || Vector() == nil {
 		t.Fatal("process-wide accessors returned a nil store")
 	}
 }
@@ -372,10 +372,10 @@ func TestManagerAccessorsBeforeAndAfterOpen(t *testing.T) {
 	}
 	// Compare each accessor directly: a nil *record.Store held in an `any` is not
 	// itself nil, so a table of `any` values cannot be used for this check.
-	if m.Record(nil) != nil || m.Fstree(nil) != nil || m.Series(nil) != nil || m.Vector(nil) != nil {
+	if m.Record() != nil || m.Fstree() != nil || m.Series() != nil || m.Vector() != nil {
 		t.Fatal("a store accessor is non-nil before Open")
 	}
-	if m.Search(nil) != nil || m.Graphs(nil) != nil || m.Objects(nil) != nil {
+	if m.Search() != nil || m.Graphs() != nil || m.Objects() != nil {
 		t.Fatal("a store accessor is non-nil before Open")
 	}
 
@@ -390,23 +390,19 @@ func TestManagerAccessorsBeforeAndAfterOpen(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
-	if m.Record(nil) == nil || m.Fstree(nil) == nil || m.Series(nil) == nil || m.Vector(nil) == nil {
+	if m.Record() == nil || m.Fstree() == nil || m.Series() == nil || m.Vector() == nil {
 		t.Fatal("a store accessor is nil after Open")
 	}
-	if m.Search(nil) == nil || m.Graphs(nil) == nil || m.Objects(nil) == nil {
+	if m.Search() == nil || m.Graphs() == nil || m.Objects() == nil {
 		t.Fatal("a store accessor is nil after Open")
 	}
 
-	// A schema accessor scopes the same stores to a namespace.
-	tenant, err := m.Store().CreateSchema("tenant", "tenant")
-	if err != nil {
-		t.Fatalf("CreateSchema: %v", err)
+	// Extra path segments root the same stores under their own bucket.
+	if m.Record("tenant") == nil || m.Fstree("tenant") == nil || m.Series("tenant") == nil {
+		t.Fatal("a rooted accessor is nil")
 	}
-	if m.Record(tenant) == nil || m.Fstree(tenant) == nil || m.Series(tenant) == nil {
-		t.Fatal("a schema accessor is nil")
-	}
-	if m.Vector(tenant) == nil || m.Search(tenant) == nil || m.Graphs(tenant) == nil || m.Objects(tenant) == nil {
-		t.Fatal("a schema accessor is nil")
+	if m.Vector("tenant") == nil || m.Search("tenant") == nil || m.Graphs("tenant") == nil || m.Objects("tenant") == nil {
+		t.Fatal("a rooted accessor is nil")
 	}
 }
 
@@ -418,21 +414,17 @@ func TestProcessWideAccessorsCoverEveryStore(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = Close() })
 
-	if Record(nil) == nil || Fstree(nil) == nil || Series(nil) == nil || Vector(nil) == nil {
+	if Record() == nil || Fstree() == nil || Series() == nil || Vector() == nil {
 		t.Fatal("a process-wide accessor returned nil")
 	}
-	if Search(nil) == nil || Graphs(nil) == nil || Objects(nil) == nil {
+	if Search() == nil || Graphs() == nil || Objects() == nil {
 		t.Fatal("a process-wide accessor returned nil")
 	}
-	tenant, err := Store().CreateSchema("tenant", "tenant")
-	if err != nil {
-		t.Fatalf("CreateSchema: %v", err)
+	if Record("tenant") == nil || Fstree("tenant") == nil || Series("tenant") == nil {
+		t.Fatal("a rooted process-wide accessor returned nil")
 	}
-	if Record(tenant) == nil || Fstree(tenant) == nil || Series(tenant) == nil {
-		t.Fatal("a schema process-wide accessor returned nil")
-	}
-	if Vector(tenant) == nil || Search(tenant) == nil || Graphs(tenant) == nil || Objects(tenant) == nil {
-		t.Fatal("a schema process-wide accessor returned nil")
+	if Vector("tenant") == nil || Search("tenant") == nil || Graphs("tenant") == nil || Objects("tenant") == nil {
+		t.Fatal("a rooted process-wide accessor returned nil")
 	}
 }
 

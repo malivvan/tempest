@@ -22,7 +22,7 @@ func TestClusterEventsReplicates(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, node := range nodes {
-		entries, err := node.storeHandle().Events(nil).Stream("events").Read(context.Background(), 0, 0)
+		entries, err := node.storeHandle().Events().Stream("events").Read(context.Background(), 0, 0)
 		require.NoError(t, err)
 		require.Len(t, entries, 1)
 		require.Equal(t, uint64(0), entries[0].Seq)
@@ -38,7 +38,7 @@ func TestClusterEventsReplicates(t *testing.T) {
 	require.Equal(t, 1, removed)
 	waitApplied(t, leader, nodes...)
 	for _, node := range nodes {
-		_, err := node.storeHandle().Events(nil).Stream("events").Read(context.Background(), 0, 0)
+		_, err := node.storeHandle().Events().Stream("events").Read(context.Background(), 0, 0)
 		require.ErrorIs(t, err, eventstore.ErrTrimmed)
 	}
 }

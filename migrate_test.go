@@ -43,9 +43,9 @@ func TestMigrateForward(t *testing.T) {
 	require.Equal(t, uint64(2), version)
 
 	var row migratedRow
-	require.NoError(t, s.Record(nil).One(ctx, "ID", "one", &row))
+	require.NoError(t, s.Record().One(ctx, "ID", "one", &row))
 	require.Equal(t, "first", row.Name)
-	require.NoError(t, s.Record(nil).One(ctx, "ID", "two", &row))
+	require.NoError(t, s.Record().One(ctx, "ID", "two", &row))
 	require.Equal(t, "second", row.Name)
 
 	// Re-running the same schema is a no-op.
@@ -97,8 +97,8 @@ func TestMigrateFailingStepRollsBack(t *testing.T) {
 	require.Equal(t, uint64(1), version)
 
 	var row migratedRow
-	require.Error(t, s.Record(nil).One(ctx, "ID", "lost", &row))
-	require.NoError(t, s.Record(nil).One(ctx, "ID", "kept", &row))
+	require.Error(t, s.Record().One(ctx, "ID", "lost", &row))
+	require.NoError(t, s.Record().One(ctx, "ID", "kept", &row))
 }
 
 func TestMigrateInvalidSchemas(t *testing.T) {

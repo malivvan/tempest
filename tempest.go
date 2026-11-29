@@ -14,7 +14,6 @@
 package tempest
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -58,19 +57,10 @@ var (
 	// ErrInvalidPassword reports an empty password or a password that does not
 	// decrypt the store canary.
 	ErrInvalidPassword = system.ErrInvalidPassword
-
-	// ErrSchemaDenied reports a schema the authenticated account has no grant
-	// for.
-	ErrSchemaDenied = errors.New("tempest: schema access denied")
 )
 
 // ErrCorruptStore reports missing or malformed store Metadata.
 var ErrCorruptStore = system.ErrCorruptStore
-
-// Schema is a database namespace: a bucket path and the cryptographic keys
-// derived for it. Every store accessor takes one; a nil schema selects the
-// default schema created at bootstrap.
-type Schema = system.Schema
 
 // Encryption, ledger and KDF identifiers are re-exported from store/system.
 const (
@@ -124,17 +114,14 @@ const (
 // Store is a single bbolt database that hosts the record, fstree, series,
 // vector, search, graphs and object stores.
 //
-// A database has one default schema and may derive more at runtime. Every
-// sub-store is opened under a schema's derived key, so two schemas share one
-// file without sharing key material.
+// The store has one optional password and one unencrypted header secret. Every
+// sub-store key is derived from the seed built from them.
 type Store struct {
 	mu sync.RWMutex
 	// txMu serializes explicit cross-store write transactions.
 	txMu sync.Mutex
 	bs   *bolt.DB
 
-	// The default schema's sub-stores. They back the bulk of the API and the
-	// cross-store transactions.
 	record *record.Store
 	fstree *fstree.Store
 	series *series.Store
@@ -145,32 +132,23 @@ type Store struct {
 	events *eventstore.Store
 	queues *queuestore.Store
 
-	// master is the unwrapped database key; every schema seed is sealed with
-	// it. session is the authenticated account and its verified grants.
-	master  []byte
-	session *system.Session
-	// username names the authenticated account, and adminKey is the header's
-	// administrator key (the owner identity).
-	username string
-	adminKey ed25519.PublicKey
-	// flags is the per-open encryption selection. Encryption is a runtime
-	// choice: every schema always carries keys, and a store's marker catches a
-	// mismatch on open.
+	// seed is derived from the header secret and the optional password. Every
+	// sub-store key is derived from it.
+	seed []byte
+	// header is the unencrypted header this store was opened with.
+	header system.Header
+	// flags is the concrete set of enabled encryption component bits.
 	flags uint16
-	// accountSalt and accountKDF are the account parameters Meta reports.
-	accountSalt []byte
-	accountKDF  system.KDFParams
-	// defaultSchema is the schema created at bootstrap. schemas and stores
-	// cache every schema and sub-store this process has opened.
-	defaultSchema *Schema
-	schemas       map[string]*Schema
-	stores        map[string]*schemaStores
-	storeMu       sync.Mutex
 
 	// ledger records events for the enabled stores, or nil when disabled.
 	ledger *ledger.Recorder
-	// ledgerFlags remembers which stores are enabled, for verification.
+	// ledgerFlags is the concrete set of enabled ledger component bits.
 	ledgerFlags uint16
+	// ledgerIdentity is the key that signs new events; ledgerIdentities is the
+	// set of accepted public keys (current plus previous rotations).
+	ledgerIdentity   ed25519.PrivateKey
+	ledgerIdentities []ed25519.PublicKey
+
 	// retrievalMu guards the optional retrieval-event sink.
 	retrievalMu   sync.RWMutex
 	retrievalSink func(RetrievalEvent)
@@ -185,19 +163,6 @@ type Store struct {
 
 	// opts are what this store was opened with.
 	opts Options
-}
-
-// schemaStores is one schema's opened sub-stores.
-type schemaStores struct {
-	record *record.Store
-	fstree *fstree.Store
-	series *series.Store
-	vector *vector.Store
-	search *search.Store
-	graphs *graphs.Store
-	object *object.Store
-	events *eventstore.Store
-	queues *queuestore.Store
 }
 
 // wipeSecret overwrites derived key material this package still holds.
@@ -258,27 +223,16 @@ type Options struct {
 	// default JSON codec.
 	Codec record.Codec
 
-	// Username names the account this store is opened as. An empty username
-	// selects "default". Opening a database that has no header yet creates it
-	// and bootstraps this account as the owner; opening an existing database
-	// authenticates the account.
-	Username string
-
-	// Password is the account password. It is required.
+	// Password is optional. When set, Argon2id stretches it and the result is
+	// mixed into the store seed; when empty the store is passwordless and its
+	// keys derive from the header secret alone. Store.Rotate can set, change or
+	// remove the password later, re-keying the data.
 	//
 	// Go strings are immutable, so the password cannot be reliably wiped from
-	// memory; only the temporary []byte copy used for key derivation is
-	// zeroed. Callers that need stronger erasure should keep the password out
-	// of long-lived process memory themselves.
+	// memory; only the temporary []byte copy used for derivation is zeroed.
+	// Callers that need stronger erasure should keep the password out of
+	// long-lived process memory themselves.
 	Password string
-
-	// Origin is the opaque origin label presented to the account's origin
-	// filter at login. It is used only when authenticating, not at bootstrap.
-	Origin string
-
-	// Origins configures the origin filter of the account created by a
-	// bootstrap. It is ignored when opening an existing database.
-	Origins []system.OriginRule
 
 	// KDFTime, KDFMemory (KiB) and KDFThreads select the Argon2id cost
 	// parameters for a new store. All zero selects the DefaultKDF* values; a
@@ -289,27 +243,17 @@ type Options struct {
 	KDFThreads uint8
 
 	// Encrypt selects which components are encrypted. The zero value selects
-	// EncryptAll, which is the common configuration; a caller that needs a
-	// subset sets the bits explicitly, and Plaintext creates an unencrypted
-	// store. The selection is per open: an existing store's markers catch a
-	// mismatch instead of the choice being stored anywhere.
+	// EncryptAll (every component); EncryptNone disables encryption entirely;
+	// any other value selects the components whose bits are set. The selection
+	// is per open: an existing store's markers catch a mismatch instead of the
+	// choice being stored anywhere.
 	Encrypt uint16
 
-	// Plaintext opens the store without encryption. It conflicts with a
-	// non-zero Encrypt and is the one way to select EncryptNone, because the
-	// zero-value Encrypt means "everything".
-	Plaintext bool
-
-	// Ledger selects which sub-stores record a tamper-evident ledger log. The
-	// zero value selects LedgerAll, which is the common configuration. Set
-	// NoLedger to disable ledger, or set explicit bits for a subset. The
-	// selection is a per-open runtime choice, not persisted; see the Ledger*
-	// flag constants in the package docs.
+	// Ledger selects which sub-stores record the tamper-evident ledger. The
+	// zero value selects LedgerAll (every store); LedgerNone disables the
+	// ledger; any other value selects the stores whose bits are set. The
+	// selection is a per-open runtime choice, not persisted.
 	Ledger uint16
-
-	// NoLedger disables the ledger log. It exists because the zero-value Ledger
-	// means "ledger everything", so there is no zero bit left to mean "none".
-	NoLedger bool
 
 	// UseQuant enables vector quantization in the vector sub-store.
 	UseQuant bool
@@ -573,61 +517,37 @@ func (o *Options) Validate() error {
 	if o == nil {
 		return fmt.Errorf("%w: options are required", ErrInvalidOptions)
 	}
-	if o.Password == "" {
-		return fmt.Errorf("%w: password is required", ErrInvalidPassword)
+	if !system.ValidEncryption(o.Encrypt) {
+		return fmt.Errorf("%w: unknown encryption selection %#x", ErrInvalidOptions, o.Encrypt)
 	}
-	if o.Plaintext && o.Encrypt != 0 {
-		return fmt.Errorf("%w: Plaintext conflicts with encryption flags", ErrInvalidOptions)
-	}
-	if unknown := o.Encrypt &^ EncryptAll; unknown != 0 {
-		return fmt.Errorf("%w: unknown encryption flags %#x", ErrInvalidOptions, unknown)
+	if !system.ValidLedger(o.Ledger) {
+		return fmt.Errorf("%w: unknown ledger selection %#x", ErrInvalidOptions, o.Ledger)
 	}
 	switch {
 	case o.KDFTime == 0 && o.KDFMemory == 0 && o.KDFThreads == 0:
 	case o.KDFTime == 0 || o.KDFMemory == 0 || o.KDFThreads == 0:
 		return fmt.Errorf("%w: incomplete KDF parameters", ErrInvalidOptions)
 	default:
-		if err := system.ValidateKDFParams(o.KDFTime, o.KDFMemory, o.KDFThreads, 0, ErrInvalidOptions); err != nil {
+		if err := system.ValidateKDFParams(o.KDFTime, o.KDFMemory, o.KDFThreads, ErrInvalidOptions); err != nil {
 			return err
 		}
-	}
-	return o.validateLedgerFlags()
-}
-
-// encryptionFlags resolves the per-open encryption selection.
-func (o *Options) encryptionFlags() uint16 {
-	if o == nil {
-		return EncryptAll
-	}
-	if o.Plaintext {
-		return EncryptNone
-	}
-	if o.Encrypt != 0 {
-		return o.Encrypt
-	}
-	return EncryptAll
-}
-
-// validateLedgerFlags rejects ledger bits that do not name a sub-store. Open
-// applies the same check, because ledger flags are a per-open runtime choice
-// even for an existing store.
-func (o *Options) validateLedgerFlags() error {
-	if unknown := o.Ledger &^ LedgerAll; unknown != 0 {
-		return fmt.Errorf("%w: unknown ledger flags %#x", ErrInvalidOptions, unknown)
 	}
 	return nil
 }
 
-// ledgerFlags resolves the ledger selection: NoLedger disables, the zero value
-// selects every store, and an explicit bit set is used as given.
+// encryptionFlags returns the per-open encryption selection. Zero means every
+// component and EncryptNone means none.
+func (o *Options) encryptionFlags() uint16 {
+	if o == nil {
+		return EncryptAll
+	}
+	return o.Encrypt
+}
+
+// ledgerFlags returns the per-open ledger selection. Zero means every store and
+// LedgerNone means none.
 func (o *Options) ledgerFlags() uint16 {
 	if o == nil {
-		return LedgerAll
-	}
-	if o.NoLedger {
-		return LedgerNone
-	}
-	if o.Ledger == 0 {
 		return LedgerAll
 	}
 	return o.Ledger
@@ -656,21 +576,16 @@ func (f ledgerForwarder) Record(entry ledger.Entry) error {
 
 // Open opens (or creates) a Store at path.
 //
-// A database with no header is bootstrapped: the username (Username, or
-// "default" when empty), password and origin rules become the owner account,
-// the default schema is created, and the header records the owner identity as
-// the administrator key. An existing database authenticates the account and
-// unwraps the master key from its record; a wrong password fails with
-// ErrInvalidPassword, and a denied origin with ErrOriginDenied.
+// A database with no header is created: a random 32-byte secret is written to
+// the unencrypted header, the optional password determines the Argon2id
+// settings, and the store seed is derived from them. An existing database
+// loads the header and derives the same seed; a missing or wrong password
+// fails with ErrInvalidPassword. An interrupted password rotation is finished
+// before the store is served.
 //
-// A nil options value is accepted and selects the defaults: the crash-safe
-// bbolt.Options from DefaultBoltOptions and the DefaultKDF* costs. The password
-// has no default, so a nil options value still fails with ErrInvalidPassword.
-// The caller's Options is never mutated; the bbolt handle is configured from a
-// copy.
+// A nil options value is accepted and selects the defaults. The caller's
+// Options is never mutated; the bbolt handle is configured from a copy.
 func Open(ctx context.Context, path string, mode os.FileMode, options *Options) (*Store, error) {
-	// Copy so a shared or reused Options keeps its configured values across
-	// calls.
 	effective := Options{}
 	if options != nil {
 		effective = *options
@@ -699,137 +614,166 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 		}
 	}()
 
-	username := options.Username
-	if username == "" {
-		username = "default"
-	}
-
-	header, err := system.ReadHeader(bdb)
-	initialized := true
-	if errors.Is(err, system.ErrNotInitialized) {
-		initialized = false
-		err = nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var session *system.Session
-	if !initialized {
-		session, err = system.Bootstrap(bdb, system.BootstrapOptions{
-			Username: username,
-			Password: options.Password,
-			KDF: system.KDFParams{
-				Time:    options.KDFTime,
-				Memory:  options.KDFMemory,
-				Threads: options.KDFThreads,
-			},
-			Origins: options.Origins,
-		})
-		if err != nil {
-			return nil, err
-		}
-		header, err = system.ReadHeader(bdb)
-		if err != nil {
-			session.Close()
-			return nil, err
-		}
-	} else {
-		session, err = system.Authenticate(bdb, username, options.Password, options.Origin)
-		if err != nil {
-			if errors.Is(err, system.ErrAuthFailed) {
-				return nil, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
-			}
-			return nil, err
-		}
-	}
-	master := session.Master()
-
-	account, found, err := system.LoadAccount(bdb, username)
-	if err != nil {
-		session.Close()
-		return nil, err
-	}
-	if !found {
-		session.Close()
-		return nil, fmt.Errorf("%w: %s", system.ErrAccountNotFound, username)
-	}
-	defaultSchema, err := system.OpenSchema(bdb, master, header.DefaultSchema)
-	if err != nil {
-		session.Close()
-		return nil, err
-	}
-
-	flags := options.encryptionFlags()
-	// FSTree dedup stores chunks content-addressed under the fstree store's
-	// marker, which implies content encryption. A store opened without encrypted
-	// file content cannot host it; fail closed instead of creating an encrypted
-	// filesystem inside a plaintext store.
+	flags := system.EncryptionMask(options.encryptionFlags())
 	if options.Dedup.FSTree && !system.HasFlag(flags, EncryptFSTreeContent) {
-		session.Close()
 		return nil, fmt.Errorf("%w: file dedup requires encrypted file content", ErrInvalidOptions)
 	}
 
-	s := &Store{
-		bs:            bdb,
-		quota:         options.Quota,
-		opts:          *options,
-		master:        master,
-		session:       session,
-		username:      username,
-		adminKey:      append(ed25519.PublicKey(nil), header.Admin...),
-		flags:         flags,
-		accountSalt:   append([]byte(nil), account.Salt...),
-		accountKDF:    system.KDFParams{Time: account.KDFTime, Memory: account.KDFMemory, Threads: account.KDFThreads},
-		defaultSchema: defaultSchema,
-		schemas:       map[string]*Schema{defaultSchema.Name: defaultSchema},
-		stores:        map[string]*schemaStores{},
-	}
-	s.initLedger(options, defaultSchema)
-
-	stores, err := s.openSchemaStores(ctx, defaultSchema)
+	header, found, err := system.ReadHeader(bdb)
 	if err != nil {
-		session.Close()
 		return nil, err
 	}
-	s.setDefaultStores(stores)
+	var seed []byte
+	if !found {
+		seed, header, err = createStoreHeader(bdb, options)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		seed, err = system.DeriveStoreSeed(header.Secret[:], options.Password, header.Salt, header.KDFTime, header.KDFMemory, header.KDFThreads)
+		if err != nil {
+			return nil, err
+		}
+		if err := system.VerifyStoreCanary(seed, header.Password, header.Canary); err != nil {
+			wipeSecret(seed)
+			return nil, fmt.Errorf("%w: %w", ErrInvalidPassword, err)
+		}
+	}
 
+	pending, hasPending, err := system.ReadPendingRotation(bdb)
+	if err != nil {
+		return nil, err
+	}
+	if hasPending {
+		seed, header, err = finishPendingRotation(ctx, bdb, options, flags, seed, header, pending)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	keys, err := system.DeriveFromSeed(seed)
+	if err != nil {
+		wipeSecret(seed)
+		return nil, err
+	}
+	s := &Store{
+		bs:          bdb,
+		quota:       options.Quota,
+		opts:        *options,
+		seed:        seed,
+		header:      header,
+		flags:       flags,
+		ledgerFlags: system.LedgerMask(options.ledgerFlags()),
+	}
+	if err := s.initLedger(); err != nil {
+		keys.Wipe()
+		wipeSecret(seed)
+		return nil, err
+	}
+	if err := s.openSubStores(ctx, keys); err != nil {
+		keys.Wipe()
+		wipeSecret(seed)
+		return nil, err
+	}
+	keys.Wipe()
 	opened = true
 	return s, nil
 }
 
-// validateForOpen checks the options an open actually uses. KDF costs apply
-// only when the database is bootstrapped, so a partial set is reported then,
-// not on every reopen.
+// createStoreHeader generates the secret and optional password metadata for a
+// new database, derives the seed and writes the header.
+func createStoreHeader(bdb *bolt.DB, options *Options) ([]byte, system.Header, error) {
+	secret, err := system.NewSecret()
+	if err != nil {
+		return nil, system.Header{}, err
+	}
+	var secretArr [system.KeySize]byte
+	copy(secretArr[:], secret)
+
+	var salt []byte
+	kdf := system.KDFParams{}
+	if options.Password != "" {
+		if salt, err = system.NewSalt(); err != nil {
+			return nil, system.Header{}, err
+		}
+		if kdf, err = resolveKDF(options); err != nil {
+			return nil, system.Header{}, err
+		}
+	}
+	seed, err := system.DeriveStoreSeed(secret, options.Password, salt, kdf.Time, kdf.Memory, kdf.Threads)
+	if err != nil {
+		return nil, system.Header{}, err
+	}
+	canary, err := system.SealStoreCanary(seed, options.Password != "")
+	if err != nil {
+		wipeSecret(seed)
+		return nil, system.Header{}, err
+	}
+	h := system.Header{
+		Secret:     secretArr,
+		Password:   options.Password != "",
+		Salt:       salt,
+		KDFTime:    kdf.Time,
+		KDFMemory:  kdf.Memory,
+		KDFThreads: kdf.Threads,
+		Canary:     canary,
+	}
+	if err := system.CreateHeader(bdb, h); err != nil {
+		wipeSecret(seed)
+		return nil, system.Header{}, err
+	}
+	return seed, h, nil
+}
+
+func resolveKDF(options *Options) (system.KDFParams, error) {
+	switch {
+	case options.KDFTime == 0 && options.KDFMemory == 0 && options.KDFThreads == 0:
+		return system.DefaultKDFParams(), nil
+	case options.KDFTime == 0 || options.KDFMemory == 0 || options.KDFThreads == 0:
+		return system.KDFParams{}, fmt.Errorf("%w: incomplete KDF parameters", ErrInvalidOptions)
+	}
+	if err := system.ValidateKDFParams(options.KDFTime, options.KDFMemory, options.KDFThreads, ErrInvalidOptions); err != nil {
+		return system.KDFParams{}, err
+	}
+	return system.KDFParams{Time: options.KDFTime, Memory: options.KDFMemory, Threads: options.KDFThreads}, nil
+}
+
+// validateForOpen checks the options an open actually uses.
 func (o *Options) validateForOpen() error {
-	if o.Password == "" {
-		return fmt.Errorf("%w: password is required", ErrInvalidPassword)
+	if !system.ValidEncryption(o.Encrypt) {
+		return fmt.Errorf("%w: unknown encryption selection %#x", ErrInvalidOptions, o.Encrypt)
 	}
-	if o.Plaintext && o.Encrypt != 0 {
-		return fmt.Errorf("%w: Plaintext conflicts with encryption flags", ErrInvalidOptions)
-	}
-	if unknown := o.Encrypt &^ EncryptAll; unknown != 0 {
-		return fmt.Errorf("%w: unknown encryption flags %#x", ErrInvalidOptions, unknown)
+	if !system.ValidLedger(o.Ledger) {
+		return fmt.Errorf("%w: unknown ledger selection %#x", ErrInvalidOptions, o.Ledger)
 	}
 	if o.KDFTime != 0 || o.KDFMemory != 0 || o.KDFThreads != 0 {
 		if o.KDFTime == 0 || o.KDFMemory == 0 || o.KDFThreads == 0 {
 			return fmt.Errorf("%w: incomplete KDF parameters", ErrInvalidOptions)
 		}
-		if err := system.ValidateKDFParams(o.KDFTime, o.KDFMemory, o.KDFThreads, 0, ErrInvalidOptions); err != nil {
+		if err := system.ValidateKDFParams(o.KDFTime, o.KDFMemory, o.KDFThreads, ErrInvalidOptions); err != nil {
 			return err
 		}
 	}
-	return o.validateLedgerFlags()
+	return nil
 }
 
-// initLedger builds the ledger recorder. Every event is signed with the account
-// identity and stamped with the account and schema names.
-func (s *Store) initLedger(options *Options, schema *Schema) {
-	flags := options.ledgerFlags()
-	if flags == LedgerNone || s.session == nil {
-		return
+// initLedger derives the single store identity and builds the recorder.
+func (s *Store) initLedger() error {
+	if s.ledgerFlags == 0 {
+		return nil
 	}
-	s.ledger = ledger.NewRecorder(s.bs, s.session.IdentityKey(), s.username, schema.Name)
-	s.ledgerFlags = flags
+	pub, priv, err := ledger.DeriveKey(s.seed, system.StoreIdentityPath)
+	if err != nil {
+		return fmt.Errorf("tempest: derive ledger identity: %w", err)
+	}
+	s.ledgerIdentity = priv
+	s.ledgerIdentities = s.ledgerIdentities[:0]
+	s.ledgerIdentities = append(s.ledgerIdentities, pub)
+	for _, id := range s.header.PreviousIdentities {
+		s.ledgerIdentities = append(s.ledgerIdentities, append(ed25519.PublicKey(nil), id...))
+	}
+	s.ledger = ledger.NewRecorder(s.bs, priv)
+	return nil
 }
 
 // ledgerSink is a forwarder, not a snapshot: a rotation may swap s.ledger for a
@@ -844,45 +788,47 @@ func (s *Store) ledgerSink() func(uint16) ledger.Sink {
 	}
 }
 
-// setDefaultStores installs the default schema's sub-stores.
-func (s *Store) setDefaultStores(st *schemaStores) {
-	s.record = st.record
-	s.fstree = st.fstree
-	s.series = st.series
-	s.vector = st.vector
-	s.search = st.search
-	s.graphs = st.graphs
-	s.object = st.object
-	s.events = st.events
-	s.queues = st.queues
-	s.stores[s.defaultSchema.Name] = st
-}
-
-// schemaRoot returns the bucket path one sub-store of schema is opened under.
-func schemaRoot(schema *Schema, name string) [][]byte {
-	path := schema.Path()
-	if len(path) == 0 {
-		return namedRoot(name)
-	}
-	return append(path, []byte(name))
-}
-
-// openSchemaStores binds every sub-store of schema to its derived key and its
-// bucket root.
-func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaStores, error) {
-	flags := s.flags
-	ledgerSink := s.ledgerSink()
-	out := &schemaStores{}
+// openSubStores binds every sub-store to its derived key and conventional root.
+func (s *Store) openSubStores(ctx context.Context, keys *system.Keys) error {
 	var err error
+	if s.record, err = s.openRecord(ctx, keys.Record); err != nil {
+		return fmt.Errorf("tempest: open record store: %w", err)
+	}
+	if s.fstree, err = s.openFstree(ctx, keys.FSTree); err != nil {
+		return fmt.Errorf("tempest: open fstree store: %w", err)
+	}
+	if s.series, err = s.openSeries(ctx, keys.Series); err != nil {
+		return fmt.Errorf("tempest: open series store: %w", err)
+	}
+	if s.search, err = s.openSearch(ctx, keys.Search); err != nil {
+		return fmt.Errorf("tempest: open search store: %w", err)
+	}
+	if s.graphs, err = s.openGraphs(ctx, keys.Graphs); err != nil {
+		return fmt.Errorf("tempest: open graphs store: %w", err)
+	}
+	if s.object, err = s.openObject(ctx, keys.Object); err != nil {
+		return fmt.Errorf("tempest: open object store: %w", err)
+	}
+	if s.vector, err = s.openVector(ctx, keys.Vector); err != nil {
+		return fmt.Errorf("tempest: open vector store: %w", err)
+	}
+	if s.events, err = s.openEvents(ctx, keys.Events); err != nil {
+		return fmt.Errorf("tempest: open events store: %w", err)
+	}
+	if s.queues, err = s.openQueues(ctx, keys.Queues); err != nil {
+		return fmt.Errorf("tempest: open queues store: %w", err)
+	}
+	return nil
+}
 
-	if out.record, err = record.Open(ctx, s.bs, record.Config{
-		Root:            schemaRoot(schema, internal.RECORD),
-		SchemaName:      schema.Name,
+func (s *Store) openRecord(ctx context.Context, key []byte) (*record.Store, error) {
+	return record.Open(ctx, s.bs, record.Config{
+		Root:            namedRoot(internal.RECORD),
 		Codec:           s.opts.Codec,
-		Secret:          schema.Secret(internal.RECORD),
-		EncryptKeys:     system.HasFlag(flags, EncryptRecordKeys),
-		EncryptValues:   system.HasFlag(flags, EncryptRecordValues),
-		EncryptMetadata: system.HasFlag(flags, EncryptRecordMetadata),
+		Secret:          key,
+		EncryptKeys:     system.HasFlag(s.flags, EncryptRecordKeys),
+		EncryptValues:   system.HasFlag(s.flags, EncryptRecordValues),
+		EncryptMetadata: system.HasFlag(s.flags, EncryptRecordMetadata),
 		Compress:        s.opts.Compression.Enable,
 		CompressLevel:   s.opts.Compression.Level,
 		MinCompress:     s.opts.Compression.MinSize,
@@ -891,137 +837,211 @@ func (s *Store) openSchemaStores(ctx context.Context, schema *Schema) (*schemaSt
 		History:         s.opts.History,
 		ScopeFields:     s.opts.Scope.Record,
 		Schemas:         s.opts.RecordSchemas,
-		Ledger:          ledgerSink(LedgerRecord),
+		Ledger:          s.ledgerSink()(LedgerRecord),
 		Metrics:         s.opts.Metrics,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open record store: %w", err)
-	}
+	})
+}
 
-	if out.fstree, err = fstree.Open(ctx, s.bs, fstree.Config{
-		Root:            schemaRoot(schema, internal.FSTREE),
-		Secret:          schema.Secret(internal.FSTREE),
-		EncryptMetadata: system.HasFlag(flags, EncryptFSTreeMetadata),
-		EncryptContent:  system.HasFlag(flags, EncryptFSTreeContent),
+func (s *Store) openFstree(ctx context.Context, key []byte) (*fstree.Store, error) {
+	return fstree.Open(ctx, s.bs, fstree.Config{
+		Root:            namedRoot(internal.FSTREE),
+		Secret:          key,
+		EncryptMetadata: system.HasFlag(s.flags, EncryptFSTreeMetadata),
+		EncryptContent:  system.HasFlag(s.flags, EncryptFSTreeContent),
 		Dedup:           s.opts.Dedup.FSTree,
 		Compress:        s.opts.Compression.Enable,
 		CompressLevel:   s.opts.Compression.Level,
 		MinCompress:     s.opts.Compression.MinSize,
-		Ledger:          ledgerSink(LedgerFSTree),
+		Ledger:          s.ledgerSink()(LedgerFSTree),
 		Metrics:         s.opts.Metrics,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open fstree store: %w", err)
-	}
+	})
+}
 
-	if out.series, err = series.Open(ctx, s.bs, series.Config{
-		Root:               schemaRoot(schema, internal.SERIES),
-		SchemaName:         schema.Name,
-		Secret:             schema.Secret(internal.SERIES),
-		EncryptValues:      system.HasFlag(flags, EncryptSeriesValues),
-		EncryptSeriesNames: system.HasFlag(flags, EncryptSeriesNames),
+func (s *Store) openSeries(ctx context.Context, key []byte) (*series.Store, error) {
+	return series.Open(ctx, s.bs, series.Config{
+		Root:               namedRoot(internal.SERIES),
+		Secret:             key,
+		EncryptValues:      system.HasFlag(s.flags, EncryptSeriesValues),
+		EncryptSeriesNames: system.HasFlag(s.flags, EncryptSeriesNames),
 		Compress:           s.opts.Compression.Enable,
 		CompressLevel:      s.opts.Compression.Level,
 		MinCompress:        s.opts.Compression.MinSize,
-		Ledger:             ledgerSink(LedgerSeries),
+		Ledger:             s.ledgerSink()(LedgerSeries),
 		Metrics:            s.opts.Metrics,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open series store: %w", err)
-	}
+	})
+}
 
-	if out.search, err = search.Open(ctx, s.bs, search.Config{
-		Root:          schemaRoot(schema, internal.SEARCH),
-		SchemaName:    schema.Name,
+func (s *Store) openSearch(ctx context.Context, key []byte) (*search.Store, error) {
+	return search.Open(ctx, s.bs, search.Config{
+		Root:          namedRoot(internal.SEARCH),
 		Scope:         s.opts.Scope.Search,
-		Secret:        schema.Secret(internal.SEARCH),
-		EncryptValues: system.HasFlag(flags, EncryptRecordValues),
+		Secret:        key,
+		EncryptValues: system.HasFlag(s.flags, EncryptRecordValues),
 		Compress:      s.opts.Compression.Enable,
 		CompressLevel: s.opts.Compression.Level,
 		MinCompress:   s.opts.Compression.MinSize,
-		Ledger:        ledgerSink(LedgerSearch),
+		Ledger:        s.ledgerSink()(LedgerSearch),
 		Metrics:       s.opts.Metrics,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open search store: %w", err)
-	}
+	})
+}
 
-	if out.graphs, err = graphs.Open(ctx, s.bs, graphs.Config{
-		Root:          schemaRoot(schema, internal.GRAPHS),
-		Secret:        schema.Secret(internal.GRAPHS),
-		EncryptValues: system.HasFlag(flags, EncryptGraphValues),
+func (s *Store) openGraphs(ctx context.Context, key []byte) (*graphs.Store, error) {
+	return graphs.Open(ctx, s.bs, graphs.Config{
+		Root:          namedRoot(internal.GRAPHS),
+		Secret:        key,
+		EncryptValues: system.HasFlag(s.flags, EncryptGraphValues),
 		Compress:      s.opts.Compression.Enable,
 		CompressLevel: s.opts.Compression.Level,
 		MinCompress:   s.opts.Compression.MinSize,
-		Ledger:        ledgerSink(LedgerGraphs),
+		Ledger:        s.ledgerSink()(LedgerGraphs),
 		Metrics:       s.opts.Metrics,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open graphs store: %w", err)
-	}
+	})
+}
 
-	if out.object, err = object.Open(ctx, s.bs, object.Config{
-		Root:          schemaRoot(schema, internal.OBJECT),
+func (s *Store) openObject(ctx context.Context, key []byte) (*object.Store, error) {
+	return object.Open(ctx, s.bs, object.Config{
+		Root:          namedRoot(internal.OBJECT),
 		Scope:         s.opts.Scope.Object,
-		Secret:        schema.Secret(internal.OBJECT),
-		EncryptValues: system.HasFlag(flags, EncryptObjectValues),
+		Secret:        key,
+		EncryptValues: system.HasFlag(s.flags, EncryptObjectValues),
 		Dedup:         s.opts.Dedup.Objects,
 		Compress:      s.opts.Compression.Enable,
 		CompressLevel: s.opts.Compression.Level,
 		MinCompress:   s.opts.Compression.MinSize,
-		Ledger:        ledgerSink(LedgerObject),
+		Ledger:        s.ledgerSink()(LedgerObject),
 		Metrics:       s.opts.Metrics,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open object store: %w", err)
-	}
+	})
+}
 
-	if out.vector, err = vector.Open(ctx, s.bs, vector.Config{
-		Root:                   schemaRoot(schema, internal.VECTOR),
-		SchemaName:             schema.Name,
+func (s *Store) openVector(ctx context.Context, key []byte) (*vector.Store, error) {
+	return vector.Open(ctx, s.bs, vector.Config{
+		Root:                   namedRoot(internal.VECTOR),
 		Scope:                  s.opts.Scope.Vector,
-		Secret:                 schema.Secret(internal.VECTOR),
+		Secret:                 key,
 		UseQuant:               s.opts.UseQuant,
 		Quantizer:              s.opts.Quantizer,
-		EncryptPoints:          system.HasFlag(flags, EncryptVectorPoints),
-		EncryptPointIDs:        system.HasFlag(flags, EncryptVectorPointIDs),
-		EncryptCollectionNames: system.HasFlag(flags, EncryptVectorCollectionNames),
+		EncryptPoints:          system.HasFlag(s.flags, EncryptVectorPoints),
+		EncryptPointIDs:        system.HasFlag(s.flags, EncryptVectorPointIDs),
+		EncryptCollectionNames: system.HasFlag(s.flags, EncryptVectorCollectionNames),
 		Compress:               s.opts.Compression.Enable,
 		CompressLevel:          s.opts.Compression.Level,
 		MinCompress:            s.opts.Compression.MinSize,
-		Ledger:                 ledgerSink(LedgerVector),
+		Ledger:                 s.ledgerSink()(LedgerVector),
 		Metrics:                s.opts.Metrics,
-		// The vector store shares this handle; Close must only flush its
-		// buffers and never close the handle.
-		SharedDB: true,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open vector store: %w", err)
-	}
-
-	if out.events, err = eventstore.Open(ctx, s.bs, eventstore.Config{
-		Root:          schemaRoot(schema, internal.EVENTS),
-		Secret:        schema.Secret(internal.EVENTS),
-		EncryptValues: system.HasFlag(flags, EncryptEventsValues),
-		Compress:      s.opts.Compression.Enable,
-		CompressLevel: s.opts.Compression.Level,
-		MinCompress:   s.opts.Compression.MinSize,
-		Metrics:       s.opts.Metrics,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open events store: %w", err)
-	}
-
-	if out.queues, err = queuestore.Open(ctx, s.bs, queuestore.Config{
-		Root:          schemaRoot(schema, internal.QUEUES),
-		Secret:        schema.Secret(internal.QUEUES),
-		EncryptValues: system.HasFlag(flags, EncryptQueuesValues),
-		Compress:      s.opts.Compression.Enable,
-		CompressLevel: s.opts.Compression.Level,
-		MinCompress:   s.opts.Compression.MinSize,
-		Metrics:       s.opts.Metrics,
-	}); err != nil {
-		return nil, fmt.Errorf("tempest: open queues store: %w", err)
-	}
-
-	return out, nil
+		SharedDB:               true,
+	})
 }
 
-// DefaultSchema returns the schema created at bootstrap. A closed store
-// returns nil.
-func (s *Store) DefaultSchema() *Schema {
+func (s *Store) openEvents(ctx context.Context, key []byte) (*eventstore.Store, error) {
+	return eventstore.Open(ctx, s.bs, eventstore.Config{
+		Root:          namedRoot(internal.EVENTS),
+		Secret:        key,
+		EncryptValues: system.HasFlag(s.flags, EncryptEventsValues),
+		Compress:      s.opts.Compression.Enable,
+		CompressLevel: s.opts.Compression.Level,
+		MinCompress:   s.opts.Compression.MinSize,
+		Metrics:       s.opts.Metrics,
+	})
+}
+
+func (s *Store) openQueues(ctx context.Context, key []byte) (*queuestore.Store, error) {
+	return queuestore.Open(ctx, s.bs, queuestore.Config{
+		Root:          namedRoot(internal.QUEUES),
+		Secret:        key,
+		EncryptValues: system.HasFlag(s.flags, EncryptQueuesValues),
+		Compress:      s.opts.Compression.Enable,
+		CompressLevel: s.opts.Compression.Level,
+		MinCompress:   s.opts.Compression.MinSize,
+		Metrics:       s.opts.Metrics,
+	})
+}
+
+// Record returns the record sub-store. Extra path segments select a rooted view
+// of the same store instead of the conventional root (internal.RECORD).
+func (s *Store) Record(path ...string) *record.Store {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil || s.record == nil {
+		return nil
+	}
+	if len(path) == 0 {
+		return s.record
+	}
+	return s.record.WithRoot(path...)
+}
+
+// Fstree returns the file-system sub-store. Extra path segments select a rooted
+// view.
+func (s *Store) Fstree(path ...string) *fstree.Store {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil || s.fstree == nil {
+		return nil
+	}
+	if len(path) == 0 {
+		return s.fstree
+	}
+	return s.fstree.WithRoot(path...)
+}
+
+// Series returns the time-series sub-store. Extra path segments select a rooted
+// view.
+func (s *Store) Series(path ...string) *series.Store {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil || s.series == nil {
+		return nil
+	}
+	if len(path) == 0 {
+		return s.series
+	}
+	return s.series.WithRoot(path...)
+}
+
+// Vector returns the vector sub-store. Extra path segments select a rooted view.
+func (s *Store) Vector(path ...string) *vector.Store {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil || s.vector == nil {
+		return nil
+	}
+	if len(path) == 0 {
+		return s.vector
+	}
+	return s.vector.WithRoot(path...)
+}
+
+// Objects returns the flat object sub-store. Extra path segments select a
+// rooted view.
+func (s *Store) Objects(path ...string) *object.Store {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil || s.object == nil {
+		return nil
+	}
+	if len(path) == 0 {
+		return s.object
+	}
+	return s.object.WithRoot(path...)
+}
+
+// Events returns the append-only event-stream sub-store.
+func (s *Store) Events() *eventstore.Store {
 	if s == nil {
 		return nil
 	}
@@ -1030,237 +1050,59 @@ func (s *Store) DefaultSchema() *Schema {
 	if s.bs == nil {
 		return nil
 	}
-	return s.defaultSchema
+	return s.events
 }
 
-// Schema returns a granted schema by name, unwrapping its seed with the
-// master key. The default schema is created at bootstrap; others are made with
-// CreateSchema.
-func (s *Store) Schema(name string) (*Schema, error) {
-	if s == nil {
-		return nil, ErrClosed
-	}
-	s.mu.RLock()
-	bs, master, session, cached := s.bs, s.master, s.session, s.schemas[name]
-	s.mu.RUnlock()
-	if bs == nil {
-		return nil, ErrClosed
-	}
-	if session == nil || (!session.CanRead(name) && !session.CanWrite(name)) {
-		return nil, fmt.Errorf("%w: %s", ErrSchemaDenied, name)
-	}
-	if cached != nil {
-		return cached, nil
-	}
-	schema, err := system.OpenSchema(bs, master, name)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	if s.schemas == nil {
-		s.schemas = make(map[string]*Schema)
-	}
-	s.schemas[name] = schema
-	s.mu.Unlock()
-	return schema, nil
-}
-
-// Schemas lists the schema names this account may use, sorted.
-func (s *Store) Schemas() ([]string, error) {
-	if s == nil {
-		return nil, ErrClosed
-	}
-	s.mu.RLock()
-	bs, master, session := s.bs, s.master, s.session
-	s.mu.RUnlock()
-	if bs == nil {
-		return nil, ErrClosed
-	}
-	names, err := system.ListSchemas(bs, master)
-	if err != nil {
-		return nil, err
-	}
-	out := names[:0]
-	for _, name := range names {
-		if session != nil && (session.CanRead(name) || session.CanWrite(name)) {
-			out = append(out, name)
-		}
-	}
-	return out, nil
-}
-
-// CreateSchema creates a new schema and grants the authenticated account
-// read+write on it. Only the administrator account may create schemas. The
-// optional path segments place the schema's stores under that bucket path
-// instead of the conventional roots.
-func (s *Store) CreateSchema(name string, path ...string) (*Schema, error) {
-	if s == nil {
-		return nil, ErrClosed
-	}
-	s.mu.RLock()
-	bs, master, session, adminKey := s.bs, s.master, s.session, s.adminKey
-	s.mu.RUnlock()
-	if bs == nil {
-		return nil, ErrClosed
-	}
-	if session == nil || len(adminKey) == 0 || !bytes.Equal(session.Identity(), adminKey) {
-		return nil, fmt.Errorf("%w: only the administrator may create schemas", ErrSchemaDenied)
-	}
-	segments := make([][]byte, len(path))
-	for i, part := range path {
-		segments[i] = []byte(part)
-	}
-	if _, err := system.CreateSchema(bs, master, name, segments...); err != nil {
-		return nil, err
-	}
-	grants := GrantRecordFor(session)
-	grants.Grants = append(grants.Grants, system.Grant{Schema: name, Read: true, Write: true})
-	if err := system.SetGrants(bs, master, session.IdentityKey(), s.username, grants); err != nil {
-		return nil, err
-	}
-	session.SetGrants(grants)
-
-	schema, err := system.OpenSchema(bs, master, name)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	s.schemas[name] = schema
-	s.mu.Unlock()
-	return schema, nil
-}
-
-// GrantRecordFor returns the verified grant record of a session. It is exported
-// so a caller can build a new grant set before calling store/system.SetGrants.
-func GrantRecordFor(session *system.Session) system.GrantRecord {
-	return system.GrantRecord{Identity: session.Identity(), Grants: session.Grants()}
-}
-
-// storesFor resolves a schema and returns its opened sub-stores, opening them
-// on first use. A nil schema selects the default. A schema the session has no
-// grant for yields nil.
-func (s *Store) storesFor(schema *Schema) *schemaStores {
+// Queues returns the durable job and lease registry.
+func (s *Store) Queues() *queuestore.Store {
 	if s == nil {
 		return nil
 	}
 	s.mu.RLock()
-	bs := s.bs
-	if bs == nil {
-		s.mu.RUnlock()
+	defer s.mu.RUnlock()
+	if s.bs == nil {
 		return nil
 	}
-	if schema == nil {
-		schema = s.defaultSchema
-	}
-	name := schema.Name
-	if st, ok := s.stores[name]; ok {
-		s.mu.RUnlock()
-		return st
-	}
-	session := s.session
-	s.mu.RUnlock()
-	if session == nil || (!session.CanRead(name) && !session.CanWrite(name)) {
-		return nil
-	}
+	return s.queues
+}
 
-	s.storeMu.Lock()
-	defer s.storeMu.Unlock()
+// Graphs returns the property-graph sub-store. Extra path segments select a
+// rooted view.
+func (s *Store) Graphs(path ...string) *graphs.Store {
+	if s == nil {
+		return nil
+	}
 	s.mu.RLock()
-	if st, ok := s.stores[name]; ok {
-		s.mu.RUnlock()
-		return st
-	}
-	s.mu.RUnlock()
-	st, err := s.openSchemaStores(context.Background(), schema)
-	if err != nil {
+	defer s.mu.RUnlock()
+	if s.bs == nil || s.graphs == nil {
 		return nil
 	}
-	s.mu.Lock()
-	if s.stores == nil {
-		s.stores = make(map[string]*schemaStores)
+	if len(path) == 0 {
+		return s.graphs
 	}
-	s.stores[name] = st
-	s.mu.Unlock()
-	return st
+	return s.graphs.WithRoot(path...)
 }
 
-// Record returns the record sub-store for schema; nil selects the default.
-func (s *Store) Record(schema *Schema) *record.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.record
+// Search returns the full-text sub-store. Extra path segments select a rooted
+// view.
+func (s *Store) Search(path ...string) *search.Store {
+	if s == nil {
+		return nil
 	}
-	return nil
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil || s.search == nil {
+		return nil
+	}
+	if len(path) == 0 {
+		return s.search
+	}
+	return s.search.WithRoot(path...)
 }
 
-// Fstree returns the file-system sub-store for schema; nil selects the default.
-func (s *Store) Fstree(schema *Schema) *fstree.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.fstree
-	}
-	return nil
-}
-
-// Series returns the time-series sub-store for schema; nil selects the default.
-func (s *Store) Series(schema *Schema) *series.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.series
-	}
-	return nil
-}
-
-// Vector returns the vector sub-store for schema; nil selects the default.
-func (s *Store) Vector(schema *Schema) *vector.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.vector
-	}
-	return nil
-}
-
-// Objects returns the flat object sub-store for schema; nil selects the
-// default.
-func (s *Store) Objects(schema *Schema) *object.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.object
-	}
-	return nil
-}
-
-// Events returns the append-only event-stream sub-store for schema; nil
-// selects the default.
-func (s *Store) Events(schema *Schema) *eventstore.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.events
-	}
-	return nil
-}
-
-// Queues returns the durable job registry for schema; nil selects the default.
-func (s *Store) Queues(schema *Schema) *queuestore.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.queues
-	}
-	return nil
-}
-
-// Graphs returns the property-graph sub-store for schema; nil selects the
-// default.
-func (s *Store) Graphs(schema *Schema) *graphs.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.graphs
-	}
-	return nil
-}
-
-// Search returns the full-text sub-store for schema; nil selects the default.
-func (s *Store) Search(schema *Schema) *search.Store {
-	if st := s.storesFor(schema); st != nil {
-		return st.search
-	}
-	return nil
-}
-
-// Meta returns the authenticated account's salt, its Argon2id cost parameters
-// and the encryption flags this open uses. A closed store returns ErrClosed.
+// Meta returns the header's salt and Argon2id costs (zero when the store is
+// passwordless) and the concrete encryption flags in force. A closed store
+// returns ErrClosed.
 func (s *Store) Meta() (salt []byte, time, memory uint32, threads uint8, flags uint16, err error) {
 	if s == nil {
 		return nil, 0, 0, 0, 0, ErrClosed
@@ -1270,22 +1112,29 @@ func (s *Store) Meta() (salt []byte, time, memory uint32, threads uint8, flags u
 	if s.bs == nil {
 		return nil, 0, 0, 0, 0, ErrClosed
 	}
-	return append([]byte(nil), s.accountSalt...), s.accountKDF.Time, s.accountKDF.Memory, s.accountKDF.Threads, s.flags, nil
+	return append([]byte(nil), s.header.Salt...), s.header.KDFTime, s.header.KDFMemory, s.header.KDFThreads, system.EncryptionSelection(s.flags), nil
 }
 
-// Flags returns the encryption flags persisted by the store. A closed store
-// returns EncryptNone.
+// Flags returns the encryption selection in force, in the same vocabulary as
+// Options.Encrypt: EncryptAll when every component is encrypted, EncryptNone
+// when none is, and the component bits otherwise. The report can be fed back
+// into Options.Encrypt on a reopen. A nil or closed store returns EncryptNone.
 func (s *Store) Flags() uint16 {
-	_, _, _, _, flags, err := s.Meta()
-	if err != nil {
+	if s == nil {
 		return EncryptNone
 	}
-	return flags
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.bs == nil {
+		return EncryptNone
+	}
+	return system.EncryptionSelection(s.flags)
 }
 
-// LedgerFlags returns the ledger flags the store was opened with. They are a
-// per-open runtime choice and are not persisted, so a closed store returns
-// LedgerNone.
+// LedgerFlags returns the ledger selection in force, in the same vocabulary as
+// Options.Ledger: LedgerAll when every store is recorded, LedgerNone when the
+// ledger is off, and the component bits otherwise. A nil or closed store
+// returns LedgerNone.
 func (s *Store) LedgerFlags() uint16 {
 	if s == nil {
 		return LedgerNone
@@ -1295,12 +1144,10 @@ func (s *Store) LedgerFlags() uint16 {
 	if s.bs == nil {
 		return LedgerNone
 	}
-	return s.ledgerFlags
+	return system.LedgerSelection(s.ledgerFlags)
 }
 
-// Ledger returns the recorder backing the ledger log, or nil when the store
-// was opened with LedgerNone. Callers use it to record out-of-band events and
-// to anchor the chain tip with Head.
+// Ledger returns the recorder backing the ledger, or nil when it is disabled.
 func (s *Store) Ledger() *ledger.Recorder {
 	if s == nil {
 		return nil
@@ -1310,11 +1157,9 @@ func (s *Store) Ledger() *ledger.Recorder {
 	return s.ledger
 }
 
-// VerifyLedger replays the ledger log and checks every signature and chain
-// link. Each event names the account identity that signed it; the authorizer
-// built from the account registry and its grants decides whether that identity
-// may write the event's schema, so the check includes write permission.
-// It returns ledger.ErrNoLog when no trail exists.
+// VerifyLedger replays the ledger and checks every signature and chain link.
+// Events may be signed by the current store identity or by an identity kept
+// from before a password rotation.
 func (s *Store) VerifyLedger() (ledger.Result, error) {
 	if s == nil {
 		return ledger.Result{}, ErrClosed
@@ -1324,38 +1169,7 @@ func (s *Store) VerifyLedger() (ledger.Result, error) {
 	if s.bs == nil {
 		return ledger.Result{}, ErrClosed
 	}
-	return ledger.Verify(s.bs, s.ledgerAuthorizerLocked())
-}
-
-// ledgerAuthorizerLocked builds the identity-to-grants lookup. The caller holds
-// s.mu for reading. Historical identities are included, so events signed
-// before a password change still verify against the account's current grants.
-func (s *Store) ledgerAuthorizerLocked() ledger.Authorizer {
-	byIdentity := make(map[string][]system.Grant)
-	if names, err := system.ListAccounts(s.bs); err == nil {
-		for _, name := range names {
-			account, found, err := system.LoadAccount(s.bs, name)
-			if err != nil || !found {
-				continue
-			}
-			grants, _, err := system.LoadGrants(s.bs, s.master, name)
-			if err != nil {
-				continue
-			}
-			byIdentity[string(account.Identity)] = grants.Grants
-			for _, previous := range account.PreviousIdentities {
-				byIdentity[string(previous)] = grants.Grants
-			}
-		}
-	}
-	return func(identity ed25519.PublicKey, schema string) bool {
-		for _, grant := range byIdentity[string(identity)] {
-			if grant.Schema == schema && grant.Write {
-				return true
-			}
-		}
-		return false
-	}
+	return ledger.Verify(s.bs, s.ledgerIdentities...)
 }
 
 // withDB runs fn with the open database while holding the read lock. The lock
@@ -1555,27 +1369,18 @@ func (s *Store) Close() error {
 	if s == nil {
 		return nil
 	}
-	// Every schema's vector store buffers points in memory; drain them before
-	// taking the write lock and closing the handle. A flush writes a ledger
-	// entry, and the ledger forwarder takes the read lock, so flushing under the
-	// write lock would deadlock. A flush failure must not keep the bbolt handle
-	// open forever: close it anyway and return the flush error.
+	// Flush buffered vector points before taking the write lock: a flush writes
+	// a ledger entry and the forwarder takes the read lock.
 	s.mu.RLock()
 	if s.bs == nil {
 		s.mu.RUnlock()
 		return nil
 	}
-	opened := make([]*schemaStores, 0, len(s.stores))
-	for _, st := range s.stores {
-		opened = append(opened, st)
-	}
+	vec := s.vector
 	s.mu.RUnlock()
 	var flushErr error
-	for _, st := range opened {
-		if st == nil || st.vector == nil {
-			continue
-		}
-		if err := st.vector.Flush(); err != nil && !errors.Is(err, vector.ErrClosed) && flushErr == nil {
+	if vec != nil {
+		if err := vec.Flush(); err != nil && !errors.Is(err, vector.ErrClosed) {
 			flushErr = fmt.Errorf("tempest: flush vector store: %w", err)
 		}
 	}
@@ -1586,14 +1391,13 @@ func (s *Store) Close() error {
 		return nil
 	}
 	closeErr := s.bs.Close()
-	wipeSecret(s.master)
-	s.master = nil
-	if s.session != nil {
-		s.session.Close()
-		s.session = nil
-	}
-	wipeSecret(s.accountSalt)
-	s.accountSalt = nil
+	wipeSecret(s.seed)
+	s.seed = nil
+	wipeSecret(s.ledgerIdentity)
+	s.ledgerIdentity = nil
+	s.ledger = nil
+	s.ledgerIdentities = nil
+	s.header = system.Header{}
 	s.bs = nil
 	s.record = nil
 	s.fstree = nil
@@ -1604,9 +1408,7 @@ func (s *Store) Close() error {
 	s.object = nil
 	s.events = nil
 	s.queues = nil
-	s.stores = nil
-	s.schemas = nil
-	s.defaultSchema = nil
+	s.opts = Options{}
 	if flushErr != nil && closeErr != nil {
 		return errors.Join(flushErr, closeErr)
 	}

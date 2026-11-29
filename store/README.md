@@ -1,11 +1,11 @@
 # store
 
-`store` manages the process-wide tempest store: one directory, one account
+`store` manages the process-wide tempest store: one directory, one optional
 password file, one open handle.
 
-A tempest deployment normally has exactly one database and one account
-credential set, and every subsystem in the process should use the same handle
-rather than opening the file again. This package owns that convention.
+A tempest deployment normally has exactly one database and one password, and
+every subsystem in the process should use the same handle rather than opening
+the file again. This package owns that convention.
 
 ```go
 import (

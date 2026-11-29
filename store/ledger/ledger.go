@@ -92,9 +92,7 @@ func (f SinkFunc) Record(e Entry) error { return f(e) }
 // Event is the signed, hash-linked unit persisted to disk.
 type Event struct {
 	Seq      uint64            `json:"seq"`
-	Account  string            `json:"account"`
 	Identity ed25519.PublicKey `json:"identity"`
-	Schema   string            `json:"schema"`
 	Store    string            `json:"store"`
 	Op       string            `json:"op"`
 	Entity   string            `json:"entity"`
@@ -102,11 +100,6 @@ type Event struct {
 	At       int64             `json:"at"`
 	PrevHash []byte            `json:"prev"`
 }
-
-// Authorizer decides whether an identity may write a schema. Verify calls it
-// for every event before it checks the signature, so a grant revoked on disk
-// makes the trail unverifiable for that identity.
-type Authorizer func(identity ed25519.PublicKey, schema string) bool
 
 // Result reports the outcome of a verification.
 type Result struct {
@@ -120,19 +113,16 @@ type Result struct {
 type Recorder struct {
 	b        *bolt.DB
 	identity ed25519.PrivateKey
-	account  string
-	schema   string
 	now      func() time.Time
 	// nowMu guards now: a replicated FSM pins it while applying a command, and
 	// Record may run concurrently from other goroutines.
 	nowMu sync.RWMutex
 }
 
-// NewRecorder returns a Recorder writing to b, signing every event with the
-// account identity key and stamping the account and schema. It is safe for
-// concurrent use.
-func NewRecorder(b *bolt.DB, identity ed25519.PrivateKey, account, schema string) *Recorder {
-	return &Recorder{b: b, identity: append(ed25519.PrivateKey(nil), identity...), account: account, schema: schema, now: time.Now}
+// NewRecorder returns a Recorder writing to b and signing every event with the
+// store identity key. It is safe for concurrent use.
+func NewRecorder(b *bolt.DB, identity ed25519.PrivateKey) *Recorder {
+	return &Recorder{b: b, identity: append(ed25519.PrivateKey(nil), identity...), now: time.Now}
 }
 
 // Record appends one signed event to the log.
@@ -204,9 +194,7 @@ func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
 	}
 	ev := Event{
 		Seq:      count,
-		Account:  r.account,
 		Identity: identityPub,
-		Schema:   r.schema,
 		Store:    entry.Store,
 		Op:       entry.Op,
 		Entity:   entry.Entity,
@@ -239,11 +227,16 @@ func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
 	return writeHead(root, ev.Seq+1, sum)
 }
 
-// Verify replays the ledger log in b and checks that every event has a valid
-// signature from the identity it names, that the identity may write the event's
-// schema, and that the event links to its predecessor. It returns the event
-// count and tip.
-func Verify(b *bolt.DB, authorize Authorizer) (Result, error) {
+// Verify replays the ledger log in b and checks that every event names one of
+// the allowed store identities, carries a valid signature and links to its
+// predecessor. It returns the event count and tip.
+func Verify(b *bolt.DB, identities ...ed25519.PublicKey) (Result, error) {
+	allowed := make(map[string]struct{}, len(identities))
+	for _, identity := range identities {
+		if len(identity) == ed25519.PublicKeySize {
+			allowed[string(identity)] = struct{}{}
+		}
+	}
 	var res Result
 	err := b.View(func(tx *bolt.Tx) error {
 		root := tx.Bucket([]byte(ledgerBucket))
@@ -285,8 +278,8 @@ func Verify(b *bolt.DB, authorize Authorizer) (Result, error) {
 			if len(ev.Identity) != ed25519.PublicKeySize {
 				return fmt.Errorf("ledger: event %d names no identity", ev.Seq)
 			}
-			if authorize == nil || !authorize(ev.Identity, ev.Schema) {
-				return fmt.Errorf("ledger: identity is not authorized for schema %q", ev.Schema)
+			if _, ok := allowed[string(ev.Identity)]; !ok {
+				return fmt.Errorf("ledger: event %d names an unknown identity", ev.Seq)
 			}
 			if !ed25519.Verify(ev.Identity, encoded, sig) {
 				return fmt.Errorf("ledger: bad signature on event %d", ev.Seq)

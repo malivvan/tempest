@@ -34,20 +34,18 @@ func TestValidateKDFParams(t *testing.T) {
 		time    uint32
 		memory  uint32
 		threads uint8
-		flags   uint16
 		wantErr bool
 	}{
-		{name: "default", time: DefaultKDFTime, memory: DefaultKDFMemory, threads: DefaultKDFThreads, flags: EncryptAll},
+		{name: "default", time: DefaultKDFTime, memory: DefaultKDFMemory, threads: DefaultKDFThreads},
 		{name: "zero time", memory: DefaultKDFMemory, threads: 1, wantErr: true},
 		{name: "zero memory", time: 1, threads: 1, wantErr: true},
 		{name: "zero threads", time: 1, memory: DefaultKDFMemory, wantErr: true},
 		{name: "memory below 8*threads", time: 1, memory: 8, threads: 2, wantErr: true},
-		{name: "unknown flag", time: 1, memory: 64, threads: 1, flags: uint16(1) << 15, wantErr: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateKDFParams(tt.time, tt.memory, tt.threads, tt.flags, ErrInvalidOptions)
+			err := ValidateKDFParams(tt.time, tt.memory, tt.threads, ErrInvalidOptions)
 			if tt.wantErr && !errors.Is(err, ErrInvalidOptions) {
 				t.Fatalf("ValidateKDFParams() = %v, want ErrInvalidOptions", err)
 			}
@@ -75,21 +73,72 @@ func TestNewSalt(t *testing.T) {
 	}
 }
 
-func TestDeriveSeed(t *testing.T) {
+func TestDeriveStoreSeed(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
 	salt := []byte("0123456789abcdef")
-	first := DeriveSeed([]byte("password"), salt, FastKDFTime, FastKDFMemory, FastKDFThreads)
+
+	first, err := DeriveStoreSeed(secret, "password", salt, FastKDFTime, FastKDFMemory, FastKDFThreads)
+	if err != nil {
+		t.Fatalf("DeriveStoreSeed: %v", err)
+	}
 	if len(first) != KeySize {
 		t.Fatalf("seed length = %d, want %d", len(first), KeySize)
 	}
-	again := DeriveSeed([]byte("password"), salt, FastKDFTime, FastKDFMemory, FastKDFThreads)
-	if !bytes.Equal(first, again) {
-		t.Fatal("deriveSeed is not deterministic")
+	again, err := DeriveStoreSeed(secret, "password", salt, FastKDFTime, FastKDFMemory, FastKDFThreads)
+	if err != nil {
+		t.Fatalf("DeriveStoreSeed: %v", err)
 	}
-	if bytes.Equal(first, DeriveSeed([]byte("other"), salt, FastKDFTime, FastKDFMemory, FastKDFThreads)) {
+	if !bytes.Equal(first, again) {
+		t.Fatal("DeriveStoreSeed is not deterministic")
+	}
+
+	other, err := DeriveStoreSeed(secret, "other", salt, FastKDFTime, FastKDFMemory, FastKDFThreads)
+	if err != nil {
+		t.Fatalf("DeriveStoreSeed: %v", err)
+	}
+	if bytes.Equal(first, other) {
 		t.Fatal("different passwords produced the same seed")
 	}
-	if bytes.Equal(first, DeriveSeed([]byte("password"), []byte("fedcba9876543210"), FastKDFTime, FastKDFMemory, FastKDFThreads)) {
+
+	otherSalt, err := DeriveStoreSeed(secret, "password", []byte("fedcba9876543210"), FastKDFTime, FastKDFMemory, FastKDFThreads)
+	if err != nil {
+		t.Fatalf("DeriveStoreSeed: %v", err)
+	}
+	if bytes.Equal(first, otherSalt) {
 		t.Fatal("different salts produced the same seed")
+	}
+
+	// passwordless derives from the secret alone, and a different secret
+	// changes the result
+	passwordless, err := DeriveStoreSeed(secret, "", nil, 0, 0, 0)
+	if err != nil {
+		t.Fatalf("DeriveStoreSeed: %v", err)
+	}
+	againPasswordless, err := DeriveStoreSeed(secret, "", nil, 0, 0, 0)
+	if err != nil {
+		t.Fatalf("DeriveStoreSeed: %v", err)
+	}
+	if !bytes.Equal(passwordless, againPasswordless) {
+		t.Fatal("passwordless derivation is not deterministic")
+	}
+	if bytes.Equal(passwordless, first) {
+		t.Fatal("a passwordless seed must differ from a password-derived seed")
+	}
+	otherSecret, err := DeriveStoreSeed([]byte("abcdef0123456789abcdef0123456789"), "", nil, 0, 0, 0)
+	if err != nil {
+		t.Fatalf("DeriveStoreSeed: %v", err)
+	}
+	if bytes.Equal(passwordless, otherSecret) {
+		t.Fatal("different secrets produced the same seed")
+	}
+
+	// the secret must be exactly KeySize bytes
+	if _, err := DeriveStoreSeed([]byte("short"), "", nil, 0, 0, 0); err == nil {
+		t.Fatal("DeriveStoreSeed accepted a short secret")
+	}
+	// a password requires stored KDF parameters
+	if _, err := DeriveStoreSeed(secret, "password", nil, 0, 0, 0); err == nil {
+		t.Fatal("DeriveStoreSeed accepted a password without a salt")
 	}
 }
 
@@ -119,7 +168,7 @@ func TestKDFParametersAreCapped(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateKDFParams(tt.time, tt.memory, tt.threads, EncryptAll, ErrInvalidOptions)
+			err := ValidateKDFParams(tt.time, tt.memory, tt.threads, ErrInvalidOptions)
 			if !errors.Is(err, ErrInvalidOptions) {
 				t.Fatalf("ValidateKDFParams() = %v, want ErrInvalidOptions", err)
 			}
@@ -133,7 +182,10 @@ func TestLedgerAllIncludesSearch(t *testing.T) {
 	if LedgerSearch != LedgerObject<<1 {
 		t.Fatalf("LedgerSearch = %#x, want the next bit after LedgerObject (%#x)", LedgerSearch, LedgerObject<<1)
 	}
-	if LedgerAll&LedgerSearch == 0 {
-		t.Fatal("LedgerAll must include LedgerSearch")
+	if !HasFlag(LedgerMask(LedgerAll), LedgerSearch) {
+		t.Fatal("LedgerMask(LedgerAll) must include LedgerSearch")
+	}
+	if LedgerSelection(LedgerMask(LedgerAll)) != LedgerAll {
+		t.Fatal("LedgerSelection must map every bit back to LedgerAll")
 	}
 }

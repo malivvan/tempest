@@ -16,8 +16,8 @@ func openHybridStore(t *testing.T) (*Store, context.Context) {
 	ctx := context.Background()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "hybrid.db"), 0o600, &Options{
 		Password:   "hybrid-password",
-		NoLedger:   true,
-		Plaintext:  true,
+		Ledger:     LedgerNone,
+		Encrypt:    EncryptNone,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,
 		KDFThreads: FastKDFThreads,
@@ -25,14 +25,14 @@ func openHybridStore(t *testing.T) (*Store, context.Context) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	col, err := store.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	col, err := store.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{
 		{ID: "a", Vector: []float32{1, 0}, Payload: vector.Payload{"topic": "x"}},
 		{ID: "b", Vector: []float32{0, 1}, Payload: vector.Payload{"topic": "y"}},
 	}))
 
-	idx, err := store.Search(nil).Open("docs", search.Config{})
+	idx, err := store.Search().Open("docs", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "a", "apple banana"))
 	require.NoError(t, idx.Upsert(ctx, "b", "banana cherry"))

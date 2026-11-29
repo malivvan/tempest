@@ -136,11 +136,6 @@ type Config struct {
 	// that has not are both readable while it runs.
 	SecretFallbacks [][]byte
 
-	// SchemaName names the schema this store belongs to. It is part of the
-	// deterministic token-cipher domain, so two schemas never derive the same
-	// SIV ciphertext. An empty name selects "default".
-	SchemaName string
-
 	// EncryptValues seals document and posting-list values.
 	EncryptValues bool
 
@@ -266,7 +261,7 @@ func resolveEnc(cfg Config) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	info := sivInfo(cfg.SchemaName)
+	info := sivInfo()
 	siv, err := crypto.NewSIVNameCipher(key, info)
 	if err != nil {
 		return nil, err
@@ -552,11 +547,5 @@ func (s *Store) termKey(term string) ([]byte, error) {
 	return enc.siv.SealName([]byte(term))
 }
 
-// sivInfo domain-separates the deterministic token cipher. It binds the schema
-// so two schemas never derive the same ciphertext for the same term.
-func sivInfo(schema string) string {
-	if schema == "" {
-		schema = "default"
-	}
-	return "tempest/search/siv/" + schema + "/v1"
-}
+// sivInfo domain-separates the deterministic token cipher.
+func sivInfo() string { return "tempest/search/siv/v1" }

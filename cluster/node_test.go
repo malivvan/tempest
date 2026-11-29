@@ -38,11 +38,11 @@ func freeAddr(t *testing.T) string {
 func testStoreOpts() *tempest.Options {
 	return &tempest.Options{
 		Password:   "test-password",
-		Plaintext:  true,
+		Encrypt:    tempest.EncryptNone,
 		KDFTime:    tempest.FastKDFTime,
 		KDFMemory:  tempest.FastKDFMemory,
 		KDFThreads: tempest.FastKDFThreads,
-		NoLedger:   true,
+		Ledger:     tempest.LedgerNone,
 	}
 }
 
@@ -150,7 +150,7 @@ func TestReplicateDB(t *testing.T) {
 
 	for _, n := range nodes {
 		var got testUser
-		require.NoError(t, n.Store().Record(nil).One(ctx, "ID", "u1", &got), "read on %s", n.cfg.NodeID)
+		require.NoError(t, n.Store().Record().One(ctx, "ID", "u1", &got), "read on %s", n.cfg.NodeID)
 		require.Equal(t, "alice", got.Name)
 	}
 
@@ -161,9 +161,9 @@ func TestReplicateDB(t *testing.T) {
 
 	for _, n := range nodes {
 		var got testUser
-		require.NoError(t, n.Store().Record(nil).One(ctx, "ID", "u1", &got))
+		require.NoError(t, n.Store().Record().One(ctx, "ID", "u1", &got))
 		require.Equal(t, "alicia", got.Name)
-		require.Error(t, n.Store().Record(nil).One(ctx, "ID", "u2", &got))
+		require.Error(t, n.Store().Record().One(ctx, "ID", "u2", &got))
 	}
 }
 
@@ -181,11 +181,11 @@ func TestReplicateTS(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		p, err := n.Store().Series(nil).Series("cpu").Get(ctx, 2)
+		p, err := n.Store().Series().Series("cpu").Get(ctx, 2)
 		require.NoError(t, err)
 		require.Equal(t, 2.5, p.Value)
 
-		count, err := n.Store().Series(nil).Series("cpu").Count(ctx)
+		count, err := n.Store().Series().Series("cpu").Count(ctx)
 		require.NoError(t, err)
 		require.Equal(t, 3, count)
 	}
@@ -207,7 +207,7 @@ func TestReplicateVec(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		points, err := n.Store().Vector(nil).LoadCollection("colors")
+		points, err := n.Store().Vector().LoadCollection("colors")
 		require.NoError(t, err)
 		require.Len(t, points, 2)
 		require.Contains(t, points, "red")
@@ -227,7 +227,7 @@ func TestReplicateFS(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		fsys, err := n.Store().Fstree(nil).Open("data")
+		fsys, err := n.Store().Fstree().Open("data")
 		require.NoError(t, err)
 		data, err := fsys.ReadFile("/docs/readme.txt")
 		require.NoError(t, err)
@@ -265,7 +265,7 @@ func TestSnapshotRestore(t *testing.T) {
 	}, 15*time.Second, 100*time.Millisecond)
 
 	var got testUser
-	require.NoError(t, n4.Store().Record(nil).One(ctx, "ID", "u3", &got))
+	require.NoError(t, n4.Store().Record().One(ctx, "ID", "u3", &got))
 	require.Equal(t, "n", got.Name)
 }
 
@@ -303,7 +303,7 @@ func TestReplicatedRetentionIsDeterministic(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		count, err := n.Store().Series(nil).Series("cpu").Count(ctx)
+		count, err := n.Store().Series().Series("cpu").Count(ctx)
 		require.NoError(t, err)
 		require.Equal(t, 5, count, "node %s pruned differently", n.cfg.NodeID)
 	}
@@ -338,7 +338,7 @@ func TestReplicatedRetentionPrunesIdentically(t *testing.T) {
 	waitApplied(t, leader, nodes...)
 
 	for _, n := range nodes {
-		pts, err := n.Store().Series(nil).Series("cpu").Range(ctx, base-int64(24*time.Hour), base)
+		pts, err := n.Store().Series().Series("cpu").Range(ctx, base-int64(24*time.Hour), base)
 		require.NoError(t, err)
 		require.Len(t, pts, 1, "node %s kept the wrong points", n.cfg.NodeID)
 		require.Equal(t, 1.0, pts[0].Value)
@@ -388,7 +388,7 @@ func TestApplyErrorsAreStructured(t *testing.T) {
 
 	t.Run("node stays usable", func(t *testing.T) {
 		require.NoError(t, node.Series().Insert(context.Background(), "cpu", series.Point{Timestamp: 1, Value: 1}))
-		count, err := node.Store().Series(nil).Series("cpu").Count(context.Background())
+		count, err := node.Store().Series().Series("cpu").Count(context.Background())
 		require.NoError(t, err)
 		require.Equal(t, 1, count)
 	})

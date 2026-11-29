@@ -25,9 +25,9 @@ func seedEveryStore(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := context.Background()
 
-	require.NoError(t, s.Record(nil).Save(ctx, &tempestRecord{Name: "alice"}))
+	require.NoError(t, s.Record().Save(ctx, &tempestRecord{Name: "alice"}))
 
-	fsys, err := s.Fstree(nil).Open("data")
+	fsys, err := s.Fstree().Open("data")
 	require.NoError(t, err)
 	f, err := fsys.Create("/note.txt")
 	require.NoError(t, err)
@@ -35,23 +35,23 @@ func seedEveryStore(t *testing.T, s *Store) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	require.NoError(t, s.Series(nil).Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 2.5}))
+	require.NoError(t, s.Series().Series("cpu").Insert(ctx, series.Point{Timestamp: 1, Value: 2.5}))
 
-	col, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "p1", Vector: []float32{1, 0},
 		Payload: vector.Payload{"body": compressContent()}}}))
 	require.NoError(t, col.Flush())
 
-	idx, err := s.Search(nil).Open("fts", search.Config{})
+	idx, err := s.Search().Open("fts", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", compressContent()))
 
-	g, err := s.Graphs(nil).Open("social")
+	g, err := s.Graphs().Open("social")
 	require.NoError(t, err)
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "doc", Content: compressContent()}))
 
-	_, err = s.Objects(nil).Put(ctx, "tenant", "a/b.txt", strings.NewReader(compressContent()), int64(len(compressContent())), "")
+	_, err = s.Objects().Put(ctx, "tenant", "a/b.txt", strings.NewReader(compressContent()), int64(len(compressContent())), "")
 	require.NoError(t, err)
 }
 
@@ -61,36 +61,36 @@ func verifyEveryStore(t *testing.T, s *Store) {
 	ctx := context.Background()
 
 	var rec tempestRecord
-	require.NoError(t, s.Record(nil).Select().First(ctx, &rec))
+	require.NoError(t, s.Record().Select().First(ctx, &rec))
 
-	fsys, err := s.Fstree(nil).Open("data")
+	fsys, err := s.Fstree().Open("data")
 	require.NoError(t, err)
 	data, err := fsys.ReadFile("/note.txt")
 	require.NoError(t, err)
 	require.Equal(t, compressContent(), string(data))
 
-	point, err := s.Series(nil).Series("cpu").Get(ctx, 1)
+	point, err := s.Series().Series("cpu").Get(ctx, 1)
 	require.NoError(t, err)
 	require.Equal(t, 2.5, point.Value)
 
-	points, err := s.Vector(nil).LoadCollection("docs")
+	points, err := s.Vector().LoadCollection("docs")
 	require.NoError(t, err)
 	require.Len(t, points, 1)
 	require.Equal(t, compressContent(), points["p1"].Payload["body"])
 
-	idx, err := s.Search(nil).Open("fts", search.Config{})
+	idx, err := s.Search().Open("fts", search.Config{})
 	require.NoError(t, err)
 	hits, err := idx.Search(ctx, "compression", 0)
 	require.NoError(t, err)
 	require.Len(t, hits, 1)
 
-	g, err := s.Graphs(nil).Open("social")
+	g, err := s.Graphs().Open("social")
 	require.NoError(t, err)
 	node, err := g.GetNode(ctx, "a")
 	require.NoError(t, err)
 	require.Equal(t, compressContent(), node.Content)
 
-	data, err = s.Objects(nil).ReadAll(ctx, "tenant", "a/b.txt")
+	data, err = s.Objects().ReadAll(ctx, "tenant", "a/b.txt")
 	require.NoError(t, err)
 	require.Equal(t, compressContent(), string(data))
 }
@@ -131,7 +131,7 @@ func TestOpenWithDedup(t *testing.T) {
 	s, err := Open(ctx, path, 0o600, opts)
 	require.NoError(t, err)
 
-	fsys, err := s.Fstree(nil).Open("data")
+	fsys, err := s.Fstree().Open("data")
 	require.NoError(t, err)
 	for _, name := range []string{"/a.txt", "/b.txt"} {
 		f, err := fsys.Create(name)
@@ -141,7 +141,7 @@ func TestOpenWithDedup(t *testing.T) {
 		require.NoError(t, f.Close())
 	}
 	for _, key := range []string{"a", "b"} {
-		_, err = s.Objects(nil).Put(ctx, "tenant", key, strings.NewReader(compressContent()), int64(len(compressContent())), "")
+		_, err = s.Objects().Put(ctx, "tenant", key, strings.NewReader(compressContent()), int64(len(compressContent())), "")
 		require.NoError(t, err)
 	}
 	require.NoError(t, s.Close())
@@ -149,7 +149,7 @@ func TestOpenWithDedup(t *testing.T) {
 	// The matching configuration reopens and reads every duplicate.
 	s, err = Open(ctx, path, 0o600, opts)
 	require.NoError(t, err)
-	fsys, err = s.Fstree(nil).Open("data")
+	fsys, err = s.Fstree().Open("data")
 	require.NoError(t, err)
 	for _, name := range []string{"/a.txt", "/b.txt"} {
 		data, err := fsys.ReadFile(name)
@@ -157,7 +157,7 @@ func TestOpenWithDedup(t *testing.T) {
 		require.Equal(t, compressContent(), string(data))
 	}
 	for _, key := range []string{"a", "b"} {
-		data, err := s.Objects(nil).ReadAll(ctx, "tenant", key)
+		data, err := s.Objects().ReadAll(ctx, "tenant", key)
 		require.NoError(t, err)
 		require.Equal(t, compressContent(), string(data))
 	}
@@ -171,7 +171,7 @@ func TestOpenWithDedup(t *testing.T) {
 func TestDedupFilesRequiresEncryptedFiles(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("pw")
-	opts.Plaintext = true
+	opts.Encrypt = EncryptNone
 	opts.Dedup = Dedup{FSTree: true}
 	_, err := Open(ctx, filepath.Join(t.TempDir(), "tempest.db"), 0o600, opts)
 	require.True(t, errors.Is(err, ErrInvalidOptions), "want ErrInvalidOptions, got %v", err)

@@ -242,7 +242,7 @@ func (d *Record) recordWrite(ctx context.Context, op, field string, value, data 
 
 // recordNode resolves the db.Node for a bucket path.
 func recordNode(st *tempest.Store, path []string) record.Node {
-	var node record.Node = st.Record(nil)
+	var node record.Node = st.Record()
 	if len(path) > 0 {
 		node = node.From(path...)
 	}

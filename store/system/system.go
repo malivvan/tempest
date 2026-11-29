@@ -1,6 +1,6 @@
-// Package system owns tempest's store header: the unencrypted metadata record,
-// the Argon2id settings, the encryption and ledger flag vocabulary, and the
-// derivation of every per-store key from the password.
+// Package system owns tempest's store header: the unencrypted secret, the
+// optional Argon2id password settings, the encryption and ledger flag
+// vocabulary, and the derivation of every per-store key from the store seed.
 //
 // The root tempest package uses it to open a store; the sub-stores only receive
 // the derived keys through their Config values. Keeping the header in one place
@@ -8,23 +8,27 @@
 package system
 
 import (
-	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"github.com/malivvan/tempest/internal"
 	"runtime"
 
+	"github.com/malivvan/tempest/internal"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/internal/crypto/slip21"
-	"github.com/malivvan/tempest/store/ledger"
 )
 
-// Encryption flags. Every bit enables encryption for one part of a sub-store;
-// aggregate flags combine the bits of a whole sub-store.
+// Encryption selection. EncryptAll is the zero value and means every component;
+// EncryptNone disables encryption entirely. Any other value selects the
+// components whose bits are set.
 const (
-	// EncryptNone disables encryption for a store created with Plaintext.
-	EncryptNone uint16 = 0
+	// EncryptAll enables encryption for every component. It is the zero value,
+	// so a store that does not set Options.Encrypt is fully encrypted.
+	EncryptAll uint16 = 0
+
+	// EncryptNone disables encryption for every component. It is the maximum
+	// uint16, which is why a partial selection never needs to be all bits.
+	EncryptNone uint16 = ^uint16(0)
 )
 
 const (
@@ -73,17 +77,63 @@ const (
 	EncryptEvents = EncryptEventsValues
 	// EncryptQueues combines every job-registry encryption flag.
 	EncryptQueues = EncryptQueuesValues
-	// EncryptAll enables encryption for every sub-store and is the default for
-	// a new store that does not set Config.Encrypt.
-	EncryptAll = EncryptRecord | EncryptFSTree | EncryptSeries | EncryptVector | EncryptGraph | EncryptObject | EncryptEvents | EncryptQueues
 )
 
-// Ledger flags. Every bit enables the ledger log for one sub-store. Unlike
-// encryption flags they are a per-open runtime choice and are not persisted.
-const (
-	// LedgerNone disables the ledger log.
-	LedgerNone uint16 = 0
+// allEncryption is every component bit. It is the concrete mask that
+// EncryptAll resolves to; EncryptAll itself is the zero sentinel.
+const allEncryption = EncryptRecord | EncryptFSTree | EncryptSeries | EncryptVector |
+	EncryptGraph | EncryptObject | EncryptEvents | EncryptQueues
 
+// ValidEncryption reports whether selection is EncryptAll, EncryptNone or a
+// subset of the defined component bits.
+func ValidEncryption(selection uint16) bool {
+	if selection == EncryptNone {
+		return true
+	}
+	return selection&^allEncryption == 0
+}
+
+// EncryptionMask resolves a selection to the concrete set of enabled component
+// bits. EncryptAll resolves to every bit and EncryptNone to zero, so callers
+// can use HasFlag on the result.
+func EncryptionMask(selection uint16) uint16 {
+	switch selection {
+	case EncryptAll:
+		return allEncryption
+	case EncryptNone:
+		return 0
+	default:
+		return selection & allEncryption
+	}
+}
+
+// EncryptionSelection resolves a concrete component mask back to the selection
+// vocabulary: EncryptAll when every component is enabled, EncryptNone when none
+// is, and the mask itself otherwise. It is the inverse of EncryptionMask, so a
+// caller can feed an accessor's report back into Options.Encrypt.
+func EncryptionSelection(mask uint16) uint16 {
+	switch mask & allEncryption {
+	case allEncryption:
+		return EncryptAll
+	case 0:
+		return EncryptNone
+	default:
+		return mask & allEncryption
+	}
+}
+
+// Ledger selection. LedgerAll is the zero value and means every store;
+// LedgerNone disables the ledger. Any other value selects the stores whose bits
+// are set.
+const (
+	// LedgerAll records every store. It is the zero value.
+	LedgerAll uint16 = 0
+
+	// LedgerNone disables the ledger log. It is the maximum uint16.
+	LedgerNone uint16 = ^uint16(0)
+)
+
+const (
 	// LedgerRecord records db writes.
 	LedgerRecord uint16 = 1 << iota
 	// LedgerFSTree records fs writes.
@@ -98,10 +148,47 @@ const (
 	LedgerObject
 	// LedgerSearch records full-text writes.
 	LedgerSearch
-
-	// LedgerAll records writes for every sub-store.
-	LedgerAll = LedgerRecord | LedgerFSTree | LedgerSeries | LedgerVector | LedgerGraphs | LedgerObject | LedgerSearch
 )
+
+// allLedger is every ledger component bit.
+const allLedger = LedgerRecord | LedgerFSTree | LedgerSeries | LedgerVector |
+	LedgerGraphs | LedgerObject | LedgerSearch
+
+// ValidLedger reports whether selection is LedgerAll, LedgerNone or a subset of
+// the defined component bits.
+func ValidLedger(selection uint16) bool {
+	if selection == LedgerNone {
+		return true
+	}
+	return selection&^allLedger == 0
+}
+
+// LedgerMask resolves a selection to the concrete set of enabled component
+// bits.
+func LedgerMask(selection uint16) uint16 {
+	switch selection {
+	case LedgerAll:
+		return allLedger
+	case LedgerNone:
+		return 0
+	default:
+		return selection & allLedger
+	}
+}
+
+// LedgerSelection resolves a concrete component mask back to the selection
+// vocabulary: LedgerAll when every store is recorded, LedgerNone when none is,
+// and the mask itself otherwise.
+func LedgerSelection(mask uint16) uint16 {
+	switch mask & allLedger {
+	case allLedger:
+		return LedgerAll
+	case 0:
+		return LedgerNone
+	default:
+		return mask & allLedger
+	}
+}
 
 // HasFlag reports whether all bits in other are set in flags.
 func HasFlag(flags, other uint16) bool {
@@ -148,19 +235,29 @@ const (
 var (
 	// ErrCorruptStore reports missing or malformed store metadata.
 	ErrCorruptStore = errors.New("tempest: corrupt store Metadata")
-	// ErrInvalidPassword reports an empty password or a failed canary.
+	// ErrInvalidPassword reports a missing or wrong password, or a failed canary.
 	ErrInvalidPassword = errors.New("tempest: invalid password")
-	// ErrInvalidOptions reports an unusable header configuration.
+	// ErrInvalidOptions reports an unusable store configuration.
 	ErrInvalidOptions = errors.New("tempest: invalid options")
+	// ErrNotInitialized reports a database with no header yet.
+	ErrNotInitialized = errors.New("tempest: database is not initialized")
+	// ErrAlreadyInitialized reports a second bootstrap of a database.
+	ErrAlreadyInitialized = errors.New("tempest: database is already initialized")
+	// ErrCorruptHeader reports a malformed header record.
+	ErrCorruptHeader = errors.New("tempest: corrupt header")
+	// ErrRotationIncomplete reports an interrupted password rotation that could
+	// not be finished from the supplied credentials.
+	ErrRotationIncomplete = errors.New("tempest: rotation is incomplete")
 )
 
-// The system bucket holds the header and the sealed account, grant and schema
-// registries. It is named by the internal/bucket registry.
+// The system bucket holds the header and the pending rotation record. It is
+// named by the internal/bucket registry.
 var metadataBucket = []byte(internal.SYSTEM)
 
-// ValidateKDFParams rejects parameters that would make Argon2id panic or that
-// contain unknown encryption bits.
-func ValidateKDFParams(time, memory uint32, threads uint8, flags uint16, base error) error {
+// ValidateKDFParams rejects parameters that would make Argon2id panic. The
+// flags argument is kept for callers that validate a configuration before
+// creation; encryption selection is validated separately by ValidEncryption.
+func ValidateKDFParams(time, memory uint32, threads uint8, base error) error {
 	if time == 0 || memory == 0 || threads == 0 {
 		return fmt.Errorf("%w: KDF time, memory and threads must be positive", base)
 	}
@@ -170,10 +267,19 @@ func ValidateKDFParams(time, memory uint32, threads uint8, flags uint16, base er
 	if time > MaxKDFTime || memory > MaxKDFMemory || threads > MaxKDFThreads {
 		return fmt.Errorf("%w: KDF parameters exceed the supported maximum", base)
 	}
-	if flags&^EncryptAll != 0 {
-		return fmt.Errorf("%w: unknown encryption flags %#x", base, flags)
-	}
 	return nil
+}
+
+// KDFParams groups the Argon2id cost settings of a store password.
+type KDFParams struct {
+	Time    uint32
+	Memory  uint32
+	Threads uint8
+}
+
+// DefaultKDFParams returns the default Argon2id costs for a new password.
+func DefaultKDFParams() KDFParams {
+	return KDFParams{Time: DefaultKDFTime, Memory: DefaultKDFMemory, Threads: DefaultKDFThreads}
 }
 
 // NewSalt returns a fresh random KDF salt.
@@ -185,16 +291,24 @@ func NewSalt() ([]byte, error) {
 	return salt, nil
 }
 
-// DeriveSeed stretches password with Argon2id and returns a 32-byte seed.
-func DeriveSeed(password, salt []byte, time, memory uint32, threads uint8) []byte {
+// NewSecret returns a fresh random store secret, the unencrypted baseline mixed
+// into every derivation.
+func NewSecret() ([]byte, error) {
+	secret := make([]byte, KeySize)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, fmt.Errorf("tempest: generate store secret: %w", err)
+	}
+	return secret, nil
+}
+
+// KDFKey stretches password with Argon2id and returns a 32-byte key.
+func KDFKey(password, salt []byte, time, memory uint32, threads uint8) []byte {
 	return crypto.IDKey(password, salt, time, memory, threads, KeySize)
 }
 
 // Key labels. Each value is a fixed /v1 derivation domain that is persisted
 // indirectly through the derived keys: changing one changes every key it
-// derives. The project rename from Harbor to tempest renamed these from
-// "harbor/..." to "tempest/...", which is why stores written before the rename
-// cannot be opened by this build.
+// derives.
 const (
 	LabelCanary = "tempest/canary/v1"
 	LabelRecord = "tempest/db/v1"
@@ -208,16 +322,10 @@ const (
 	LabelQueues = "tempest/queues/v1"
 )
 
-// SLIP-10 hardened paths for the per-store ledger signing keys.
-const (
-	LedgerPathRecord = "m/0'"
-	LedgerPathFSTree = "m/1'"
-	LedgerPathSeries = "m/2'"
-	LedgerPathVector = "m/3'"
-	LedgerPathGraphs = "m/4'"
-	LedgerPathObject = "m/5'"
-	LedgerPathSearch = "m/6'"
-)
+// StoreIdentityPath is the SLIP-10 hardened path of the single Ed25519 identity
+// that signs the ledger. It is derived from the store seed, so a password
+// change rotates the identity.
+const StoreIdentityPath = "m/0'"
 
 // Keys holds the per-component keys derived for one open call. Wipe it when the
 // sub-stores have copied the key material.
@@ -232,14 +340,6 @@ type Keys struct {
 	Object []byte
 	Events []byte
 	Queues []byte
-
-	LedgerRecord ed25519.PrivateKey
-	LedgerFSTree ed25519.PrivateKey
-	LedgerSeries ed25519.PrivateKey
-	LedgerVector ed25519.PrivateKey
-	LedgerGraphs ed25519.PrivateKey
-	LedgerObject ed25519.PrivateKey
-	LedgerSearch ed25519.PrivateKey
 }
 
 // Wipe overwrites the byte key material.
@@ -247,8 +347,8 @@ func (k *Keys) Wipe() {
 	if k == nil {
 		return
 	}
-	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search, k.Graphs, k.Object, k.Events,
-		k.LedgerRecord, k.LedgerFSTree, k.LedgerSeries, k.LedgerVector, k.LedgerGraphs, k.LedgerObject, k.LedgerSearch} {
+	for _, b := range [][]byte{k.Canary, k.Record, k.FSTree, k.Series, k.Vector, k.Search,
+		k.Graphs, k.Object, k.Events, k.Queues} {
 		wipe(b)
 	}
 }
@@ -260,25 +360,9 @@ func wipe(b []byte) {
 	runtime.KeepAlive(b)
 }
 
-// Derive stretches the password and derives every component key.
-func Derive(password string, salt []byte, time, memory uint32, threads uint8) (*Keys, error) {
-	passwordBytes := []byte(password)
-	defer wipe(passwordBytes)
-
-	seed := DeriveSeed(passwordBytes, salt, time, memory, threads)
-	defer wipe(seed)
-
-	return DeriveFromSeed(seed)
-}
-
-// DeriveFromSeed derives every component key from a 32-byte seed. Derive builds
-// the seed from the password; a partition builds it from the random data key its
-// registry entry holds instead, so the same labels select the same sub-store keys
-// under a different key domain. Two seeds therefore share no key material, and
-// destroying one leaves the other readable.
-//
-// The caller owns seed and must not wipe it while a returned key is still in
-// use: the returned keys are copies.
+// DeriveFromSeed derives every component key from a 32-byte store seed. The
+// caller owns seed and must not wipe it while a returned key is still in use:
+// the returned keys are copies. Two seeds share no key material.
 func DeriveFromSeed(seed []byte) (*Keys, error) {
 	if len(seed) != KeySize {
 		return nil, fmt.Errorf("tempest: derive from a %d-byte seed, got %d", KeySize, len(seed))
@@ -325,27 +409,6 @@ func DeriveFromSeed(seed []byte) (*Keys, error) {
 			keys.Wipe()
 			return nil, err
 		}
-	}
-
-	ledgerPaths := []struct {
-		path string
-		dst  *ed25519.PrivateKey
-	}{
-		{LedgerPathRecord, &keys.LedgerRecord},
-		{LedgerPathFSTree, &keys.LedgerFSTree},
-		{LedgerPathSeries, &keys.LedgerSeries},
-		{LedgerPathVector, &keys.LedgerVector},
-		{LedgerPathGraphs, &keys.LedgerGraphs},
-		{LedgerPathObject, &keys.LedgerObject},
-		{LedgerPathSearch, &keys.LedgerSearch},
-	}
-	for _, item := range ledgerPaths {
-		_, priv, err := ledger.DeriveKey(seed, item.path)
-		if err != nil {
-			keys.Wipe()
-			return nil, err
-		}
-		*item.dst = priv
 	}
 	return keys, nil
 }

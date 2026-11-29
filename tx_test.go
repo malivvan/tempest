@@ -25,9 +25,9 @@ type txRecord struct {
 func txSeed(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := context.Background()
-	require.NoError(t, s.Record(nil).Save(ctx, &txRecord{ID: "keep", Name: "seed"}))
+	require.NoError(t, s.Record().Save(ctx, &txRecord{ID: "keep", Name: "seed"}))
 
-	fsys, err := s.Fstree(nil).Open("txfs")
+	fsys, err := s.Fstree().Open("txfs")
 	require.NoError(t, err)
 	f, err := fsys.Create("/keep.txt")
 	require.NoError(t, err)
@@ -35,7 +35,7 @@ func txSeed(t *testing.T, s *Store) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	require.NoError(t, s.Series(nil).Series("cpu").Insert(ctx, series.Point{Timestamp: 1_000, Value: 1}))
+	require.NoError(t, s.Series().Series("cpu").Insert(ctx, series.Point{Timestamp: 1_000, Value: 1}))
 }
 
 // TestWriteTransactionCommitsAcrossStores proves that one callback writes to all
@@ -77,28 +77,28 @@ func TestWriteTransactionCommitsAcrossStores(t *testing.T) {
 	}))
 
 	var rec txRecord
-	require.NoError(t, s.Record(nil).One(ctx, "ID", "r1", &rec))
+	require.NoError(t, s.Record().One(ctx, "ID", "r1", &rec))
 	require.Equal(t, "one", rec.Name)
 
-	fsys, err := s.Fstree(nil).Open("txfs")
+	fsys, err := s.Fstree().Open("txfs")
 	require.NoError(t, err)
 	body, err := fsys.ReadFile("/a.txt")
 	require.NoError(t, err)
 	require.Equal(t, "payload", string(body))
 
-	points, err := s.Series(nil).Series("requests").Range(ctx, 0, 10_000)
+	points, err := s.Series().Series("requests").Range(ctx, 0, 10_000)
 	require.NoError(t, err)
 	require.Len(t, points, 1)
 	require.Equal(t, 42.0, points[0].Value)
 
-	col, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	got, err := col.Get("p1")
 	require.NoError(t, err)
 	require.Equal(t, []float32{1, 0}, got.Vector)
 
 	// The adopted live index answers searches without reloading from disk.
-	col, err = s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	col, err = s.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	hits, err := col.Search([]float32{1, 0}, nil, 1)
 	require.NoError(t, err)
@@ -154,22 +154,22 @@ func TestWriteTransactionAbortLeavesNoLedger(t *testing.T) {
 	require.ErrorIs(t, err, wantErr)
 
 	var rec txRecord
-	require.Error(t, s.Record(nil).One(ctx, "ID", "gone", &rec))
-	require.NoError(t, s.Record(nil).One(ctx, "ID", "keep", &rec))
+	require.Error(t, s.Record().One(ctx, "ID", "gone", &rec))
+	require.NoError(t, s.Record().One(ctx, "ID", "keep", &rec))
 	require.Equal(t, "seed", rec.Name, "an aborted update must not change the record")
 
-	fsys, err := s.Fstree(nil).Open("txfs")
+	fsys, err := s.Fstree().Open("txfs")
 	require.NoError(t, err)
 	if _, err := fsys.Stat("/new.txt"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Stat(/new.txt) err = %v, want not exist", err)
 	}
 
-	points, err := s.Series(nil).Series("cpu").Range(ctx, 0, 10_000)
+	points, err := s.Series().Series("cpu").Range(ctx, 0, 10_000)
 	require.NoError(t, err)
 	require.Len(t, points, 1, "aborted ts insert")
 	require.Equal(t, 1.0, points[0].Value)
 
-	col, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	if _, err := col.Get("p1"); err == nil {
 		t.Fatal("aborted vector upsert is visible")
@@ -197,7 +197,7 @@ func TestWriteTransactionCancellationRollsBack(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 
 	var rec txRecord
-	require.Error(t, s.Record(nil).One(base, "ID", "c1", &rec))
+	require.Error(t, s.Record().One(base, "ID", "c1", &rec))
 }
 
 // TestWriteTransactionRejectsNilCallback guards the programming error.
@@ -268,7 +268,7 @@ func TestWriteTransactionSerializesConcurrentWriters(t *testing.T) {
 	}
 
 	var all []txRecord
-	require.NoError(t, s.Record(nil).All(ctx, &all))
+	require.NoError(t, s.Record().All(ctx, &all))
 	require.Len(t, all, writers)
 }
 
@@ -278,7 +278,6 @@ func TestWriteTransactionSerializesConcurrentWriters(t *testing.T) {
 func TestWriteTransactionLedgersAfterCommit(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("tx-password")
-	opts.NoLedger = false
 	opts.Ledger = LedgerAll
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "tx.db"), 0o600, opts)
 	require.NoError(t, err)
@@ -375,7 +374,7 @@ func TestWriteTransactionReadsOwnWrites(t *testing.T) {
 
 	// Outside the transaction the index has adopted the staged point without
 	// re-reading the database.
-	col, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	hits, err := col.Search([]float32{0, 1}, nil, 1)
 	require.NoError(t, err)
@@ -390,7 +389,7 @@ func TestReadTransactionVecSnapshot(t *testing.T) {
 	s := mustOpen(t, filepath.Join(t.TempDir(), "tx.db"), "tx-password")
 	defer mustClose(t, s)
 
-	col, err := s.Vector(nil).NewCollection("docs", 2, vector.Cosine, false)
+	col, err := s.Vector().NewCollection("docs", 2, vector.Cosine, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{ID: "p1", Vector: []float32{1, 0}}}))
 	require.NoError(t, col.Flush())
@@ -437,7 +436,7 @@ func TestWriteTransactionFTS(t *testing.T) {
 		return nil
 	}))
 
-	idx, err := s.Search(nil).Open("docs", search.Config{})
+	idx, err := s.Search().Open("docs", search.Config{})
 	require.NoError(t, err)
 	hits, err := idx.Search(ctx, "tempest", 10)
 	require.NoError(t, err)
@@ -456,7 +455,7 @@ func TestWriteTransactionFTS(t *testing.T) {
 	})
 	require.Error(t, err)
 
-	idx, err = s.Search(nil).Open("docs", search.Config{})
+	idx, err = s.Search().Open("docs", search.Config{})
 	require.NoError(t, err)
 	count, err := idx.Count(ctx)
 	require.NoError(t, err)

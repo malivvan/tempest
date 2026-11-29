@@ -35,14 +35,14 @@ func openLedgered(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bdb.Close() })
 
-	rec := ledger.NewRecorder(bdb, priv, "test", "default")
+	rec := ledger.NewRecorder(bdb, priv)
 	st, err := Open(context.Background(), bdb, Config{Ledger: rec})
 	require.NoError(t, err)
 	return st, bdb, pub
 }
 
 func TestLedgerRecordsStructWrites(t *testing.T) {
-	st, bdb, _ := openLedgered(t)
+	st, bdb, pub := openLedgered(t)
 	ctx := context.Background()
 
 	u := ledgerUser{ID: "u1", Name: "alice"}
@@ -52,20 +52,20 @@ func TestLedgerRecordsStructWrites(t *testing.T) {
 	require.NoError(t, st.UpdateField(ctx, &u, "Name", "carol"))
 	require.NoError(t, st.DeleteStruct(ctx, &u))
 
-	res, err := ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return true })
+	res, err := ledger.Verify(bdb, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(4), res.Count)
 }
 
 func TestLedgerRecordsKeyValueWrites(t *testing.T) {
-	st, bdb, _ := openLedgered(t)
+	st, bdb, pub := openLedgered(t)
 	ctx := context.Background()
 
 	require.NoError(t, st.Set(ctx, "cfg", "k", "v"))
 	require.NoError(t, st.SetBytes(ctx, "cfg", "raw", []byte("bytes")))
 	require.NoError(t, st.Delete(ctx, "cfg", "k"))
 
-	res, err := ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return true })
+	res, err := ledger.Verify(bdb, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), res.Count)
 }
@@ -81,7 +81,7 @@ func TestLedgerDisabledRecordsNothing(t *testing.T) {
 	u := ledgerUser{ID: "u1", Name: "alice"}
 	require.NoError(t, st.Save(context.Background(), &u))
 
-	_, err = ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return false })
+	_, err = ledger.Verify(bdb)
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 

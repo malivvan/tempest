@@ -38,11 +38,6 @@ type Config struct {
 	// that has not are both readable while it runs.
 	SecretFallbacks [][]byte
 
-	// SchemaName names the schema this store belongs to. It is part of the
-	// deterministic series-name cipher domain, so two schemas never derive the
-	// same SIV ciphertext. An empty name selects "default".
-	SchemaName string
-
 	// EncryptValues seals point values and series metadata.
 	EncryptValues bool
 
@@ -203,7 +198,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 	state.encNames = cfg.EncryptSeriesNames
 	state.blockDur = cfg.BlockDuration
 	if state.encNames {
-		state.sivInfo = sivInfo(cfg.SchemaName)
+		state.sivInfo = sivInfo()
 		state.siv, err = crypto.NewSIVNameCipher(key, state.sivInfo)
 		if err != nil {
 			return nil, err
@@ -512,12 +507,6 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 	return s, nil
 }
 
-// sivInfo domain-separates the deterministic series-name cipher. It binds the
-// schema so two schemas never derive the same ciphertext for the same name. The
-// cipher itself lives in internal/crypto (SIVNameCipher).
-func sivInfo(schema string) string {
-	if schema == "" {
-		schema = "default"
-	}
-	return "tempest/series/siv/" + schema + "/v1"
-}
+// sivInfo domain-separates the deterministic series-name cipher. The cipher
+// itself lives in internal/crypto (SIVNameCipher).
+func sivInfo() string { return "tempest/series/siv/v1" }

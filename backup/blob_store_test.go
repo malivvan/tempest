@@ -17,13 +17,13 @@ import (
 func newStore(t *testing.T, bucket string) *BlobStore {
 	t.Helper()
 	ctx := context.Background()
-	tempestStore, err := tempest.Open(ctx, filepath.Join(t.TempDir(), "test.db"), 0o600, &tempest.Options{Password: "test-password", NoLedger: true})
+	tempestStore, err := tempest.Open(ctx, filepath.Join(t.TempDir(), "test.db"), 0o600, &tempest.Options{Password: "test-password", Ledger: tempest.LedgerNone})
 	if err != nil {
 		t.Fatalf("tempest.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = tempestStore.Close() })
 
-	return NewBlobStore(tempestStore.Objects(nil), bucket)
+	return NewBlobStore(tempestStore.Objects(), bucket)
 }
 
 func readAll(t *testing.T, s *BlobStore, key string) (string, error) {

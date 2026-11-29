@@ -26,14 +26,14 @@ func openLedgeredStore(t *testing.T) (*Store, *bolt.DB, ed25519.PublicKey) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bdb.Close() })
 
-	rec := ledger.NewRecorder(bdb, priv, "test", "default")
+	rec := ledger.NewRecorder(bdb, priv)
 	store, err := openStore(context.Background(), bdb, []byte(internal.VECTOR), Config{Ledger: rec})
 	require.NoError(t, err)
 	return store, bdb, pub
 }
 
 func TestLedgerRecordsCollectionWrites(t *testing.T) {
-	store, bdb, _ := openLedgeredStore(t)
+	store, bdb, pub := openLedgeredStore(t)
 
 	col, err := store.NewCollection("docs", 3, Cosine, false)
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestLedgerRecordsCollectionWrites(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.DropCollection("docs"))
 
-	res, err := ledger.Verify(bdb, func(ed25519.PublicKey, string) bool { return true })
+	res, err := ledger.Verify(bdb, pub)
 	require.NoError(t, err)
 	// create_collection (EnsureCollection) + save_collection_meta + upsert +
 	// delete + drop_collection.
@@ -57,7 +57,7 @@ func TestLedgerDisabledRecordsNothing(t *testing.T) {
 	require.NoError(t, col.Upsert([]PointStruct{{ID: "a", Vector: []float32{1, 2, 3}}}))
 	require.NoError(t, col.Flush())
 
-	_, err = ledger.Verify(store.db, func(ed25519.PublicKey, string) bool { return false })
+	_, err = ledger.Verify(store.db)
 	require.ErrorIs(t, err, ledger.ErrNoLog)
 }
 

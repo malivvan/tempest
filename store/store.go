@@ -72,10 +72,6 @@ type Config struct {
 	KeyFile string
 	// Mode is the permission for both files. Zero means DefaultMode.
 	Mode os.FileMode
-	// Username names the account to open. Empty selects "default".
-	Username string
-	// Origin is the opaque origin label presented at login.
-	Origin string
 	// Password is an explicit password. When empty it is read from, or created
 	// at, Dir/KeyFile.
 	Password string
@@ -203,76 +199,58 @@ func (m *Manager) Store() *tempest.Store {
 	return m.st
 }
 
-// DefaultSchema returns the default schema, or nil before Open.
-func (m *Manager) DefaultSchema() *tempest.Schema {
+// Record returns the record store, or nil before Open.
+func (m *Manager) Record(path ...string) *record.Store {
 	if st := m.Store(); st != nil {
-		return st.DefaultSchema()
-	}
-	return nil
-}
-
-// Schema returns a granted schema by name.
-func (m *Manager) Schema(name string) (*tempest.Schema, error) {
-	st := m.Store()
-	if st == nil {
-		return nil, tempest.ErrClosed
-	}
-	return st.Schema(name)
-}
-
-// Record returns the record store, or nil before Open. A nil schema selects the
-// default schema.
-func (m *Manager) Record(schema *tempest.Schema) *record.Store {
-	if st := m.Store(); st != nil {
-		return st.Record(schema)
+		return st.Record(path...)
 	}
 	return nil
 }
 
 // Fstree returns the in-database filesystem store, or nil before Open.
-func (m *Manager) Fstree(schema *tempest.Schema) *fstree.Store {
+func (m *Manager) Fstree(path ...string) *fstree.Store {
 	if st := m.Store(); st != nil {
-		return st.Fstree(schema)
+		return st.Fstree(path...)
 	}
 	return nil
 }
 
 // Series returns the time-series store, or nil before Open.
-func (m *Manager) Series(schema *tempest.Schema) *series.Store {
+func (m *Manager) Series(path ...string) *series.Store {
 	if st := m.Store(); st != nil {
-		return st.Series(schema)
+		return st.Series(path...)
 	}
 	return nil
 }
 
 // Vector returns the vector store, or nil before Open.
-func (m *Manager) Vector(schema *tempest.Schema) *vector.Store {
+func (m *Manager) Vector(path ...string) *vector.Store {
 	if st := m.Store(); st != nil {
-		return st.Vector(schema)
+		return st.Vector(path...)
 	}
 	return nil
 }
 
 // Search returns the full-text store, or nil before Open.
-func (m *Manager) Search(schema *tempest.Schema) *search.Store {
+func (m *Manager) Search(path ...string) *search.Store {
 	if st := m.Store(); st != nil {
-		return st.Search(schema)
+		return st.Search(path...)
 	}
 	return nil
 }
 
 // Graphs returns the property-graph store, or nil before Open.
-func (m *Manager) Graphs(schema *tempest.Schema) *graphs.Store {
+func (m *Manager) Graphs(path ...string) *graphs.Store {
 	if st := m.Store(); st != nil {
-		return st.Graphs(schema)
+		return st.Graphs(path...)
 	}
 	return nil
 }
 
 // Objects returns the flat object store, or nil before Open.
-func (m *Manager) Objects(schema *tempest.Schema) *object.Store {
+func (m *Manager) Objects(path ...string) *object.Store {
 	if st := m.Store(); st != nil {
-		return st.Objects(schema)
+		return st.Objects(path...)
 	}
 	return nil
 }
@@ -330,57 +308,57 @@ func Store() *tempest.Store {
 
 // Record returns the process-wide record store, or nil before Open. A nil
 // schema selects the default schema.
-func Record(schema *tempest.Schema) *record.Store {
+func Record(path ...string) *record.Store {
 	if m := Default(); m != nil {
-		return m.Record(schema)
+		return m.Record(path...)
 	}
 	return nil
 }
 
 // Fstree returns the process-wide filesystem store, or nil before Open.
-func Fstree(schema *tempest.Schema) *fstree.Store {
+func Fstree(path ...string) *fstree.Store {
 	if m := Default(); m != nil {
-		return m.Fstree(schema)
+		return m.Fstree(path...)
 	}
 	return nil
 }
 
 // Series returns the process-wide time-series store, or nil before Open.
-func Series(schema *tempest.Schema) *series.Store {
+func Series(path ...string) *series.Store {
 	if m := Default(); m != nil {
-		return m.Series(schema)
+		return m.Series(path...)
 	}
 	return nil
 }
 
 // Vector returns the process-wide vector store, or nil before Open.
-func Vector(schema *tempest.Schema) *vector.Store {
+func Vector(path ...string) *vector.Store {
 	if m := Default(); m != nil {
-		return m.Vector(schema)
+		return m.Vector(path...)
 	}
 	return nil
 }
 
 // Search returns the process-wide full-text store, or nil before Open.
-func Search(schema *tempest.Schema) *search.Store {
+func Search(path ...string) *search.Store {
 	if m := Default(); m != nil {
-		return m.Search(schema)
+		return m.Search(path...)
 	}
 	return nil
 }
 
 // Graphs returns the process-wide property-graph store, or nil before Open.
-func Graphs(schema *tempest.Schema) *graphs.Store {
+func Graphs(path ...string) *graphs.Store {
 	if m := Default(); m != nil {
-		return m.Graphs(schema)
+		return m.Graphs(path...)
 	}
 	return nil
 }
 
 // Objects returns the process-wide object store, or nil before Open.
-func Objects(schema *tempest.Schema) *object.Store {
+func Objects(path ...string) *object.Store {
 	if m := Default(); m != nil {
-		return m.Objects(schema)
+		return m.Objects(path...)
 	}
 	return nil
 }

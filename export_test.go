@@ -32,10 +32,10 @@ func seedExportStore(t *testing.T, store *Store) {
 	t.Helper()
 	ctx := context.Background()
 
-	require.NoError(t, store.Record(nil).Save(ctx, &exportTestRecord{Name: "alice"}))
-	require.NoError(t, store.Record(nil).Save(ctx, &exportTestRecord{Name: "bob"}))
+	require.NoError(t, store.Record().Save(ctx, &exportTestRecord{Name: "alice"}))
+	require.NoError(t, store.Record().Save(ctx, &exportTestRecord{Name: "bob"}))
 
-	vfs, err := store.Fstree(nil).Open("docs")
+	vfs, err := store.Fstree().Open("docs")
 	require.NoError(t, err)
 	require.NoError(t, vfs.MkdirAll("/reports/2026", 0o750))
 	file, err := vfs.OpenFile("/reports/2026/q1.txt", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
@@ -45,7 +45,7 @@ func seedExportStore(t *testing.T, store *Store) {
 	require.NoError(t, file.Close())
 	require.NoError(t, vfs.Symlink("/reports/2026/q1.txt", "/reports/latest"))
 
-	cpu := store.Series(nil).Series("cpu")
+	cpu := store.Series().Series("cpu")
 	require.NotNil(t, cpu)
 	require.NoError(t, cpu.InsertMany(ctx, []series.Point{
 		{Timestamp: 1, Value: 1.5},
@@ -54,7 +54,7 @@ func seedExportStore(t *testing.T, store *Store) {
 	require.NoError(t, cpu.SetLabels(ctx, map[string]string{"host": "a"}))
 	require.NoError(t, cpu.SetRetention(ctx, series.Retention{MaxPoints: 100}))
 
-	col, err := store.Vector(nil).NewCollection("colors", 2, vector.Dot, false)
+	col, err := store.Vector().NewCollection("colors", 2, vector.Dot, false)
 	require.NoError(t, err)
 	require.NoError(t, col.Upsert([]vector.PointStruct{{
 		ID:      "red",
@@ -69,9 +69,9 @@ func verifyExportStore(t *testing.T, store *Store) {
 	ctx := context.Background()
 
 	var rec exportTestRecord
-	require.NoError(t, store.Record(nil).Select(q.Eq("Name", "alice")).First(ctx, &rec))
+	require.NoError(t, store.Record().Select(q.Eq("Name", "alice")).First(ctx, &rec))
 
-	vfs, err := store.Fstree(nil).Open("docs")
+	vfs, err := store.Fstree().Open("docs")
 	require.NoError(t, err)
 	data, err := vfs.ReadFile("/reports/2026/q1.txt")
 	require.NoError(t, err)
@@ -83,7 +83,7 @@ func verifyExportStore(t *testing.T, store *Store) {
 	require.NoError(t, err)
 	require.Equal(t, "/reports/2026/q1.txt", target)
 
-	series := store.Series(nil).Series("cpu")
+	series := store.Series().Series("cpu")
 	points, err := series.Range(ctx, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, points, 2)
@@ -91,7 +91,7 @@ func verifyExportStore(t *testing.T, store *Store) {
 	require.NoError(t, err)
 	require.Equal(t, "a", labels["host"])
 
-	infos, err := store.Series(nil).ListSeries(ctx)
+	infos, err := store.Series().ListSeries(ctx)
 	require.NoError(t, err)
 	found := false
 	for _, seriesInfo := range infos {
@@ -102,7 +102,7 @@ func verifyExportStore(t *testing.T, store *Store) {
 	}
 	require.True(t, found, "series metadata missing")
 
-	loaded, err := store.Vector(nil).LoadCollection("colors")
+	loaded, err := store.Vector().LoadCollection("colors")
 	require.NoError(t, err)
 	point, ok := loaded["red"]
 	require.True(t, ok)
@@ -134,7 +134,7 @@ func TestExportImportMigratesEncryption(t *testing.T) {
 	dir := t.TempDir()
 
 	srcOpts := testOptions("pw")
-	srcOpts.Plaintext = true
+	srcOpts.Encrypt = EncryptNone
 	src, err := Open(ctx, filepath.Join(dir, "source.db"), 0o600, srcOpts)
 	require.NoError(t, err)
 	seedExportStore(t, src)
@@ -216,7 +216,7 @@ func TestImportDryRunValidatesWithoutWriting(t *testing.T) {
 	require.True(t, summary.DryRun)
 	require.Greater(t, summary.Records, int64(0))
 
-	count, err := dst.Record(nil).Select().Count(ctx, &exportTestRecord{})
+	count, err := dst.Record().Select().Count(ctx, &exportTestRecord{})
 	require.NoError(t, err)
 	require.Zero(t, count, "a dry run must not write")
 
@@ -298,7 +298,7 @@ func TestCompactTo(t *testing.T) {
 	seedExportStore(t, src)
 
 	// Delete a record so the compacted fstree has less live data to carry.
-	require.NoError(t, src.Record(nil).DeleteStruct(ctx, &exportTestRecord{ID: 2}))
+	require.NoError(t, src.Record().DeleteStruct(ctx, &exportTestRecord{ID: 2}))
 
 	compacted := filepath.Join(dir, "compacted.db")
 	require.NoError(t, src.CompactTo(ctx, compacted, 0o600))
@@ -310,7 +310,7 @@ func TestCompactTo(t *testing.T) {
 	verifyExportStore(t, restored)
 
 	var gone exportTestRecord
-	require.Error(t, restored.Record(nil).Select(q.Eq("Name", "bob")).First(ctx, &gone))
+	require.Error(t, restored.Record().Select(q.Eq("Name", "bob")).First(ctx, &gone))
 
 	srcInfo, err := os.Stat(filepath.Join(dir, "source.db"))
 	require.NoError(t, err)
@@ -332,25 +332,25 @@ func seedLogicalStores(t *testing.T, store *Store) {
 	t.Helper()
 	ctx := context.Background()
 
-	words, err := store.Search(nil).Open("words", search.Config{})
+	words, err := store.Search().Open("words", search.Config{})
 	require.NoError(t, err)
 	require.NoError(t, words.Upsert(ctx, "d1", "alpha beta"))
 	require.NoError(t, words.Upsert(ctx, "d2", "beta gamma"))
 
-	cjk, err := store.Search(nil).Open("cjk", search.Config{Tokenizer: search.WordsWithCJK()})
+	cjk, err := store.Search().Open("cjk", search.Config{Tokenizer: search.WordsWithCJK()})
 	require.NoError(t, err)
 	require.NoError(t, cjk.Upsert(ctx, "c1", "世界 和平"))
 
-	g, err := store.Graphs(nil).Open("social")
+	g, err := store.Graphs().Open("social")
 	require.NoError(t, err)
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person", Content: "alice"}))
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "b", Type: "person", Content: "bob"}))
 	require.NoError(t, g.UpsertEdge(ctx, &graphs.Edge{ID: "e1", From: "a", To: "b", Type: "knows"}))
 
-	_, err = store.Objects(nil).Put(ctx, "tenant-a", "reports/q3.pdf",
+	_, err = store.Objects().Put(ctx, "tenant-a", "reports/q3.pdf",
 		strings.NewReader("quarter three"), 13, "application/pdf")
 	require.NoError(t, err)
-	_, err = store.Objects(nil).Put(ctx, "tenant-b", "notes.txt",
+	_, err = store.Objects().Put(ctx, "tenant-b", "notes.txt",
 		strings.NewReader("hello"), 5, "text/plain")
 	require.NoError(t, err)
 }
@@ -359,7 +359,7 @@ func verifyLogicalStores(t *testing.T, store *Store) {
 	t.Helper()
 	ctx := context.Background()
 
-	words, err := store.Search(nil).Open("words", search.Config{})
+	words, err := store.Search().Open("words", search.Config{})
 	require.NoError(t, err)
 	count, err := words.Count(ctx)
 	require.NoError(t, err)
@@ -368,14 +368,14 @@ func verifyLogicalStores(t *testing.T, store *Store) {
 	require.NoError(t, err)
 	require.Len(t, hits, 2)
 
-	cjk, err := store.Search(nil).Open("cjk", search.Config{Tokenizer: search.WordsWithCJK()})
+	cjk, err := store.Search().Open("cjk", search.Config{Tokenizer: search.WordsWithCJK()})
 	require.NoError(t, err)
 	hits, err = cjk.Search(ctx, "世界", 0)
 	require.NoError(t, err)
 	require.Len(t, hits, 1)
 	require.Equal(t, "c1", hits[0].ID)
 
-	g, err := store.Graphs(nil).Open("social")
+	g, err := store.Graphs().Open("social")
 	require.NoError(t, err)
 	nodes, err := g.GetAllNodes(ctx, nil)
 	require.NoError(t, err)
@@ -385,14 +385,14 @@ func verifyLogicalStores(t *testing.T, store *Store) {
 	require.Len(t, edges, 1)
 	require.Equal(t, "knows", edges[0].Type)
 
-	data, err := store.Objects(nil).ReadAll(ctx, "tenant-a", "reports/q3.pdf")
+	data, err := store.Objects().ReadAll(ctx, "tenant-a", "reports/q3.pdf")
 	require.NoError(t, err)
 	require.Equal(t, "quarter three", string(data))
-	data, err = store.Objects(nil).ReadAll(ctx, "tenant-b", "notes.txt")
+	data, err = store.Objects().ReadAll(ctx, "tenant-b", "notes.txt")
 	require.NoError(t, err)
 	require.Equal(t, "hello", string(data))
 
-	buckets, err := store.Objects(nil).Buckets(ctx)
+	buckets, err := store.Objects().Buckets(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []string{"tenant-a", "tenant-b"}, buckets)
 }
@@ -402,7 +402,7 @@ func TestExportImportSearch(t *testing.T) {
 	dir := t.TempDir()
 
 	srcOpts := testOptions("pw")
-	srcOpts.Plaintext = true
+	srcOpts.Encrypt = EncryptNone
 	src, err := Open(ctx, filepath.Join(dir, "source.db"), 0o600, srcOpts)
 	require.NoError(t, err)
 	seedLogicalStores(t, src)
@@ -425,7 +425,7 @@ func TestExportImportGraphsLiveOnly(t *testing.T) {
 	dir := t.TempDir()
 	src := mustOpen(t, filepath.Join(dir, "source.db"), "pw")
 
-	g, err := src.Graphs(nil).Open("social")
+	g, err := src.Graphs().Open("social")
 	require.NoError(t, err)
 	// Two upserts close a version of node "a"; only the live record is exported.
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person", Content: "alice"}))
@@ -442,7 +442,7 @@ func TestExportImportGraphsLiveOnly(t *testing.T) {
 	_, err = Import(ctx, dst, bytes.NewReader(buf.Bytes()), ImportOptions{})
 	require.NoError(t, err)
 
-	imported, err := dst.Graphs(nil).Open("social")
+	imported, err := dst.Graphs().Open("social")
 	require.NoError(t, err)
 	node, err := imported.GetNode(ctx, "a")
 	require.NoError(t, err)
@@ -457,9 +457,9 @@ func TestExportImportObjects(t *testing.T) {
 	dir := t.TempDir()
 	src := mustOpen(t, filepath.Join(dir, "source.db"), "pw")
 
-	_, err := src.Objects(nil).Put(ctx, "tenant", "a/b.bin", strings.NewReader("payload"), 7, "")
+	_, err := src.Objects().Put(ctx, "tenant", "a/b.bin", strings.NewReader("payload"), 7, "")
 	require.NoError(t, err)
-	info, ok, err := src.Objects(nil).Stat(ctx, "tenant", "a/b.bin")
+	info, ok, err := src.Objects().Stat(ctx, "tenant", "a/b.bin")
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -473,11 +473,11 @@ func TestExportImportObjects(t *testing.T) {
 	_, err = Import(ctx, dst, bytes.NewReader(buf.Bytes()), ImportOptions{})
 	require.NoError(t, err)
 
-	got, ok, err := dst.Objects(nil).Stat(ctx, "tenant", "a/b.bin")
+	got, ok, err := dst.Objects().Stat(ctx, "tenant", "a/b.bin")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, info.ETag, got.ETag)
-	data, err := dst.Objects(nil).ReadAll(ctx, "tenant", "a/b.bin")
+	data, err := dst.Objects().ReadAll(ctx, "tenant", "a/b.bin")
 	require.NoError(t, err)
 	require.Equal(t, "payload", string(data))
 }
@@ -488,7 +488,7 @@ func TestExportImportAllStores(t *testing.T) {
 
 	// plaintext -> encrypted
 	srcOpts := testOptions("pw")
-	srcOpts.Plaintext = true
+	srcOpts.Encrypt = EncryptNone
 	src, err := Open(ctx, filepath.Join(dir, "source.db"), 0o600, srcOpts)
 	require.NoError(t, err)
 	seedExportStore(t, src)
@@ -512,7 +512,7 @@ func TestExportImportAllStores(t *testing.T) {
 	require.NoError(t, encrypted.Close())
 
 	plainOpts := testOptions("pw")
-	plainOpts.Plaintext = true
+	plainOpts.Encrypt = EncryptNone
 	plain, err := Open(ctx, filepath.Join(dir, "plain.db"), 0o600, plainOpts)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, plain.Close()) }()
@@ -527,7 +527,7 @@ func TestImportSearchCustomTokenizerFails(t *testing.T) {
 	dir := t.TempDir()
 	src := mustOpen(t, filepath.Join(dir, "source.db"), "pw")
 
-	idx, err := src.Search(nil).Open("custom", search.Config{Tokenizer: testCustomTokenizer{}})
+	idx, err := src.Search().Open("custom", search.Config{Tokenizer: testCustomTokenizer{}})
 	require.NoError(t, err)
 	require.NoError(t, idx.Upsert(ctx, "d1", "one two"))
 
@@ -544,7 +544,7 @@ func TestImportSearchCustomTokenizerFails(t *testing.T) {
 
 	_, err = Import(ctx, dst, bytes.NewReader(buf.Bytes()), ImportOptions{SearchTokenizer: testCustomTokenizer{}})
 	require.NoError(t, err)
-	imported, err := dst.Search(nil).Open("custom", search.Config{Tokenizer: testCustomTokenizer{}})
+	imported, err := dst.Search().Open("custom", search.Config{Tokenizer: testCustomTokenizer{}})
 	require.NoError(t, err)
 	count, err := imported.Count(ctx)
 	require.NoError(t, err)
@@ -709,10 +709,10 @@ func TestExportSelectorFiltersRecords(t *testing.T) {
 	_, err = Import(ctx, dst, bytes.NewReader(buf.Bytes()), ImportOptions{RecordTypes: []any{&exportTestRecord{}}})
 	require.NoError(t, err)
 
-	points, err := dst.Series(nil).Series("cpu").Range(ctx, 0, 10)
+	points, err := dst.Series().Series("cpu").Range(ctx, 0, 10)
 	require.NoError(t, err)
 	require.Empty(t, points, "selected-out records must not be exported")
-	labels, err := dst.Series(nil).Series("cpu").Labels(ctx)
+	labels, err := dst.Series().Series("cpu").Labels(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "a", labels["host"], "unselected records still export")
 
@@ -736,7 +736,7 @@ func mustOpenLedgerd(t *testing.T, path, password string) *Store {
 	t.Helper()
 	store, err := Open(context.Background(), path, 0o600, &Options{
 		Password:   password,
-		Plaintext:  true,
+		Encrypt:    EncryptNone,
 		KDFTime:    FastKDFTime,
 		KDFMemory:  FastKDFMemory,
 		KDFThreads: FastKDFThreads,
@@ -846,16 +846,16 @@ func TestSelectiveExportReproduces(t *testing.T) {
 
 	// The selection reproduces exactly: everything but the points is there.
 	var rec exportTestRecord
-	require.NoError(t, dst.Record(nil).Select(q.Eq("Name", "alice")).First(ctx, &rec))
-	vfs, err := dst.Fstree(nil).Open("docs")
+	require.NoError(t, dst.Record().Select(q.Eq("Name", "alice")).First(ctx, &rec))
+	vfs, err := dst.Fstree().Open("docs")
 	require.NoError(t, err)
 	data, err := vfs.ReadFile("/reports/2026/q1.txt")
 	require.NoError(t, err)
 	require.Equal(t, "first quarter", string(data))
-	points, err := dst.Series(nil).Series("cpu").Range(ctx, 0, 10)
+	points, err := dst.Series().Series("cpu").Range(ctx, 0, 10)
 	require.NoError(t, err)
 	require.Empty(t, points, "the selector excluded the points")
-	labels, err := dst.Series(nil).Series("cpu").Labels(ctx)
+	labels, err := dst.Series().Series("cpu").Labels(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "a", labels["host"])
 }
@@ -865,7 +865,7 @@ func TestExportImportEvents(t *testing.T) {
 	src := mustOpen(t, filepath.Join(t.TempDir(), "source.db"), "pw")
 	defer func() { require.NoError(t, src.Close()) }()
 
-	logs := src.Events(nil).Stream("events")
+	logs := src.Events().Stream("events")
 	for i := 0; i < 3; i++ {
 		_, err := logs.Append(ctx, []byte(fmt.Sprintf("payload-%d", i)), eventstore.AppendOptions{Kind: "created", Key: "invoice"})
 		require.NoError(t, err)
@@ -883,7 +883,7 @@ func TestExportImportEvents(t *testing.T) {
 	require.Equal(t, summary.Records, imported.Records)
 
 	// Entries replay in sequence order, so the destination reproduces the log.
-	entries, err := dst.Events(nil).Stream("events").Read(ctx, 0, 0)
+	entries, err := dst.Events().Stream("events").Read(ctx, 0, 0)
 	require.NoError(t, err)
 	require.Len(t, entries, 3)
 	for i, entry := range entries {

@@ -42,11 +42,6 @@ type Config struct {
 	// that has not are both readable while it runs.
 	SecretFallbacks [][]byte
 
-	// SchemaName names the schema this store belongs to. It is part of the
-	// deterministic name-cipher domain, so two schemas can never derive the
-	// same SIV ciphertext. An empty name selects "default".
-	SchemaName string
-
 	// EncryptPoints seals point blobs (vectors, payloads and quantized vectors)
 	// and collection metadata.
 	EncryptPoints bool
@@ -476,7 +471,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 	if state.encIDs || state.encNames {
 		state.sivs = make(map[string]*crypto.SIVNameCipher, 2)
 		for _, domain := range []string{keyDomainID, keyDomainName} {
-			cipher, err := newNameCipher(key, domain, cfg.SchemaName)
+			cipher, err := newNameCipher(key, domain)
 			if err != nil {
 				return nil, err
 			}
@@ -487,12 +482,9 @@ func resolveConfig(cfg Config) (*encState, error) {
 	return state, nil
 }
 
-// newNameCipher derives the deterministic name cipher for one schema and domain.
-func newNameCipher(masterKey []byte, domain, schema string) (*crypto.SIVNameCipher, error) {
-	if schema == "" {
-		schema = "default"
-	}
-	return crypto.NewSIVNameCipher(masterKey, "tempest/vector/siv/"+schema+"/"+domain+"/v1")
+// newNameCipher derives the deterministic name cipher for one domain.
+func newNameCipher(masterKey []byte, domain string) (*crypto.SIVNameCipher, error) {
+	return crypto.NewSIVNameCipher(masterKey, "tempest/vector/siv/"+domain+"/v1")
 }
 
 // sealBytes seals a point blob or metadata payload. With no encryption

@@ -339,7 +339,7 @@ func (im *importer) applyDBRecord(rec exportRecord) error {
 	if im.dryRun {
 		return nil
 	}
-	return im.dest.Record(nil).Save(im.ctx, ptr)
+	return im.dest.Record().Save(im.ctx, ptr)
 }
 
 func (im *importer) fsFor(name string) (*fstree.FS, error) {
@@ -349,7 +349,7 @@ func (im *importer) fsFor(name string) (*fstree.FS, error) {
 	if filesystem, ok := im.fsystems[name]; ok {
 		return filesystem, nil
 	}
-	filesystem, err := im.dest.Fstree(nil).Open(name)
+	filesystem, err := im.dest.Fstree().Open(name)
 	if err != nil {
 		return nil, fmt.Errorf("tempest: import fs %q: %w", name, err)
 	}
@@ -434,7 +434,7 @@ func (im *importer) applyTSPoints(rec exportRecord) error {
 	if im.dryRun {
 		return nil
 	}
-	if err := im.dest.Series(nil).Series(rec.Container).InsertMany(im.ctx, rec.Points); err != nil {
+	if err := im.dest.Series().Series(rec.Container).InsertMany(im.ctx, rec.Points); err != nil {
 		return fmt.Errorf("tempest: import series %q: %w", rec.Container, err)
 	}
 	return nil
@@ -447,7 +447,7 @@ func (im *importer) applyTSLabels(rec exportRecord) error {
 	if im.dryRun {
 		return nil
 	}
-	if err := im.dest.Series(nil).Series(rec.Container).SetLabels(im.ctx, rec.Labels); err != nil {
+	if err := im.dest.Series().Series(rec.Container).SetLabels(im.ctx, rec.Labels); err != nil {
 		return fmt.Errorf("tempest: import series %q: %w", rec.Container, err)
 	}
 	return nil
@@ -461,7 +461,7 @@ func (im *importer) applyTSRetention(rec exportRecord) error {
 		return nil
 	}
 	retention := series.Retention{MaxAge: time.Duration(rec.MaxAge), MaxPoints: rec.MaxPoints}
-	if err := im.dest.Series(nil).Series(rec.Container).SetRetention(im.ctx, retention); err != nil {
+	if err := im.dest.Series().Series(rec.Container).SetRetention(im.ctx, retention); err != nil {
 		return fmt.Errorf("tempest: import series %q: %w", rec.Container, err)
 	}
 	return nil
@@ -483,7 +483,7 @@ func (im *importer) applyVecCollection(rec exportRecord) error {
 	if im.dryRun {
 		return nil
 	}
-	collection, err := im.dest.Vector(nil).NewCollectionWithOptions(options)
+	collection, err := im.dest.Vector().NewCollectionWithOptions(options)
 	if err != nil {
 		return fmt.Errorf("tempest: import collection %q: %w", rec.Container, err)
 	}
@@ -527,7 +527,7 @@ func (im *importer) finish() error {
 		}
 	}
 	for name, meta := range im.indexMeta {
-		if err := im.dest.Search(nil).RestoreIndex(im.ctx, name, search.Config{
+		if err := im.dest.Search().RestoreIndex(im.ctx, name, search.Config{
 			Tokenizer: im.opts.SearchTokenizer,
 		}, meta, im.indexDocs[name], im.indexTerms[name]); err != nil {
 			return fmt.Errorf("tempest: import search %q: %w", name, err)
@@ -591,7 +591,7 @@ func (im *importer) applyGraphDocument(rec exportRecord) error {
 	if im.dryRun {
 		return nil
 	}
-	g, err := im.dest.Graphs(nil).Open(rec.Name)
+	g, err := im.dest.Graphs().Open(rec.Name)
 	if err != nil {
 		return fmt.Errorf("tempest: import graph %q: %w", rec.Name, err)
 	}
@@ -613,7 +613,7 @@ func (im *importer) applyObject(rec exportRecord) error {
 	if im.dryRun {
 		return nil
 	}
-	if _, err := im.dest.Objects(nil).Put(im.ctx, rec.Bucket, rec.Key, bytes.NewReader(rec.Data), int64(len(rec.Data)), ""); err != nil {
+	if _, err := im.dest.Objects().Put(im.ctx, rec.Bucket, rec.Key, bytes.NewReader(rec.Data), int64(len(rec.Data)), ""); err != nil {
 		return fmt.Errorf("tempest: import object %q/%q: %w", rec.Bucket, rec.Key, err)
 	}
 	return nil
@@ -673,7 +673,7 @@ func (im *importer) applyEventEntry(rec exportRecord) error {
 	if im.dryRun {
 		return nil
 	}
-	_, err := im.dest.Events(nil).Stream(rec.Container).Append(im.ctx, rec.Data, eventstore.AppendOptions{
+	_, err := im.dest.Events().Stream(rec.Container).Append(im.ctx, rec.Data, eventstore.AppendOptions{
 		Kind: rec.Type,
 		Key:  rec.Key,
 		At:   rec.Atime,

@@ -14,7 +14,7 @@ import (
 )
 
 func TestSIVNameEncryption(t *testing.T) {
-	engine, err := crypto.NewSIVNameCipher(testKey(1), sivInfo(""))
+	engine, err := crypto.NewSIVNameCipher(testKey(1), sivInfo())
 	require.NoError(t, err)
 
 	first, err := engine.SealName([]byte("cpu"))
@@ -33,7 +33,7 @@ func TestSIVNameEncryption(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cpu", string(name))
 
-	_, err = crypto.NewSIVNameCipher(make([]byte, 16), sivInfo(""))
+	_, err = crypto.NewSIVNameCipher(make([]byte, 16), sivInfo())
 	require.ErrorIs(t, err, ErrInvalidKey)
 
 	bad := append([]byte(nil), first...)

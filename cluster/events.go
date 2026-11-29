@@ -75,10 +75,10 @@ func (l *Events) Trim(name string, before uint64) (int, error) {
 
 func (f *fsm) applyEventAppend(ctx context.Context, a eventAppendArg) any {
 	st := f.node.storeHandle()
-	if st == nil || st.Events(nil) == nil {
+	if st == nil || st.Events() == nil {
 		return ErrClosed
 	}
-	seq, err := st.Events(nil).Stream(a.Name).Append(ctx, a.Payload, eventstore.AppendOptions{
+	seq, err := st.Events().Stream(a.Name).Append(ctx, a.Payload, eventstore.AppendOptions{
 		Kind: a.Kind,
 		Key:  a.Key,
 		At:   time.Unix(0, a.At).UTC(),
@@ -91,10 +91,10 @@ func (f *fsm) applyEventAppend(ctx context.Context, a eventAppendArg) any {
 
 func (f *fsm) applyEventTrim(ctx context.Context, a eventTrimArg) any {
 	st := f.node.storeHandle()
-	if st == nil || st.Events(nil) == nil {
+	if st == nil || st.Events() == nil {
 		return ErrClosed
 	}
-	removed, err := st.Events(nil).Stream(a.Name).Trim(ctx, a.Before)
+	removed, err := st.Events().Stream(a.Name).Trim(ctx, a.Before)
 	if err != nil {
 		return err
 	}

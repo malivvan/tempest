@@ -12,12 +12,12 @@ import (
 func newStore(t *testing.T) *vector.Store {
 	t.Helper()
 	st, err := tempest.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"), 0o600,
-		&tempest.Options{Password: "test-password", NoLedger: true})
+		&tempest.Options{Password: "test-password", Ledger: tempest.LedgerNone})
 	if err != nil {
 		t.Fatalf("tempest.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return st.Vector(nil)
+	return st.Vector()
 }
 
 func newIndex(t *testing.T, name string) *Index {
@@ -223,11 +223,11 @@ func TestReopenAfterCloseStillSearches(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "reopen.db")
 
-	st1, err := tempest.Open(t.Context(), path, 0o600, &tempest.Options{Password: "pw", NoLedger: true})
+	st1, err := tempest.Open(t.Context(), path, 0o600, &tempest.Options{Password: "pw", Ledger: tempest.LedgerNone})
 	if err != nil {
 		t.Fatalf("tempest.Open: %v", err)
 	}
-	idx1, err := Open(st1.Vector(nil), "persist")
+	idx1, err := Open(st1.Vector(), "persist")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -241,13 +241,13 @@ func TestReopenAfterCloseStillSearches(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	st2, err := tempest.Open(t.Context(), path, 0o600, &tempest.Options{Password: "pw", NoLedger: true})
+	st2, err := tempest.Open(t.Context(), path, 0o600, &tempest.Options{Password: "pw", Ledger: tempest.LedgerNone})
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	t.Cleanup(func() { _ = st2.Close() })
 
-	idx2, err := Open(st2.Vector(nil), "persist")
+	idx2, err := Open(st2.Vector(), "persist")
 	if err != nil {
 		t.Fatalf("Open after reopen: %v", err)
 	}

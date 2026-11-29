@@ -16,9 +16,9 @@ store write ──commit──▶ ledger.Record(Entry)
                     PrevHash = SHA-256(encode(prev)) ───────┘
 ```
 
-- **Authenticity.** Each event names the account, its Ed25519 identity and the
-  schema, and is signed with that account identity. An event cannot be forged or
-  silently altered without the key.
+- **Authenticity.** Each event names its store, operation and entity, and is
+  signed with the store's ledger identity. An event cannot be forged or silently
+  altered without the key.
 - **Interior integrity.** Every event carries `PrevHash`, the SHA-256 of the
   previous encoded event. Deleting, reordering or inserting an interior event
   breaks a hash and fails verification.
@@ -54,7 +54,7 @@ log.Printf("ledger: %d events, tip %x", res.Count, res.Tip)
 
 | Flag | Records |
 |------|---------|
-| `LedgerNone` | nothing (set `Options.NoLedger`) |
+| `LedgerNone` | nothing (the maximum `uint16`) |
 | `LedgerRecord` | `record` writes |
 | `LedgerFSTree` | `fstree` writes |
 | `LedgerSeries` | `series` writes |
@@ -117,18 +117,16 @@ has committed, never inside a store transaction.
 
 ## Identity and authorization
 
-Events are signed with the authenticated account's identity key, derived from
-the password at the SLIP-0010 hardened path `m/0'`. The password never touches
-the ledger: `system.Authenticate` unwraps the master and the session hands the
-identity key to the recorder.
+Events are signed with the store's ledger identity, a SLIP-0010 Ed25519 key at
+the hardened path `m/0'` derived from the store seed. The password never touches
+the ledger: `system.DeriveStoreSeed` produces the seed and `ledger.DeriveKey`
+produces the identity the recorder signs with.
 
-Each event carries the account name, the signing identity and the schema.
-`Verify` first asks an `Authorizer` whether that identity may write the event's
-schema (the root builds it from the verified grant records, including the
-identities an account used before a password change), then checks the signature
-against the identity the event names. A revoked write grant therefore makes the
-trail unverifiable for that identity, and a signature from another key fails
-even when it is authorized.
+`Verify` is given the identities it accepts and checks each event against them
+before it checks the signature. The root accepts the current identity plus the
+ones a previous password left in the header's `PreviousIdentities`, so a
+password change does not invalidate history. A signature from another key fails
+even when its identity is accepted.
 
 ## What is recorded
 

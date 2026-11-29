@@ -101,7 +101,7 @@ func (f *fsm) applyGraphCreate(ctx context.Context, a graphNameArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	_, err := st.Graphs(nil).Open(a.Name)
+	_, err := st.Graphs().Open(a.Name)
 	return err
 }
 
@@ -110,7 +110,7 @@ func (f *fsm) applyGraphDrop(ctx context.Context, a graphNameArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	return st.Graphs(nil).Drop(ctx, a.Name)
+	return st.Graphs().Drop(ctx, a.Name)
 }
 
 func (f *fsm) applyGraphUpsertNode(ctx context.Context, a graphNodeArg) any {
@@ -118,7 +118,7 @@ func (f *fsm) applyGraphUpsertNode(ctx context.Context, a graphNodeArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	g, err := st.Graphs(nil).Open(a.Name)
+	g, err := st.Graphs().Open(a.Name)
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func (f *fsm) applyGraphDeleteNode(ctx context.Context, a graphNodeIDArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	g, err := st.Graphs(nil).Open(a.Name)
+	g, err := st.Graphs().Open(a.Name)
 	if err != nil {
 		return err
 	}
@@ -142,7 +142,7 @@ func (f *fsm) applyGraphUpsertEdge(ctx context.Context, a graphEdgeArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	g, err := st.Graphs(nil).Open(a.Name)
+	g, err := st.Graphs().Open(a.Name)
 	if err != nil {
 		return err
 	}
@@ -154,7 +154,7 @@ func (f *fsm) applyGraphDeleteEdge(ctx context.Context, a graphEdgeIDArg) any {
 	if st == nil {
 		return ErrClosed
 	}
-	g, err := st.Graphs(nil).Open(a.Name)
+	g, err := st.Graphs().Open(a.Name)
 	if err != nil {
 		return err
 	}

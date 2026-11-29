@@ -10,14 +10,14 @@ separate `docs/` tree.
 
 | Package | Responsibility |
 |---------|----------------|
-| `github.com/malivvan/tempest` | Opens one bbolt file through an account, holds the master key, and exposes every schema through `Record(schema)`, `Fstree(schema)`, `Series(schema)`, `Vector(schema)`, `Search(schema)`, `Graphs(schema)`, `Objects(schema)`, `Events(schema)`, `Queues(schema)`, `Flags()` and `Meta()`. A nil schema selects the default; `CreateSchema`/`Schema`/`Schemas` manage namespaces. `HybridSearch` fuses the full-text and vector arms; `RegisterLink`/`Forget`/`Orphans` erase an entity across linked stores; `Stats`/`CheckQuota` report usage and check an opt-in byte quota. It also carries the retrieval helpers that are not a store: the rank fusion (`Fusion`, `Fuse`, `RRF`, `Weighted`) and the text splitter (`Split`, `WithProvenance`, `WindowFilter`, `ChunkOptions`). |
+| `github.com/malivvan/tempest` | Opens one bbolt file behind one optional password and the header secret, holds the store seed, and exposes `Record(path…)`, `Fstree(path…)`, `Series(path…)`, `Vector(path…)`, `Search(path…)`, `Graphs(path…)`, `Objects(path…)`, `Events()`, `Queues()`, `Flags()`, `LedgerFlags()` and `Meta()`. Extra path segments select a rooted view of an already-open store. `Rotate` adds, changes or removes the password. `HybridSearch` fuses the full-text and vector arms; `RegisterLink`/`Forget`/`Orphans` erase an entity across linked stores; `Stats`/`CheckQuota` report usage and check an opt-in byte quota. It also carries the retrieval helpers that are not a store: the rank fusion (`Fusion`, `Fuse`, `RRF`, `Weighted`) and the text splitter (`Split`, `WithProvenance`, `WindowFilter`, `ChunkOptions`). |
 | `.../store/record` | Struct-to-bucket mapping, indexes, matchers, managed transactions, key/value access, codecs. |
 | `.../store/fstree` | Named file systems implementing the `absfs` interfaces, with symlinks, snapshots, inode cache and chunked content. It also carries the content backends: `OSFS` (local disk), `HTTPFS` (serve over HTTP) and `S3FS` (S3-compatible object storage), all in-package. |
 | `.../store/series` | Named time series with ordered scans, aggregation, labels and retention. |
 | `.../store/vector` | Vector collections with Flat/HNSW indexes, payload filters and quantization. |
 | `.../store/search` | Full-text indexes: BM25 ranking, word and CJK tokenizers, posting lists and corpus statistics. |
 | `.../store/graphs` | Bitemporal property-graph store and the reusable graph core: `Store` keeps node/edge records and closed versions in its own root bucket, while `Graph` (also runnable over `record` for the legacy layout) provides adjacency, traversal, counts, history/as-of/diff/purge, schema validation, PPR/community/degree/weighted-path analytics and JSON interchange. |
-| `.../store/system` | Identity layer: plaintext header, account and grant registries, schema registry, master key, KDF settings, per-store flag vocabulary and schema key derivation. |
+| `.../store/system` | The plaintext header (store secret, optional Argon2id settings, canary, previous ledger identities), the rotation checkpoint, the per-store flag vocabulary and the derivation of every per-store key from the store seed. |
 | `.../store` | Process-wide database manager: resolves a directory, reads or creates the password file (published atomically by link, `O_EXCL` fallback, mode 0600, never logged), and opens one handle. It sits next to the sub-store packages it opens. |
 | `.../store/vector/hnsw` | The vendored HNSW graph implementation used by `vector`. |
 | `.../store/vector/hnsw/heap` | The heap used on the HNSW search hot path. |
@@ -52,7 +52,7 @@ and `blake2b` sub-packages). Do not nest a helper inside `store/` again.
 The root package creates one bbolt database with this top-level shape:
 
 ```text
-system/                    header, accounts, grants and schema registry
+system/                    header and rotation checkpoint
 record/                    record store root bucket
 fstree/                    fstree store root bucket
 series/                    series store root bucket
@@ -74,11 +74,11 @@ directly. The store packages own no root name of their own. The no-argument
 accessors use these buckets; passing explicit path segments selects a different
 root.
 
-`system/header` is the only record that must be read before any key exists: it
-names the default schema and the administrator public key. The account and
-schema registries (`system/accounts`, `system/grants`, `system/schemas`) are
-sealed with the master key. See [Encryption internals](#encryption-internals)
-for the key pipeline.
+`system/header` is the only record that must be read before any key exists: the
+unencrypted secret, the optional Argon2id settings and the sealed canary, all in
+one plaintext record. `system/pending_rotation` appears only while a password
+change is in flight. See [Encryption internals](#encryption-internals) for the
+key pipeline.
 
 Each sub-store is opened under its own root bucket, so names cannot collide
 with application buckets. A store used directly can choose any root path, or
@@ -164,39 +164,32 @@ forbidden, so a scoped store cannot be used to probe another scope's IDs. Search
 and object do the same (`ErrNotFound`/`os.ErrNotExist`). The predicate is shared
 by every store, so one `scope.With` context drives a cross-store write.
 
-### Schemas, accounts and crypto-shredding
+### Header, secret and password
 
-A schema is a key domain and a namespace inside one database: its own random
-32-byte seed, its own per-store keys derived from that seed, and an optional
-bucket path. Partitions are gone; a schema with a path is the same mechanism.
+A database has one unencrypted header and no credential records. Every
+per-store key derives from one 32-byte store seed, and the seed derives from
+the header secret plus, when a password is set, the Argon2id-derived password
+key.
 
 ```text
-system/header                 plaintext: magic TEMP | version | default schema
-                              | administrator public key
-system/accounts/<username>    plaintext head (salt, KDF costs, identity,
-                              origin rules) + KEK-wrapped master key
-system/grants/<username>      master-sealed, administrator-signed grant record
-system/schemas/<name>         master-sealed: wrapped seed, attestation key, path
+system/header              plaintext: magic TEMP | version | flags | secret(32)
+                           | salt + KDF costs (when a password is set)
+                           | sealed canary | previous ledger identities
+system/pending_rotation    only while a password change is in flight
 ```
 
-- `tempest.Open` bootstraps the first account when the database has no header:
-  it generates the master key, creates the default schema, creates the owner
-  account and signs its grants. An existing database authenticates the account
-  and unwraps the master key from its record.
-- `Stores hold schema-derived keys. `Store.Record(schema)` and the other
-  accessors open that schema's sub-stores lazily; `nil` selects the default.
-  `Store.Schema(name)`, `Store.Schemas()` and `Store.CreateSchema(name, path…)`
-  expose the registry. A schema's data lives under its path, or under the
-  conventional roots when it has none.
-- Grants are one record per account, sealed with the master and signed by the
-  administrator identity key. `Session.CanRead`/`CanWrite` consult them, and
-  the ledger verifier treats a write grant as a requirement.
-- Crypto-shredding is `system.DropSchema(name, shred: true)`: it destroys the
-  wrapped seed and keeps a tombstone that refuses the name. Without `shred` the
-  record is deleted and the name may be reused; the caller removes the data.
-- A schema seed is the input to `system.DeriveFromSeed`, so destroying it makes
-  every value written under the schema permanently unreadable while the bytes
-  stay on disk.
+- `tempest.Open` creates the header when the database has none: it generates a
+  random secret, stores the Argon2id settings when `Options.Password` is set,
+  seals the canary with the derived seed and writes the record. An existing
+  database derives the seed from its header and verifies the canary, so a wrong
+  password fails with `ErrInvalidPassword`.
+- There is no username and no account record. A store has exactly one password,
+  and it is optional: without one the seed derives from the public secret alone,
+  which is obfuscation rather than confidentiality. A password can be added,
+  changed or removed later with `Store.Rotate`.
+- Every sub-store still receives its own derived key, so a compromised store key
+  does not open another store. `Store.Flags()` reports the encryption selection
+  in the `EncryptAll`/`EncryptNone` vocabulary `Options.Encrypt` accepts.
 
 ### fstree layout
 
@@ -1050,37 +1043,37 @@ implementation contracts that must not drift.
 
 ### Key derivation
 
-A tempest password never reaches the database, and no single password opens a
-database. The hierarchy is:
+A tempest password never reaches the database, and a store without one derives
+everything from the public header secret. The hierarchy is:
 
 ```text
-account password
-   │  Argon2id(account salt, cost)
+optional password
+   │  Argon2id(header salt, stored costs)
    ▼
-account seed
-   ├── SLIP-0021 tempest/account/kek/v1  → KEK (wraps the master key)
-   └── SLIP-10  m/0'                     → account ed25519 identity
-
-master key M (random 32 B, once per database)
-   ├── XChaCha20(M, schema seed)         → every schema's wrapped seed
-   └── XChaCha20(KEK, M)                 → each account's wrapped master
-
-schema seed (random 32 B)
+password key
+   │                                   (empty when the store has no password)
+   ▼
+header secret (random 32 B, plaintext, once per database)
+   │  HKDF-SHA256(secret, salt = password key)
+   ▼
+store seed (32 B)
    └── system.DeriveFromSeed
         ├── SLIP-0021 tempest/<store>/v1 → per-store AEAD key
-        └── SLIP-10  m/0'…m/7'           → per-store signing keys and the
-                                           m/7' schema attestation key
+        └── SLIP-10  m/0'                → the ledger identity
 ```
 
-- The salt and cost parameters of each account are stored in that account's
-  plaintext head, since they are needed before the KEK exists.
-- A wrong password fails the XChaCha20 open of the wrapped master with
-  `crypto.ErrAuthFailed`, so authentication and decryption are one operation.
-  An unknown username runs the same KDF and a failing open, so the two cases
-  are indistinguishable.
-- Deterministic AES-SIV domains bind the schema, the store and the sub-domain:
-  `tempest/<store>/siv/<schema>/<domain>/v1`. Two schemas can never derive the
-  same name ciphertext.
+- `system.DeriveStoreSeed` is the only place the two inputs meet. It is the
+  only derivation that changes when the password changes, which is why a
+  password change re-derives every store key.
+- The header's salt and cost parameters are public: they are needed before the
+  password key exists. They are stored only when the store has a password.
+- A wrong password yields a different seed, so opening the sealed canary fails
+  with `crypto.ErrAuthFailed`, which surfaces as `ErrInvalidPassword`:
+  authentication and decryption are one operation. A passwordless store
+  verifies the canary with the seed derived from the secret alone, so a store
+  that expects a password cannot be opened without one.
+- Deterministic AES-SIV domains bind the store and the sub-domain:
+  `tempest/<store>/siv/<domain>/v1`.
 - Temporary byte slices are wiped after use. The password is a Go string and
   cannot be reliably wiped from memory; keep it out of long-lived state.
 
@@ -1094,18 +1087,25 @@ schema seed (random 32 B)
 
 Partial KDF settings are rejected. The reader validates the persisted
 parameters before deriving a key, and caps them at `t=100`, `m=1 GiB`,
-`p=64`, with `m >= 8*p`, so a tampered account head cannot force an unbounded
+`p=64`, with `m >= 8*p`, so a tampered header cannot force an unbounded
 Argon2id allocation.
 
-### Authentication and the wrapped master
+### Authentication and the canary
 
-There is no single store canary. Each account record carries
-`wrapped_master = XChaCha20(KEK, M)`: opening it proves the password derives the
-KEK and the record is authentic. The header's administrator public key makes
-the grant records tamper-evident, and the account record's plaintext head is
-bound to the sealed body by the username and version checks. A plaintext store
-is still protected by its account: the password is required even when no value
-is sealed.
+There is no credential registry. The header carries one canary sealed with a
+key derived from the store seed, and its plaintext records whether the store
+expects a password:
+
+- `system.SealStoreCanary` seals `tempest/store/v1/0x00` for a passwordless
+  store and `tempest/store/v1/0x01` for one with a password, so a canary cannot
+  be replayed across the two modes.
+- Opening the canary proves the supplied password (or its absence) derives the
+  expected seed; a failure is `crypto.ErrAuthFailed` and the open returns
+  `ErrInvalidPassword`.
+- A plaintext store is still protected by its password when it has one: the
+  password gates the seed, and the seed keys the sub-stores. A passwordless
+  store's seed is derivable from the file, which the header documents as
+  obfuscation rather than confidentiality.
 
 ### Ciphertext format
 
@@ -1181,7 +1181,7 @@ Partial rotation (`fstree.ReEncryptFS`, `series.ReEncryptSeries`,
 `object.ReEncryptBucket`) must be followed by `RotateAll` before close. It cannot
 run when deterministic names are encrypted (`series.EncryptSeriesNames`,
 `vector.EncryptPointIDs`, `vector.EncryptCollectionNames`, `search.EncryptTokens`),
-because the physical names are derived from one master key; those paths return
+because the physical names are derived from the store key; those paths return
 `ErrInvalidConfig` rather than leaving the database unrecoverable. `VerifyAll`
 exists on every store and reports `crypto.ErrAuthFailed` for a value that does
 not decrypt.
@@ -1190,37 +1190,48 @@ There is no plaintext ↔ encrypted in-place migration. Export and re-import.
 
 ### Security invariants
 
-- An account's salt and KDF parameters are public; its wrapped master key is
-  ciphertext.
-- The wrapped master key is the authentication primitive. Never weaken it
-  without versioning the on-disk format.
+- The header secret, salt and KDF parameters are public; the seed they derive is
+  the only secret, and a store without a password has no secret at all.
+- The sealed header canary is the authentication primitive. Never weaken it
+  without versioning the on-disk format, and keep the password/no-password
+  marker bound into the canary plaintext.
 - A sealed empty value is distinguishable from an empty payload at rest.
 - Deterministic encryption is only used for values that must be looked up by
   ciphertext; never use it for free-form data with low entropy unless the
   leakage is acceptable.
 - Metadata leakage (bucket structure, counts, sizes, timestamps) is documented
   in [README.md](README.md#threat-model). Do not add stronger claims to docs.
-- The root package derives keys from the password and rotates them with
-  `Store.Rotate` (see "Root rotation" below); raw-key rotation stays a sub-store
-  operation because the root can only reopen what a password derives.
+- The root package derives keys from the secret and the password and rotates
+  them with `Store.Rotate` (see "Password rotation" below); raw-key rotation
+  stays a sub-store operation because the root can only reopen what a password
+  change re-derives.
 
-### Account rotation
+### Password rotation
 
-`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, Verify})` changes
-the password of the administrator account the store is open as. It takes `txMu`
-with `TryLock` (refusing inside a transaction with `ErrRotateInTransaction`),
-proves the current password, and then, in one transaction, writes a new account
-record (fresh salt, new KEK and identity, the same wrapped master), updates the
-header's administrator key and re-signs every grant record with the new
-identity. Events signed by the previous identity stay verifiable because the
-account keeps `PreviousIdentities`.
+`Store.Rotate(ctx, RotateOptions{CurrentPassword, NewPassword, KDFTime, KDFMemory, KDFThreads, Verify})`
+adds, changes or removes the store's one password. It takes `txMu` with
+`TryLock` (refusing inside a transaction with `ErrRotateInTransaction`), proves
+the current password against the header canary, and — with `Verify` — runs
+`VerifyAll` on every encrypted sub-store before anything is rewritten.
 
-The master key and every schema seed do not change, so no stored value is
-re-encrypted. Rotating the master `M` itself is not offered: every account
-stores `XChaCha20(KEK, M)` and the KEKs exist only while their passwords are
-supplied, so re-wrapping `M` needs every account's password. A non-administrator
-account cannot be rotated through this API because its grant record names its
-identity and re-signing it needs the administrator key.
+A password change re-derives the store seed, so every encrypted sub-store is
+re-keyed; the header secret itself does not change.
+
+1. `system.WritePendingRotation` stores the next header plus both seeds, each
+   sealed under the other seed's canary key.
+2. `rekeyAllStores` rewrites every encrypted sub-store from the old key set to
+   the new one. Each store is probed by opening it with the new key and
+   verifying every value, so a resumed rotation leaves an already-rewritten
+   store alone; `fstree` and `search` keep no store-level canary, which is why
+   the probe verifies instead of trusting the open.
+3. The new header is written, the checkpoint is deleted, and the process
+   re-derives the key set and reopens its sub-stores.
+
+A failure after step 1 leaves `ErrRotationIncomplete`: reopening the database
+with either the old or the new password finds the checkpoint, finishes the
+re-key and commits the pending header, so no password is ever stranded. The
+ledger identity derives from the seed, so a rotation re-signs with a new key;
+the header's `PreviousIdentities` keeps earlier events verifiable.
 
 ### Quotas and export containers
 
@@ -1257,9 +1268,12 @@ once.
 read transaction after flushing vec buffers. `BackupFile` hashes the stream,
 returns `BackupInfo` and can write a JSON sidecar
 (`<path>.manifest.json`). `VerifyBackup` reopens the copy with
-`bolt.Options{ReadOnly: true}`, authenticates the account, opens the default
-schema and validates each sub-store's marker and version through the normal
-`record.Open`/`fstree.Open`/`series.Open`/`vector.Open` paths. Those paths therefore must not write when the data is intact:
+`bolt.Options{ReadOnly: true}`, derives the store seed from the copy's header
+and the supplied password, verifies its canary and validates each sub-store's
+marker and version through the normal
+`record.Open`/`fstree.Open`/`series.Open`/`vector.Open` paths. The manifest
+records the encryption selection `Store.Flags()` reports, and verification
+compares it in that same vocabulary. Those paths therefore must not write when the data is intact:
 `series.ensureFormatVersion` reads before it writes, `fstree.OpenReadOnly` and
 `search.OpenReadOnly` exist for read-only traversal, and fstree filesystems are opened
 with `OpenReadOnly` per name. The manifest is a sidecar, so the backup bytes are
@@ -1356,8 +1370,8 @@ See [.github/workflows/ci.yml](.github/workflows/ci.yml).
 - `AGENTS.md` (this file) is developer/agent-facing: architecture, on-disk
   layouts, encryption internals, invariants, development workflow.
 - [CRYPTO.md](CRYPTO.md) is the cryptography reference: primitives, the key
-  hierarchy, accounts and grants, signing, rotation, field policies and the
-  threat model.
+  hierarchy, the secret and the optional password, signing, rotation, field
+  policies and the threat model.
 - Per-package guides live in `store/record/README.md`, `store/fstree/README.md`, `store/series/README.md`,
   `store/vector/README.md`, `store/ledger/README.md`,
   `cluster/README.md`, `store/README.md`, `store/object/README.md`,
@@ -1386,8 +1400,8 @@ See [.github/workflows/ci.yml](.github/workflows/ci.yml).
 - Preserve context semantics: check at boundaries and loop checkpoints, do not
   spawn goroutines to fake cancellation, and never rewrite committed writes or
   published read results to cancellation errors.
-- Preserve encryption invariants above. Do not weaken the account/grant
-  authentication, add unauthenticated plaintext fields, or change marker
+- Preserve encryption invariants above. Do not weaken the header canary or the
+  seed derivation, add unauthenticated plaintext fields, or change marker
   framing without a version bump.
 - Add focused regression tests for bug fixes and run the race detector for
   concurrency changes. Keep benchmarks for hot paths.

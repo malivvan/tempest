@@ -111,7 +111,7 @@ func TestRootStoreGraphsAccessAndTransactions(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	g, err := store.Graphs(nil).Open("social")
+	g, err := store.Graphs().Open("social")
 	require.NoError(t, err)
 	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person"}))
 
@@ -124,7 +124,7 @@ func TestRootStoreGraphsAccessAndTransactions(t *testing.T) {
 		}
 		return tg.UpsertNode(ctx, &graphs.Node{ID: "committed", Type: "person"})
 	}))
-	got, err := store.Graphs(nil).Open("social")
+	got, err := store.Graphs().Open("social")
 	require.NoError(t, err)
 	_, err = got.GetNode(ctx, "committed")
 	require.NoError(t, err)
@@ -144,10 +144,9 @@ func TestRootStoreGraphsAccessAndTransactions(t *testing.T) {
 	_, err = got.GetNode(ctx, "aborted")
 	require.ErrorIs(t, err, graphs.ErrNodeNotFound)
 
-	// A schema with its own bucket path is isolated from the default root.
-	tenantSchema, err := store.CreateSchema("tenant", "tenant")
-	require.NoError(t, err)
-	tenant, err := store.Graphs(tenantSchema).Open("social")
+	// A rooted view lives under its own bucket and is isolated from the
+	// default root.
+	tenant, err := store.Graphs("tenant").Open("social")
 	require.NoError(t, err)
 	require.NoError(t, tenant.UpsertNode(ctx, &graphs.Node{ID: "t1"}))
 	_, err = got.GetNode(ctx, "t1")

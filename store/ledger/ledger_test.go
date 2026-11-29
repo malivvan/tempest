@@ -32,14 +32,14 @@ func testDB(t *testing.T) *bolt.DB {
 }
 
 func TestRecordAndVerify(t *testing.T) {
-	_, priv := testKey(t, "m/0'")
+	pub, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "users:u1", Digest: []byte("0123456789abcdef0123456789abcdef")}))
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "delete", Entity: "users:u1"}))
 
-	res, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	res, err := Verify(b, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), res.Count)
 
@@ -50,9 +50,9 @@ func TestRecordAndVerify(t *testing.T) {
 }
 
 func TestVerifyRejectsForgery(t *testing.T) {
-	_, priv := testKey(t, "m/0'")
+	pub, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "a"}))
 
 	// Tamper with the stored event payload without re-signing.
@@ -64,14 +64,14 @@ func TestVerifyRejectsForgery(t *testing.T) {
 		return events.Put(seqKey(0), v)
 	}))
 
-	_, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	_, err := Verify(b, pub)
 	require.Error(t, err)
 }
 
 func TestVerifyRejectsMissingEvent(t *testing.T) {
-	_, priv := testKey(t, "m/0'")
+	pub, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "a"}))
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "b"}))
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "c"}))
@@ -83,14 +83,14 @@ func TestVerifyRejectsMissingEvent(t *testing.T) {
 		return events.Delete(seqKey(1))
 	}))
 
-	_, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	_, err := Verify(b, pub)
 	require.Error(t, err)
 }
 
 func TestVerifyTruncatedTailStillVerifiesPrefix(t *testing.T) {
-	_, priv := testKey(t, "m/0'")
+	pub, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 	for i := 0; i < 3; i++ {
 		require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "e"}))
 	}
@@ -103,19 +103,19 @@ func TestVerifyTruncatedTailStillVerifiesPrefix(t *testing.T) {
 		return events.Delete(seqKey(2))
 	}))
 
-	res, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	res, err := Verify(b, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), res.Count)
 }
 
 func TestRecordUnknownStoreIsALabel(t *testing.T) {
-	_, priv := testKey(t, "m/0'")
+	pub, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 	// Signing is per account now, so a store name is a label, not a key
 	// selector: an unknown one is recorded like any other.
 	require.NoError(t, rec.Record(Entry{Store: "nope", Op: "save"}))
-	_, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	_, err := Verify(b, pub)
 	require.NoError(t, err)
 }
 
@@ -141,7 +141,7 @@ func TestDeriveKeyDeterministic(t *testing.T) {
 func TestRecordFillsTime(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "a"}))
 
 	var ev Event
@@ -159,9 +159,9 @@ func TestRecordFillsTime(t *testing.T) {
 // contiguous: bbolt serializes Record, and each event links to the one before
 // it. Run with -race.
 func TestRecordConcurrentSequence(t *testing.T) {
-	_, priv := testKey(t, "m/0'")
+	pub, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 
 	const records = 32
 	var wg sync.WaitGroup
@@ -176,7 +176,7 @@ func TestRecordConcurrentSequence(t *testing.T) {
 	}
 	wg.Wait()
 
-	res, err := Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	res, err := Verify(b, pub)
 	require.NoError(t, err)
 	require.Equal(t, uint64(records), res.Count)
 
@@ -190,16 +190,16 @@ func TestRecordConcurrentSequence(t *testing.T) {
 // a verifier holding keys derived from another seed cannot validate the
 // signatures, even if it has the trail.
 func TestVerifyRejectsWrongKeys(t *testing.T) {
-	_, priv := testKey(t, "m/0'")
+	pub, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "a"}))
 
 	// An identity the authorizer does not recognize cannot verify, and a
 	// signature from another key fails even when it is authorized.
-	_, err := Verify(b, func(ed25519.PublicKey, string) bool { return false })
+	_, err := Verify(b)
 	require.Error(t, err)
-	_, err = Verify(b, func(ed25519.PublicKey, string) bool { return true })
+	_, err = Verify(b, pub)
 	require.NoError(t, err)
 }
 
@@ -208,7 +208,7 @@ func TestVerifyRejectsWrongKeys(t *testing.T) {
 func TestEventEncodingIsCanonical(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
 	b := testDB(t)
-	rec := NewRecorder(b, priv, "test", "default")
+	rec := NewRecorder(b, priv)
 	require.NoError(t, rec.Record(Entry{Store: StoreRecord, Op: "save", Entity: "users:u1"}))
 
 	var stored []byte
