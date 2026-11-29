@@ -74,6 +74,80 @@ type EnablePlatformOptions struct {
 	Verify bool
 }
 
+// ReSealPlatformOptions supplies what ReSealPlatform seals.
+type ReSealPlatformOptions struct {
+	// Device is the TPM device path. Empty selects the default device.
+	Device string
+
+	// PCRs binds the sealed secret to these registers, replacing the current
+	// binding. Empty seals with no policy.
+	PCRs []int
+
+	// Secret is the platform secret to seal. It must match the secret the open
+	// store resolved, because the seed derives from it: a different secret would
+	// leave a store whose header cannot be opened again. Empty uses the resolved
+	// secret, which is the normal case after opening through the recovery phrase.
+	Secret []byte
+}
+
+// ReSealPlatform re-seals the store's platform secret to the TPM, optionally
+// under a new PCR binding, and rewrites the header. It is the recovery path
+// after a TPM is replaced, cleared or re-provisioned: open the store with the
+// recovery phrase, then re-seal so the next open works without it.
+//
+// The seed does not change, so no sub-store is re-keyed and no data is touched;
+// only the sealed blob in the header is replaced.
+func (s *Store) ReSealPlatform(ctx context.Context, opts ReSealPlatformOptions) error {
+	if s == nil {
+		return ErrClosed
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := (&PlatformOptions{PCRs: opts.PCRs}).validate(); err != nil {
+		return err
+	}
+
+	// Same order as Rotate so a rotation and a re-seal never interleave.
+	s.txMu.Lock()
+	defer s.txMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bs == nil {
+		return ErrClosed
+	}
+	if !s.header.Platform {
+		return fmt.Errorf("%w: store has no platform factor", ErrInvalidOptions)
+	}
+
+	secret := append([]byte(nil), s.platform...)
+	if len(opts.Secret) != 0 {
+		if len(opts.Secret) != system.KeySize {
+			return fmt.Errorf("%w: platform secret must be %d bytes", ErrInvalidOptions, system.KeySize)
+		}
+		if !bytes.Equal(opts.Secret, s.platform) {
+			return fmt.Errorf("%w: platform secret does not match the open store", ErrInvalidPassword)
+		}
+	}
+
+	sealed, err := sealPlatform(opts.Device, secret, opts.PCRs)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrPlatformUnavailable, err)
+	}
+
+	h := s.header
+	h.PlatformSealed = sealed
+	h.PlatformPCRs = append([]int(nil), opts.PCRs...)
+	if err := system.WriteHeader(s.bs, h); err != nil {
+		return err
+	}
+	s.header = h
+	return nil
+}
+
 // platformTarget is the resolved platform factor for a rotation: what the next
 // header carries and which secret the next seed derives from.
 type platformTarget struct {
