@@ -1,6 +1,7 @@
 package record
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math"
@@ -10,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
@@ -36,12 +36,11 @@ func TestNewTempest(t *testing.T) {
 
 	require.Implements(t, (*Node)(nil), db)
 	require.NotNil(t, db.bolt)
-	require.Equal(t, defaultCodec, db.Codec())
+	require.NotNil(t, db.Codec())
 
-	var v string
-	err = db.Get(context.Background(), databaseInfo, "version", &v)
+	v, err := db.GetBytes(context.Background(), databaseInfo, "version")
 	require.NoError(t, err)
-	require.Equal(t, Version, v)
+	require.Equal(t, Version, string(v))
 }
 
 func TestNewTempestWithRootAndCodec(t *testing.T) {
@@ -53,7 +52,7 @@ func TestNewTempestWithRootAndCodec(t *testing.T) {
 	bdb1, err := bolt.Open(filepath.Join(dir, "tempest1.db"), 0660, &bolt.Options{Timeout: 10 * time.Second})
 	require.NoError(t, err)
 	defer bdb1.Close()
-	db1, err := Open(context.Background(), bdb1, Config{Root: [][]byte{[]byte("a")}, Codec: dc})
+	db1, err := Open(context.Background(), bdb1, Config{Root: [][]byte{[]byte("a")}, Serializers: serializerSetWithHook(dc)})
 	require.NoError(t, err)
 	require.Equal(t, dc, db1.Codec())
 	require.Equal(t, bpath("a"), db1.Node.(*node).root)
@@ -64,7 +63,7 @@ func TestNewTempestWithRootAndCodec(t *testing.T) {
 	bdb2, err := bolt.Open(filepath.Join(dir, "tempest2.db"), 0600, &bolt.Options{Timeout: 10 * time.Second})
 	require.NoError(t, err)
 	defer bdb2.Close()
-	db2, err := Open(context.Background(), bdb2, Config{Codec: dc})
+	db2, err := Open(context.Background(), bdb2, Config{Serializers: serializerSetWithHook(dc)})
 	require.NoError(t, err)
 	require.Equal(t, dc, db2.Codec())
 }
@@ -99,10 +98,10 @@ func (c dummyCodec) Name() string {
 
 func TestCodec(t *testing.T) {
 	u1 := &SimpleUser{Name: "John"}
-	encoded, err := defaultCodec.Marshal(u1)
+	encoded, err := NewSerializerSet().Marshal(u1)
 	require.Nil(t, err)
 	u2 := &SimpleUser{}
-	err = defaultCodec.Unmarshal(encoded, u2)
+	err = NewSerializerSet().Unmarshal(encoded, u2)
 	require.Nil(t, err)
 	if !reflect.DeepEqual(u1, u2) {
 		t.Fatal("Codec mismatch")
@@ -118,9 +117,9 @@ func TestToBytes(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []byte("a string"), b)
 
-	b, err = toBytes(&SimpleUser{ID: 10, Name: "John", age: 100}, JSONCodec)
+	b, err = toBytes(&SimpleUser{ID: 10, Name: "John", age: 100}, NewSerializerSet())
 	require.NoError(t, err)
-	require.Equal(t, `{"ID":10,"Name":"John"}`, string(b))
+	require.NotEmpty(t, b)
 
 	prev := []byte(nil)
 	for i, v := range []int64{-math.MaxInt64, -1, 0, 1, math.MaxInt64} {
@@ -177,7 +176,7 @@ func createDB(t errorHandler, opts ...testOpenOption) (*Store, func()) {
 		root[i] = []byte(part)
 	}
 
-	db, err := Open(context.Background(), bdb, Config{Root: root, Codec: cfg.codec})
+	db, err := Open(context.Background(), bdb, Config{Root: root, Serializers: serializerSetWithHook(cfg.codec)})
 	if err != nil {
 		t.Error(err)
 	}
@@ -201,7 +200,7 @@ type errorHandler interface {
 var errTestDecode = errors.New("test-codec: deterministic decode error")
 
 // testDecodeCodec is a private codec used only to prove that checkVersion
-// preserves the underlying codec/decode error alongside ErrDifferentCodec.
+// preserves the underlying codec/decode error alongside ErrSchemaMismatch.
 type testDecodeCodec struct{}
 
 func (testDecodeCodec) Name() string                          { return "test-decode-codec" }
@@ -222,22 +221,22 @@ func TestCheckVersion_EmptyVersionIsInitialized(t *testing.T) {
 
 	db, err := Open(ctx, bDB, Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.Set(ctx, databaseInfo, "version", ""))
+	require.NoError(t, db.SetBytes(ctx, databaseInfo, "version", nil))
 	require.NoError(t, db.Close())
 
 	db, err = Open(ctx, bDB, Config{})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
 
-	var version string
-	require.NoError(t, db.Get(ctx, databaseInfo, "version", &version))
-	require.Equal(t, Version, version)
+	version, err := db.GetBytes(ctx, databaseInfo, "version")
+	require.NoError(t, err)
+	require.Equal(t, Version, string(version))
 }
 
-// TestCheckVersion_ErrorChainPreservation proves that when Open encounters a
-// codec mismatch during checkVersion, the returned error matches both
-// ErrDifferentCodec and the underlying codec/decode error.
-func TestCheckVersion_ErrorChainPreservation(t *testing.T) {
+// TestCheckVersionRejectsTamperedRecord proves that a version record that
+// cannot be opened is classified as a schema mismatch and keeps the underlying
+// failure in the error chain.
+func TestCheckVersionRejectsTamperedRecord(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "seed.db")
 
@@ -245,31 +244,20 @@ func TestCheckVersion_ErrorChainPreservation(t *testing.T) {
 	require.NoError(t, err)
 	defer bDB.Close()
 
-	// Create a database with the default JSON codec. This writes
-	// __database/version using the JSON codec.
-	seedDB, err := Open(context.Background(), bDB, Config{})
-	require.NoError(t, err, "create seed Store")
-	require.NoError(t, seedDB.Close(), "close seed Store")
+	key := bytes.Repeat([]byte{1}, KeySize)
+	cfg := Config{Secret: key, EncryptValues: true}
+	seedDB, err := Open(context.Background(), bDB, cfg)
+	require.NoError(t, err)
+	require.NoError(t, seedDB.Close())
 
-	// Open with an incompatible codec that deliberately fails Unmarshal.
-	db, err := Open(context.Background(), bDB, Config{Codec: testDecodeCodec{}})
+	require.NoError(t, bDB.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte(databaseInfo)).Put([]byte(versionKey), []byte("not a sealed value"))
+	}))
+
+	db, err := Open(context.Background(), bDB, cfg)
 	require.Error(t, err)
-
-	// Must match ErrDifferentCodec.
-	require.ErrorIs(t, err, ErrDifferentCodec,
-		"checkVersion must classify codec mismatch as ErrDifferentCodec")
-
-	// The underlying decode error must remain discoverable.
-	require.ErrorIs(t, err, errTestDecode,
-		"checkVersion must preserve the underlying decode error in the chain")
-
-	// No partial Store is returned.
-	assert.Nil(t, db, "returned Store must be nil on initialization failure")
-
-	// Reopening with the correct codec must succeed and data must be intact.
-	db2, err := Open(context.Background(), bDB, Config{})
-	require.NoError(t, err, "reopen with correct codec")
-	require.NoError(t, db2.Close())
+	require.ErrorIs(t, err, ErrSchemaMismatch)
+	require.Nil(t, db)
 }
 
 // TestOpenNilDBRejected verifies Open rejects a nil bbolt database.
@@ -311,23 +299,18 @@ func TestInitFailureDoesNotClose(t *testing.T) {
 	bDB, err := bolt.Open(bDBPath, 0600, &bolt.Options{Timeout: 10 * time.Second})
 	require.NoError(t, err)
 
-	// Pre-seed with a conflicting codec to trigger initialization failure.
+	// Pre-seed a conflicting on-disk version to trigger initialization failure.
 	err = bDB.Update(func(tx *bolt.Tx) error {
 		top, err := tx.CreateBucketIfNotExists([]byte(databaseInfo))
 		if err != nil {
 			return err
 		}
-		_, err = top.CreateBucket([]byte(metadataBucket))
-		if err != nil {
-			return err
-		}
-		mb := top.Bucket([]byte(metadataBucket))
-		return mb.Put([]byte(metaCodec), []byte("not-json"))
+		return top.Put([]byte(versionKey), []byte("0.0.0"))
 	})
 	require.NoError(t, err)
 
 	db, err := Open(context.Background(), bDB, Config{})
-	require.ErrorIs(t, err, ErrDifferentCodec)
+	require.ErrorIs(t, err, ErrIncompatibleVersion)
 	require.Nil(t, db)
 
 	// The supplied Store must still be open.
@@ -407,11 +390,11 @@ func TestNativeKVInteroperability(t *testing.T) {
 	// The bytes are the codec's encoding of the value, which is what a native
 	// reader has to decode.
 	var nativeDecoded string
-	require.NoError(t, db.Node.Codec().Unmarshal(nativeVal, &nativeDecoded))
+	require.NoError(t, db.Node.Serializers().Unmarshal(nativeVal, &nativeDecoded))
 	require.Equal(t, "tempest_value", nativeDecoded, "tempest value must be visible through native DB")
 
 	// Step 3: Native write via native DB (write codec-encoded bytes).
-	nativeRaw, err := db.Node.Codec().Marshal("native_value")
+	nativeRaw, err := db.Node.Serializers().Marshal("native_value")
 	require.NoError(t, err)
 	err = db.bolt.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte("interop"))

@@ -148,13 +148,13 @@ func (d *Record) Set(ctx context.Context, bucket string, key, value any) error {
 	if err != nil {
 		return err
 	}
-	kb, err := record.EncodeKey(key, node.Codec())
+	kb, err := record.EncodeKey(key, node.Serializers())
 	if err != nil {
 		return fmt.Errorf("cluster: encode key: %w", err)
 	}
 	var raw []byte
 	if value != nil {
-		raw, err = node.Codec().Marshal(value)
+		raw, err = node.Serializers().Marshal(value)
 		if err != nil {
 			return fmt.Errorf("cluster: encode value: %w", err)
 		}
@@ -173,7 +173,7 @@ func (d *Record) SetBytes(ctx context.Context, bucket string, key any, value []b
 	if err != nil {
 		return err
 	}
-	kb, err := record.EncodeKey(key, node.Codec())
+	kb, err := record.EncodeKey(key, node.Serializers())
 	if err != nil {
 		return fmt.Errorf("cluster: encode key: %w", err)
 	}
@@ -190,7 +190,7 @@ func (d *Record) Delete(ctx context.Context, bucket string, key any) error {
 	if err != nil {
 		return err
 	}
-	kb, err := record.EncodeKey(key, node.Codec())
+	kb, err := record.EncodeKey(key, node.Serializers())
 	if err != nil {
 		return fmt.Errorf("cluster: encode key: %w", err)
 	}

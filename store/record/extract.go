@@ -41,9 +41,10 @@ type fieldConfig struct {
 
 // structConfig is a structure gathering all the relevant informations about a model
 type structConfig struct {
-	Name   string
-	Fields map[string]*fieldConfig
-	ID     *fieldConfig
+	Name        string
+	Fingerprint string
+	Fields      map[string]*fieldConfig
+	ID          *fieldConfig
 }
 
 // bucketName resolves the bucket name for a data value.
@@ -137,6 +138,7 @@ func extract(s *reflect.Value, mi ...*structConfig) (*structConfig, error) {
 
 	m := &structConfig{Fields: make(map[string]*fieldConfig)}
 	m.Name = bucketNameFromValue(&nameSrc)
+	m.Fingerprint = typeFingerprint(typ)
 	if err := extractFields(s, m, false); err != nil {
 		return nil, err
 	}
@@ -177,8 +179,9 @@ func extractFields(s *reflect.Value, m *structConfig, isChild bool) error {
 // field to the corresponding value of s and refreshing the dynamic parts.
 func (m *structMeta) bind(s *reflect.Value, nameSrc *reflect.Value) *structConfig {
 	cfg := &structConfig{
-		Name:   bucketNameFromValue(nameSrc),
-		Fields: make(map[string]*fieldConfig, len(m.fields)),
+		Name:        bucketNameFromValue(nameSrc),
+		Fingerprint: typeFingerprint(s.Type()),
+		Fields:      make(map[string]*fieldConfig, len(m.fields)),
 	}
 
 	for name, fm := range m.fields {

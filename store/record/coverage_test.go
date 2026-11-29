@@ -34,7 +34,7 @@ func TestToBytesAndNumberVariants(t *testing.T) {
 	require.Equal(t, []byte("str"), mustBytes(t, "str"))
 
 	encoded := mustBytes(t, struct{ A int }{1})
-	require.JSONEq(t, `{"A":1}`, string(encoded))
+	require.Equal(t, []byte{0x02}, encoded)
 
 	for _, v := range []any{int64(1), int(1), uint64(1), uint(1)} {
 		raw, err := numbertob(v)
@@ -49,7 +49,7 @@ func TestToBytesAndNumberVariants(t *testing.T) {
 
 func mustBytes(t *testing.T, v any) []byte {
 	t.Helper()
-	b, err := toBytes(v, JSONCodec)
+	b, err := toBytes(v, NewSerializerSet())
 	require.NoError(t, err)
 	return b
 }

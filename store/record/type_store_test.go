@@ -54,10 +54,31 @@ func TestInitMetadata(t *testing.T) {
 
 	err := db.Init(ctx, new(User))
 	require.NoError(t, err)
-	n := db.WithCodec(altCodec)
-	err = n.Init(ctx, new(User))
-	require.ErrorIs(t, err, ErrDifferentCodec)
+	require.NoError(t, db.bolt.Update(func(tx *bolt.Tx) error {
+		meta := tx.Bucket([]byte("User")).Bucket([]byte(metadataBucket))
+		return meta.Put([]byte(metaSchema), []byte("another-layout"))
+	}))
+	err = db.Init(ctx, new(User))
+	require.ErrorIs(t, err, ErrSchemaMismatch)
 }
+
+type reIndexAge struct {
+	ID    int
+	Age   int    `tempest:"index"`
+	Name  string `tempest:"unique"`
+	Group string
+}
+
+func (reIndexAge) TempestBucketName() string { return "User" }
+
+type reIndexName struct {
+	ID    int
+	Age   int
+	Name  string `tempest:"index"`
+	Group string `tempest:"unique"`
+}
+
+func (reIndexName) TempestBucketName() string { return "User" }
 
 func TestReIndex(t *testing.T) {
 	db, cleanup := createDB(t)
@@ -66,13 +87,7 @@ func TestReIndex(t *testing.T) {
 	ctx := context.Background()
 
 	for i := 1; i < 10; i++ {
-		type User struct {
-			ID   int
-			Age  int    `tempest:"index"`
-			Name string `tempest:"unique"`
-		}
-
-		u := User{
+		u := reIndexAge{
 			ID:   i,
 			Age:  i % 2,
 			Name: fmt.Sprintf("John%d", i),
@@ -90,14 +105,7 @@ func TestReIndex(t *testing.T) {
 		return nil
 	})
 
-	type User struct {
-		ID    int
-		Age   int
-		Name  string `tempest:"index"`
-		Group string `tempest:"unique"`
-	}
-
-	require.NoError(t, db.ReIndex(ctx, new(User)))
+	require.NoError(t, db.ReIndex(ctx, new(reIndexName)))
 
 	db.bolt.View(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte("User"))
@@ -155,7 +163,7 @@ func TestSave(t *testing.T) {
 		bucket := tx.Bucket([]byte("UserWithIDField"))
 		require.NotNil(t, bucket)
 
-		i, err := toBytes(10, JSONCodec)
+		i, err := toBytes(10, NewSerializerSet())
 		require.NoError(t, err)
 
 		val := bucket.Get(i)
@@ -195,7 +203,7 @@ func TestSaveUnique(t *testing.T) {
 		require.NotNil(t, uniqueBucket)
 
 		id := uniqueBucket.Get([]byte("Jake"))
-		i, err := toBytes(10, JSONCodec)
+		i, err := toBytes(10, NewSerializerSet())
 		require.NoError(t, err)
 		require.Equal(t, i, id)
 
@@ -480,9 +488,14 @@ func TestSaveMetadata(t *testing.T) {
 	w := User{ID: 10, Name: "John"}
 	err := db.Save(ctx, &w)
 	require.NoError(t, err)
-	n := db.WithCodec(altCodec)
-	err = n.Save(ctx, &w)
-	require.ErrorIs(t, err, ErrDifferentCodec)
+	// A bucket whose recorded layout no longer matches the type fails closed,
+	// instead of being decoded under the wrong schema.
+	require.NoError(t, db.bolt.Update(func(tx *bolt.Tx) error {
+		meta := tx.Bucket([]byte("User")).Bucket([]byte(metadataBucket))
+		return meta.Put([]byte(metaSchema), []byte("another-layout"))
+	}))
+	err = db.Save(ctx, &w)
+	require.ErrorIs(t, err, ErrSchemaMismatch)
 }
 
 func TestUpdate(t *testing.T) {

@@ -743,7 +743,7 @@ func TestQueryFind_CancellationDuringDecodePreservesDestination(t *testing.T) {
 		}
 	})
 
-	err := db.WithCodec(cc).Select().Find(cancelCtx, &scores)
+	err := withCodec(db, cc).Select().Find(cancelCtx, &scores)
 	require.Error(t, err)
 	require.True(t, errors.Is(err, context.Canceled))
 	require.Len(t, scores, 1)
@@ -767,7 +767,7 @@ func TestQueryFirst_CancellationDuringDecodePreservesDestination(t *testing.T) {
 	cc := &cancellationCodec{delegate: db.Codec()}
 	cc.setOnUnmarshal(cancel)
 
-	err := db.WithCodec(cc).Select().First(cancelCtx, &score)
+	err := withCodec(db, cc).Select().First(cancelCtx, &score)
 	require.Error(t, err)
 	require.True(t, errors.Is(err, context.Canceled))
 	require.Equal(t, 999, score.ID)
@@ -857,7 +857,7 @@ func TestQueryCount_CancellationReturnsZero(t *testing.T) {
 
 	// Count without matchers no longer decodes, so use a matcher to keep a
 	// decode in the loop and cancel from the codec mid-scan.
-	cnt, err := db.WithCodec(cc).Select(q.True()).Count(cancelCtx, &Score{})
+	cnt, err := withCodec(db, cc).Select(q.True()).Count(cancelCtx, &Score{})
 	require.Error(t, err)
 	require.True(t, errors.Is(err, context.Canceled))
 	require.Equal(t, 0, cnt)

@@ -331,7 +331,7 @@ func TestManagedTransaction_PreservesRootAndCodec(t *testing.T) {
 
 	err := db.WriteTransaction(context.Background(), func(txNode Node) error {
 		require.Equal(t, []string{"tenant", "ns"}, txNode.Bucket())
-		require.Equal(t, altCodec, txNode.Codec())
+		require.Equal(t, altCodec, codecOf(txNode))
 		return nil
 	})
 	require.NoError(t, err)

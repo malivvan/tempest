@@ -815,7 +815,7 @@ func TestOne_IndexedCancellationDuringUnmarshalPreservesDestination(t *testing.T
 	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() { cancel() })
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 	dest := UniqueNameUser{ID: 999, Name: "SENTINEL", Age: 999}
 	err = n.One(ctx, "Name", "john", &dest)
 	require.True(t, errors.Is(err, context.Canceled), "expected Canceled, got %v", err)
@@ -832,7 +832,7 @@ func TestOne_IndexedCodecErrorPreservesDestination(t *testing.T) {
 	require.NoError(t, err)
 
 	// Use the error codec so Unmarshal writes then returns an error.
-	n := db.WithCodec(&codecErrorCodec{delegate: MsgpCodec}).(*node)
+	n := withCodec(db, &codecErrorCodec{delegate: MsgpCodec}).(*node)
 	dest := UniqueNameUser{ID: 999, Name: "SENTINEL", Age: 999}
 	err = n.One(context.Background(), "Name", "john", &dest)
 	require.True(t, errors.Is(err, errCodec), "expected errCodec, got %v", err)
@@ -855,7 +855,7 @@ func TestOne_ByIDCancellationDuringUnmarshalPreservesDestination(t *testing.T) {
 	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() { cancel() })
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 	dest := UniqueNameUser{ID: 999, Name: "SENTINEL", Age: 999}
 	err = n.One(ctx, "ID", 42, &dest)
 	require.True(t, errors.Is(err, context.Canceled), "expected Canceled, got %v", err)
@@ -890,7 +890,7 @@ func TestFind_IndexedCancellationDuringMaterializationPreservesDestination(t *te
 		}
 	})
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	// Initialize destination with a sentinel non-empty slice.
 	sentinel := IndexedNameUser{ID: 999, Name: "SENTINEL", Score: 999}
@@ -988,7 +988,7 @@ func TestAllByIndex_CancellationDuringDecodePreservesDestination(t *testing.T) {
 		}
 	})
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	sentinel := User{ID: 999, Name: "SENTINEL"}
 	dest := []User{sentinel}
@@ -1044,7 +1044,7 @@ func TestAllByIndex_CodecErrorPreservesDestination(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	n := db.WithCodec(&codecErrorCodec{delegate: MsgpCodec}).(*node)
+	n := withCodec(db, &codecErrorCodec{delegate: MsgpCodec}).(*node)
 
 	sentinel := User{ID: 999, Name: "SENTINEL"}
 	dest := []User{sentinel}
@@ -1083,7 +1083,7 @@ func TestRange_IndexedCancellationDuringMaterializationPreservesDestination(t *t
 		}
 	})
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	sentinel := User{ID: 999, Name: "SENTINEL", Slug: "SENTINEL"}
 	dest := []User{sentinel}
@@ -1164,7 +1164,7 @@ func TestPrefix_IndexedCancellationDuringMaterializationPreservesDestination(t *
 		}
 	})
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	sentinel := User{ID: 999, Name: "SENTINEL", Slug: "SENTINEL"}
 	dest := []User{sentinel}

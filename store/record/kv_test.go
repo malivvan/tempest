@@ -95,7 +95,7 @@ func TestSet(t *testing.T) {
 		b2 := tx.Bucket([]byte("b2"))
 		require.NotNil(t, b2)
 
-		k1, err := toBytes(10, JSONCodec)
+		k1, err := toBytes(10, NewSerializerSet())
 		require.NoError(t, err)
 		val := b1.Get(k1)
 		require.NotNil(t, val)
@@ -104,7 +104,7 @@ func TestSet(t *testing.T) {
 		val = b1.Get(k2)
 		require.NotNil(t, val)
 
-		k3, err := toBytes(0, JSONCodec)
+		k3, err := toBytes(0, NewSerializerSet())
 		require.NoError(t, err)
 		val = b1.Get(k3)
 		require.NotNil(t, val)
@@ -123,20 +123,6 @@ func TestSet(t *testing.T) {
 
 	err = db.Set(ctx, "b", nil, nil)
 	require.Error(t, err)
-}
-
-func TestSetMetadata(t *testing.T) {
-	db, cleanup := createDB(t)
-	defer cleanup()
-
-	ctx := context.Background()
-
-	w := User{ID: 10, Name: "John"}
-	err := db.Set(ctx, "User", 10, &w)
-	require.NoError(t, err)
-	n := db.WithCodec(altCodec)
-	err = n.Set(ctx, "User", 10, &w)
-	require.ErrorIs(t, err, ErrDifferentCodec)
 }
 
 func TestDelete(t *testing.T) {

@@ -254,7 +254,7 @@ func (s *Store) MigrateTypes(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			meta, err := newMeta(bucket, root)
+			meta, err := newMeta(bucket, root, "")
 			if err != nil {
 				return err
 			}

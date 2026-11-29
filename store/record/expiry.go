@@ -210,7 +210,7 @@ func (n *node) SetExpiry(ctx context.Context, data any, at time.Time) error {
 		if b == nil || b.Get(id) == nil {
 			return ErrNotFound
 		}
-		m, err := newMeta(b, n)
+		m, err := newMeta(b, n, "")
 		if err != nil {
 			return err
 		}

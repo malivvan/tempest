@@ -881,11 +881,11 @@ func TestAccessorPathsDoNotChangeDefaults(t *testing.T) {
 // binco value serializers. The migration is a clean break: an older file fails
 // closed with the store's incompatible-version error.
 func TestBincoFormatVersions(t *testing.T) {
-	require.Equal(t, "1.0.0", record.Version)
+	require.Equal(t, "2.0.0", record.Version)
 	require.Equal(t, uint64(2), fstree.FormatVersion)
 	require.Equal(t, uint64(2), series.FormatVersion)
 	require.Equal(t, uint32(2), vector.CollectionFormatVersion)
-	require.Equal(t, 1, ledger.FormatVersion)
+	require.Equal(t, 2, ledger.FormatVersion)
 }
 
 // TestOptionsValidate covers the creation-time option checks exposed by
@@ -1014,8 +1014,8 @@ func ledgerEventStores(t *testing.T, s *Store) []string {
 			if len(v) < ed25519.SignatureSize {
 				return errors.New("truncated ledger event")
 			}
-			var ev ledger.Event
-			if err := json.Unmarshal(v[:len(v)-ed25519.SignatureSize], &ev); err != nil {
+			ev, _, err := ledger.EventBinco.Unmarshal(v[:len(v)-ed25519.SignatureSize])
+			if err != nil {
 				return err
 			}
 			stores = append(stores, ev.Store)

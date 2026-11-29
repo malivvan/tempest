@@ -63,9 +63,9 @@ func TestFsmApplyAllCommands(t *testing.T) {
 
 	// Raw key/value: pre-encode the key and value exactly as the facade would.
 	rn := recordNode(n.store, nil)
-	kb, err := record.EncodeKey("theme", rn.Codec())
+	kb, err := record.EncodeKey("theme", rn.Serializers())
 	require.NoError(t, err)
-	vb, err := rn.Codec().Marshal("dark")
+	vb, err := rn.Serializers().Marshal("dark")
 	require.NoError(t, err)
 
 	var idx uint64

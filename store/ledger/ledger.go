@@ -20,7 +20,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -41,7 +40,7 @@ const (
 	anchorKey    = "anchor"
 
 	// FormatVersion is the on-disk ledger format. Unknown versions fail closed.
-	FormatVersion = 1
+	FormatVersion = 2
 
 	// genesisDomain anchors the start of every chain.
 	genesisDomain = "tempest/ledger/v1/genesis"
@@ -65,6 +64,9 @@ var (
 	ErrNoLog = errors.New("ledger: no ledger log")
 	// ErrNilContext reports a nil context passed to a context-aware operation.
 	ErrNilContext = errors.New("ledger: nil context")
+	// ErrCanonicalType reports a value that is not a ledger event passed to the
+	// canonical encoder.
+	ErrCanonicalType = errors.New("ledger: canonical encoding requires an Event")
 )
 
 // Entry is what a store reports after a committed write. It is the unsigned
@@ -206,9 +208,8 @@ func (r *Recorder) recordTx(tx *bolt.Tx, entry Entry) error {
 		return fmt.Errorf("ledger: digest must be %d bytes, got %d", sha256.Size, len(ev.Digest))
 	}
 
-	// Sign the canonical encoding, not encoding/json's struct order: an event
-	// that later grows a map field must still produce one signature for one
-	// logical value. The bytes stored are the bytes signed.
+	// Sign the canonical binco encoding: the bytes stored are the bytes signed,
+	// and the positional schema keeps one signature for one logical value.
 	encoded, err := canonicalBytes(ev)
 	if err != nil {
 		return fmt.Errorf("ledger: encode event: %w", err)
@@ -268,8 +269,8 @@ func Verify(b *bolt.DB, identities ...ed25519.PublicKey) (Result, error) {
 			encoded := v[:len(v)-ed25519.SignatureSize]
 			sig := v[len(v)-ed25519.SignatureSize:]
 
-			var ev Event
-			if err := json.Unmarshal(encoded, &ev); err != nil {
+			ev, err := decodeEvent(encoded)
+			if err != nil {
 				return fmt.Errorf("ledger: decode event %d: %w", count, err)
 			}
 			if ev.Seq != count {

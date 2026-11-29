@@ -68,8 +68,9 @@ var (
 	// they cannot be streamed.
 	ErrStreamOrdered = errors.New("streaming queries do not support OrderBy")
 
-	// ErrDifferentCodec is returned when using a codec different than the first codec used with the bucket.
-	ErrDifferentCodec = errors.New("the selected codec is incompatible with this bucket")
+	// ErrSchemaMismatch is returned when a bucket was written with a different
+	// type layout than the one this build uses.
+	ErrSchemaMismatch = errors.New("the persisted schema is incompatible with this type")
 
 	// ErrIncompatibleVersion is returned when the on-disk format version is
 	// not the one this build understands. A first release refuses unknown

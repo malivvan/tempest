@@ -5,13 +5,14 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 var errStop = errors.New("ledger: stop")
@@ -101,7 +102,8 @@ func QueryEvents(ctx context.Context, b *bolt.DB, filter EventFilter, limit int)
 	return out, nil
 }
 
-// Export writes retained events from seq onward as newline-delimited JSON.
+// Export writes retained events from seq onward as length-prefixed binco
+// records: an 8-byte big-endian length followed by the encoded event.
 func (r *Recorder) Export(ctx context.Context, w io.Writer, from uint64) (int, error) {
 	if ctx == nil {
 		return 0, ErrNilContext
@@ -130,11 +132,16 @@ func (r *Recorder) Export(ctx context.Context, w io.Writer, from uint64) (int, e
 			if err != nil {
 				return err
 			}
-			raw, err := json.Marshal(ev)
+			raw, err := binco.Encode(EventBinco, ev)
 			if err != nil {
 				return err
 			}
-			if _, err := w.Write(append(raw, '\n')); err != nil {
+			var frame [8]byte
+			binary.BigEndian.PutUint64(frame[:], uint64(len(raw)))
+			if _, err := w.Write(frame[:]); err != nil {
+				return err
+			}
+			if _, err := w.Write(raw); err != nil {
 				return err
 			}
 			written++
@@ -299,11 +306,7 @@ func decodeStoredEvent(v []byte) (Event, error) {
 		return Event{}, fmt.Errorf("ledger: truncated event")
 	}
 	encoded := v[:len(v)-ed25519.SignatureSize]
-	var ev Event
-	if err := json.Unmarshal(encoded, &ev); err != nil {
-		return Event{}, err
-	}
-	return ev, nil
+	return decodeEvent(encoded)
 }
 
 func matchesFilter(ev Event, filter EventFilter) bool {

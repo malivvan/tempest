@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/json"
+	"encoding/binary"
 	"path/filepath"
 	"testing"
 	"time"
@@ -59,12 +59,21 @@ func TestExportEvents(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, n)
 
-	lines := bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n"))
-	require.Len(t, lines, 2)
-	var ev Event
-	require.NoError(t, json.Unmarshal(lines[0], &ev))
-	require.Equal(t, uint64(1), ev.Seq)
-	require.Equal(t, "b", ev.Entity)
+	rest := buf.Bytes()
+	var events []Event
+	for len(rest) > 0 {
+		require.GreaterOrEqual(t, len(rest), 8)
+		length := int(binary.BigEndian.Uint64(rest[:8]))
+		rest = rest[8:]
+		require.GreaterOrEqual(t, len(rest), length)
+		ev, err := decodeEvent(rest[:length])
+		require.NoError(t, err)
+		events = append(events, ev)
+		rest = rest[length:]
+	}
+	require.Len(t, events, 2)
+	require.Equal(t, uint64(1), events[0].Seq)
+	require.Equal(t, "b", events[0].Entity)
 }
 
 func TestPruneKeepsVerifiableTail(t *testing.T) {

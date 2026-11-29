@@ -149,7 +149,7 @@ func (n *node) setBytes(ctx context.Context, tx *bolt.Tx, bucketName string, id,
 	}
 
 	// save node configuration in the bucket
-	_, err = newMeta(bucket, n)
+	_, err = newMeta(bucket, n, "")
 	if err != nil {
 		return err
 	}
@@ -248,7 +248,7 @@ func (n *node) Set(ctx context.Context, bucketName string, key any, value any) e
 		if err := checkContext(ctx); err != nil {
 			return wrapError("kv set", err)
 		}
-		data, err = n.codec.Marshal(value)
+		data, err = n.ser.Marshal(value)
 		if err != nil {
 			return wrapError("kv set", err)
 		}

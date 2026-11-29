@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/malivvan/tempest/codec/msgp"
 	"math"
+	"reflect"
 	"sort"
+	"strings"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+
+	binco2 "github.com/malivvan/tempest/internal/binco"
 )
 
 // ErrInvalidAggregate reports an unusable AggregateSpec.
@@ -179,9 +182,9 @@ type groupState struct {
 
 // Aggregate computes grouped measures over the records of the node's bucket.
 //
-// Records are decoded with the node's codec into a string-keyed map, so field
-// names are the encoded (JSON) field names. Nested fields are not supported in
-// v1. The scan holds only the group accumulators; values are retained per
+// Records are decoded with the type recorded for the bucket at Save time and
+// exposed as a string-keyed map, so field names are the Go field or JSON tag
+// names. Nested fields are not supported in v1. The scan holds only the group accumulators; values are retained per
 // group only for median and percentile measures.
 func (n *node) Aggregate(ctx context.Context, spec AggregateSpec) (AggregateResult, error) {
 	if err := checkContext(ctx); err != nil {
@@ -476,16 +479,30 @@ func percentile(values []float64, p float64) float64 {
 	return sorted[lower] + (sorted[upper]-sorted[lower])*frac
 }
 
-// canonicalKey encodes group-by values into a stable map key.
+// canonicalKey encodes group-by values into a stable map key. Times are folded
+// to their UnixNano value so two equal instants always produce the same key.
 func canonicalKey(values []any) string {
-	raw, err := msgp.Marshal(values)
-	if err != nil {
-		// Fall back to a type-tagged rendering for values JSON cannot encode.
-		out := make([]string, len(values))
-		for i, v := range values {
-			out[i] = fmt.Sprintf("%T:%v", v, v)
+	items := make([]binco2.Any, len(values))
+	for i, v := range values {
+		if t, ok := v.(time.Time); ok {
+			items[i] = binco2.AnyInt{V: t.UTC().UnixNano()}
+			continue
 		}
-		return fmt.Sprint(out)
+		converted, err := binco2.From(v)
+		if err != nil {
+			// Fall back to a type-tagged rendering for values the union cannot
+			// represent.
+			out := make([]string, len(values))
+			for j, item := range values {
+				out[j] = fmt.Sprintf("%T:%v", item, item)
+			}
+			return fmt.Sprint(out)
+		}
+		items[i] = converted
+	}
+	raw, err := binco2.Encode(binco2.AnyBinco, binco2.Any(binco2.AnyArray{V: items}))
+	if err != nil {
+		return fmt.Sprint(values)
 	}
 	return string(raw)
 }
@@ -721,6 +738,13 @@ func (n *node) aggregateEach(ctx context.Context, fn func(map[string]any) error)
 		if b == nil {
 			return nil
 		}
+		var sample reflect.Type
+		if len(n.root) > 0 {
+			sample = n.s.typeForBucket(string(n.root[len(n.root)-1]))
+		}
+		if sample == nil {
+			return fmt.Errorf("%w: aggregate needs a bucket that has been written at least once", ErrInvalidAggregate)
+		}
 		seen := 0
 		return b.ForEach(func(k, v []byte) error {
 			if v == nil {
@@ -732,15 +756,49 @@ func (n *node) aggregateEach(ctx context.Context, fn func(map[string]any) error)
 				}
 			}
 			seen++
-			var rec map[string]any
-			if err := n.unmarshal(v, &rec); err != nil {
+			ptr := reflect.New(sample)
+			if err := n.unmarshal(v, ptr.Interface()); err != nil {
 				return err
 			}
-			return fn(rec)
+			return fn(structToMap(ptr.Elem()))
 		})
 	}
 	if n.tx != nil {
 		return read(n.tx)
 	}
 	return n.s.bolt.View(read)
+}
+
+// structToMap exposes the exported fields of a record under their JSON tag or
+// Go name, which is the shape Aggregate's GroupBy and Measure names use.
+func structToMap(v reflect.Value) map[string]any {
+	t := v.Type()
+	out := make(map[string]any, t.NumField())
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+		if field.PkgPath != "" {
+			continue
+		}
+		name := field.Name
+		omitEmpty := false
+		if tag := field.Tag.Get("json"); tag != "" {
+			if tag == "-" {
+				continue
+			}
+			parts := strings.Split(tag, ",")
+			if parts[0] != "" {
+				name = parts[0]
+			}
+			for _, opt := range parts[1:] {
+				if opt == "omitempty" {
+					omitEmpty = true
+				}
+			}
+		}
+		if omitEmpty && v.Field(i).IsZero() {
+			continue
+		}
+		out[name] = v.Field(i).Interface()
+	}
+	return out
 }

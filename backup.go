@@ -410,9 +410,9 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	if bopts.Timeout <= 0 {
 		bopts.Timeout = time.Second
 	}
-	var codec record.Codec
+	var serializers *record.SerializerSet
 	if opts != nil {
-		codec = opts.Codec
+		serializers = opts.RecordSerializers
 	}
 	bdb, err := bolt.Open(path, 0o600, &bopts)
 	if err != nil {
@@ -459,7 +459,7 @@ func VerifyBackup(ctx context.Context, path, password string, opts *Options) (Ba
 	// instead of being "repaired" during verification.
 	if _, err := record.Open(ctx, bdb, record.Config{
 		Root:            namedRoot(internal.RECORD),
-		Codec:           codec,
+		Serializers:     serializers,
 		Secret:          keys.Record,
 		EncryptKeys:     system.HasFlag(flags, EncryptRecordKeys),
 		EncryptValues:   system.HasFlag(flags, EncryptRecordValues),

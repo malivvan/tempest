@@ -14,7 +14,7 @@ import (
 
 func corruptRecordValue(t *testing.T, store *Store, bucket, idField string, idValue any) {
 	t.Helper()
-	n := store.WithCodec(JSONCodec).(*node)
+	n := withCodec(store, JSONCodec).(*node)
 	id, err := n.keyBytes(idValue, keyDomainID)
 	require.NoError(t, err)
 	require.NoError(t, n.s.bolt.Update(func(tx *bolt.Tx) error {
@@ -27,7 +27,7 @@ func corruptRecordValue(t *testing.T, store *Store, bucket, idField string, idVa
 
 func deleteRecordValue(t *testing.T, store *Store, bucket string, idValue any) {
 	t.Helper()
-	n := store.WithCodec(JSONCodec).(*node)
+	n := withCodec(store, JSONCodec).(*node)
 	id, err := n.keyBytes(idValue, keyDomainID)
 	require.NoError(t, err)
 	require.NoError(t, n.s.bolt.Update(func(tx *bolt.Tx) error {
@@ -98,7 +98,7 @@ func TestSaveMarshalError(t *testing.T) {
 	defer cleanup()
 
 	rec := &marshalErrorRecord{ID: 1, Name: "x"}
-	require.Error(t, db.WithCodec(errorCodec{}).Save(ctx, rec))
+	require.Error(t, withCodec(db, errorCodec{}).Save(ctx, rec))
 }
 
 func TestInitCodecMismatch(t *testing.T) {
@@ -108,8 +108,12 @@ func TestInitCodecMismatch(t *testing.T) {
 
 	user := &User{Name: "codec", Slug: "codec"}
 	require.NoError(t, db.Save(ctx, user))
+	require.NoError(t, db.bolt.Update(func(tx *bolt.Tx) error {
+		meta := tx.Bucket([]byte(bucketName(user))).Bucket([]byte(metadataBucket))
+		return meta.Put([]byte(metaSchema), []byte("another-layout"))
+	}))
 
-	require.ErrorIs(t, db.WithCodec(altCodec).Init(ctx, &User{}), ErrDifferentCodec)
+	require.ErrorIs(t, db.Init(ctx, &User{}), ErrSchemaMismatch)
 }
 
 func TestReIndexCorruptRecord(t *testing.T) {
@@ -208,7 +212,7 @@ func TestAEADHelperFallbacks(t *testing.T) {
 	// Plaintext nodes pass values and keys through unchanged.
 	db, cleanup := createDB(t)
 	defer cleanup()
-	n := db.WithCodec(JSONCodec).(*node)
+	n := withCodec(db, JSONCodec).(*node)
 	require.Nil(t, n.nodeEnc())
 	sealed, err = n.seal([]byte("v"))
 	require.NoError(t, err)
@@ -265,7 +269,7 @@ func TestResolveIndexesUnknownKind(t *testing.T) {
 	defer cleanup()
 	require.NoError(t, db.Save(ctx, &User{Name: "x", Slug: "x"}))
 
-	n := db.WithCodec(JSONCodec).(*node)
+	n := withCodec(db, JSONCodec).(*node)
 	require.NoError(t, n.s.bolt.View(func(tx *bolt.Tx) error {
 		b := n.getBucket(tx, "User")
 		require.NotNil(t, b)
@@ -281,7 +285,7 @@ func TestHasUserDataBranches(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := createDB(t)
 	defer cleanup()
-	n := db.WithCodec(JSONCodec).(*node)
+	n := withCodec(db, JSONCodec).(*node)
 
 	_, err := n.hasUserData(ctx)
 	require.NoError(t, err)
@@ -303,7 +307,7 @@ func TestIncrementCorruptCounter(t *testing.T) {
 	defer cleanup()
 	require.NoError(t, db.Save(ctx, &User{Name: "first", Slug: "first"}))
 
-	n := db.WithCodec(JSONCodec).(*node)
+	n := withCodec(db, JSONCodec).(*node)
 	require.NoError(t, n.s.bolt.Update(func(tx *bolt.Tx) error {
 		b := n.getBucket(tx, "User")
 		meta := b.Bucket([]byte(metadataBucket))

@@ -88,7 +88,7 @@ func (n *node) emitUpsert(cfg *structConfig, data any) {
 	if n.tx != nil || n.s == nil {
 		return
 	}
-	raw, err := n.codec.Marshal(data)
+	raw, err := n.ser.Marshal(data)
 	if err != nil {
 		return
 	}
@@ -191,7 +191,7 @@ func (n *node) ledgerRecordStruct(op string, cfg *structConfig, data any) error 
 	if err != nil {
 		return nil
 	}
-	raw, err := n.codec.Marshal(prepared)
+	raw, err := n.ser.Marshal(prepared)
 	if err != nil {
 		return nil
 	}

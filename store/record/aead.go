@@ -25,9 +25,9 @@ type Config struct {
 	// [][]byte{[]byte(store.RECORD)} explicitly.
 	Root [][]byte
 
-	// Codec encodes and decodes entities. A nil Codec selects the default JSON
-	// codec.
-	Codec Codec
+	// Serializers holds the binco serializers for the mapped record types. A
+	// type without a registration is encoded by the deterministic fallback.
+	Serializers *SerializerSet
 
 	// Secret is a raw 32-byte master key. It must be set when encryption is
 	// enabled.
@@ -114,7 +114,7 @@ func (c Config) encryptionEnabled() bool {
 // Validate reports whether the configuration can be opened. It checks the same
 // invariants Open enforces, without opening a database: an encryption secret is
 // required (and must have a valid key length) when any encryption flag is set.
-// A nil Codec is valid and selects the default codec.
+// A nil Serializers set is valid and selects the deterministic fallback.
 func (c Config) Validate() error {
 	if !c.encryptionEnabled() {
 		return nil
@@ -124,11 +124,11 @@ func (c Config) Validate() error {
 }
 
 // Normalize returns the configuration with defaults applied and validates it. A
-// nil Codec selects the default JSON codec. Open calls Normalize, so the public
+// A nil Serializers set selects the fallback. Open calls Normalize, so the public
 // validation and the open path cannot drift.
 func (c Config) Normalize() (Config, error) {
-	if c.Codec == nil {
-		c.Codec = defaultCodec
+	if c.Serializers == nil {
+		c.Serializers = NewSerializerSet()
 	}
 	// Field policies first: a sealed field without a key is a policy error, not a
 	// malformed key.
@@ -561,7 +561,7 @@ func (n *node) marshal(v any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := n.codec.Marshal(prepared)
+	raw, err := n.ser.Marshal(prepared)
 	if err != nil {
 		return nil, err
 	}
@@ -571,10 +571,10 @@ func (n *node) marshal(v any) ([]byte, error) {
 // unmarshal opens raw and decodes it with the node codec. With no encryption
 // configured it is an exact passthrough to codec.Unmarshal.
 //
-// The destination is zeroed before decoding. Codecs such as encoding/json and
-// gob only overwrite fields present in the payload, so a reused destination
-// (ReIndex, batched scans, OrderBy) would otherwise inherit values from the
-// previously decoded record.
+// The destination is zeroed before decoding, so a reused destination
+// does not inherit values from the previously decoded record. The fallback
+// decoder overwrites every field; a registered serializer replaces the whole
+// value.
 func (n *node) unmarshal(raw []byte, v any) error {
 	plain, err := n.open(raw)
 	if err != nil {
@@ -584,12 +584,12 @@ func (n *node) unmarshal(raw []byte, v any) error {
 		dest.Elem().Set(reflect.Zero(dest.Elem().Type()))
 	}
 	if len(n.project) > 0 {
-		if err := unmarshalProjected(n.codec, plain, n.project, v); err != nil {
+		if err := n.unmarshalProjected(plain, v); err != nil {
 			return err
 		}
 		return n.restoreFieldPolicies(v)
 	}
-	if err := n.codec.Unmarshal(plain, v); err != nil {
+	if err := n.ser.Unmarshal(plain, v); err != nil {
 		return err
 	}
 	return n.restoreFieldPolicies(v)
@@ -600,7 +600,7 @@ func (n *node) unmarshal(raw []byte, v any) error {
 // keep working because the same logical key always maps to the same physical
 // key.
 func (n *node) keyBytes(k any, domain string) ([]byte, error) {
-	raw, err := toBytes(k, n.codec)
+	raw, err := toBytes(k, n.ser)
 	if err != nil {
 		return nil, err
 	}

@@ -1,21 +1,28 @@
 package record
 
 import (
+	"fmt"
 	"reflect"
 
 	bolt "go.etcd.io/bbolt"
 )
 
 const (
-	metaCodec = "codec"
+	metaSchema = "schema"
 )
 
-func newMeta(b *bolt.Bucket, n Node) (*meta, error) {
+func newMeta(b *bolt.Bucket, n Node, fingerprint string) (*meta, error) {
 	m := b.Bucket([]byte(metadataBucket))
 	if m != nil {
-		name := m.Get([]byte(metaCodec))
-		if string(name) != n.Codec().Name() {
-			return nil, ErrDifferentCodec
+		if fingerprint != "" && m.Get([]byte(metaSchema)) != nil {
+			if got := string(m.Get([]byte(metaSchema))); got != fingerprint {
+				return nil, fmt.Errorf("%w: bucket schema %s, this build writes %s", ErrSchemaMismatch, got, fingerprint)
+			}
+		}
+		if fingerprint != "" && m.Get([]byte(metaSchema)) == nil {
+			if err := m.Put([]byte(metaSchema), []byte(fingerprint)); err != nil {
+				return nil, err
+			}
 		}
 		return &meta{
 			node:   n,
@@ -29,8 +36,10 @@ func newMeta(b *bolt.Bucket, n Node) (*meta, error) {
 		return nil, err
 	}
 
-	if err := m.Put([]byte(metaCodec), []byte(n.Codec().Name())); err != nil {
-		return nil, err
+	if fingerprint != "" {
+		if err := m.Put([]byte(metaSchema), []byte(fingerprint)); err != nil {
+			return nil, err
+		}
 	}
 	return &meta{
 		node:   n,

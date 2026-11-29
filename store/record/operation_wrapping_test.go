@@ -112,17 +112,12 @@ func TestWrap_OpenBorrowedInitFailure(t *testing.T) {
 		if cerr != nil {
 			return cerr
 		}
-		_, cerr = top.CreateBucket([]byte(metadataBucket))
-		if cerr != nil {
-			return cerr
-		}
-		mb := top.Bucket([]byte(metadataBucket))
-		return mb.Put([]byte(metaCodec), []byte("not-json"))
+		return top.Put([]byte(versionKey), []byte("0.0.0"))
 	})
 	require.NoError(t, err)
 
 	db, err := Open(context.Background(), bDB, Config{})
-	require.ErrorIs(t, err, ErrDifferentCodec)
+	require.ErrorIs(t, err, ErrIncompatibleVersion)
 	require.True(t, strings.HasPrefix(err.Error(), "tempest open:"))
 	require.Nil(t, db)
 
@@ -689,12 +684,7 @@ func TestWrap_OpenNestedWrapping(t *testing.T) {
 		if cerr != nil {
 			return cerr
 		}
-		_, cerr = top.CreateBucket([]byte(metadataBucket))
-		if cerr != nil {
-			return cerr
-		}
-		mb := top.Bucket([]byte(metadataBucket))
-		return mb.Put([]byte(metaCodec), []byte(altCodec.Name()))
+		return top.Put([]byte(versionKey), []byte("0.0.0"))
 	})
 	require.NoError(t, err)
 

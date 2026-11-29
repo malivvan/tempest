@@ -2,7 +2,6 @@ package ledger
 
 import (
 	"crypto/ed25519"
-	"encoding/json"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -149,7 +148,9 @@ func TestRecordFillsTime(t *testing.T) {
 		events := tx.Bucket([]byte(ledgerBucket)).Bucket([]byte(eventsBucket))
 		v := events.Get(seqKey(0))
 		encoded := v[:len(v)-ed25519.SignatureSize]
-		return json.Unmarshal(encoded, &ev)
+		var err error
+		ev, err = decodeEvent(encoded)
+		return err
 	}))
 	require.True(t, ev.At > 0)
 	require.WithinDuration(t, time.Unix(0, ev.At), time.Now(), 10*time.Second)
@@ -219,34 +220,22 @@ func TestEventEncodingIsCanonical(t *testing.T) {
 		return nil
 	}))
 
-	var ev Event
-	require.NoError(t, json.Unmarshal(stored, &ev))
+	ev, err := decodeEvent(stored)
+	require.NoError(t, err)
 	want, err := canonicalBytes(ev)
 	require.NoError(t, err)
 	require.Equal(t, want, stored, "stored event bytes are not canonical")
 }
 
-// Rule: signing is over a canonical encoding, so a future event field holding a
-// map has one signature per logical value regardless of insertion order.
-func TestCanonicalEncodingIsStableForMapFields(t *testing.T) {
-	type eventWithMap struct {
-		Seq   uint64            `json:"seq"`
-		Extra map[string]string `json:"extra"`
-	}
+// Rule: signing is over one canonical encoding, so an event has exactly one
+// signature for one logical value.
+func TestCanonicalEncodingIsStable(t *testing.T) {
 	_, priv := testKey(t, "m/0'")
-
-	first := eventWithMap{Seq: 1, Extra: map[string]string{}}
-	first.Extra["b"] = "2"
-	first.Extra["a"] = "1"
-
-	second := eventWithMap{Seq: 1, Extra: map[string]string{}}
-	second.Extra["a"] = "1"
-	second.Extra["b"] = "2"
-
-	a, err := canonicalBytes(first)
+	ev := Event{Seq: 1, Store: "record", Op: "save", Entity: "e", At: 1}
+	first, err := canonicalBytes(ev)
 	require.NoError(t, err)
-	c, err := canonicalBytes(second)
+	second, err := canonicalBytes(ev)
 	require.NoError(t, err)
-	require.Equal(t, a, c)
-	require.Equal(t, ed25519.Sign(priv, a), ed25519.Sign(priv, c))
+	require.Equal(t, first, second)
+	require.Equal(t, ed25519.Sign(priv, first), ed25519.Sign(priv, second))
 }

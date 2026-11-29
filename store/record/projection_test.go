@@ -130,7 +130,7 @@ func TestProjectCodecFallback(t *testing.T) {
 	ctx := context.Background()
 	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "fallback.db"), 0o600, &bolt.Options{Timeout: 1e9})
 	require.NoError(t, err)
-	st, err := Open(ctx, bdb, Config{Codec: plainCodec{}})
+	st, err := Open(ctx, bdb, Config{Serializers: serializerSetWithHook(plainCodec{})})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close(); _ = bdb.Close() })
 	require.NoError(t, st.Save(ctx, &row{Name: "alice", Age: 30}))

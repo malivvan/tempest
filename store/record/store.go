@@ -36,10 +36,6 @@ type BucketNamer interface {
 	TempestBucketName() string
 }
 
-// defaultCodec is the codec used when none is supplied. Callers can always
-// replace it through Config.Codec or Node.WithCodec.
-var defaultCodec = MsgpCodec
-
 // Open initializes tempest on an already-open bbolt database.
 //
 // The caller owns db and must keep it open for the lifetime of the returned
@@ -47,8 +43,8 @@ var defaultCodec = MsgpCodec
 //
 // cfg configures the store. cfg.Root is an optional bucket path; an empty path
 // means the database root. A zero cfg selects the default JSON codec and
-// creates a plaintext store. cfg.Codec is the codec used to encode and decode
-// entities; a nil Codec selects MsgpCodec, tempest's default encoding.
+// creates a plaintext store. cfg.Serializers holds the binco serializers for
+// the mapped types; a nil set selects the deterministic fallback.
 //
 // When cfg enables encryption the store writes an unencrypted marker into the
 // __database bucket and verifies it with a sealed canary, so:
@@ -73,7 +69,7 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 	if err != nil {
 		return nil, wrapError("open", err)
 	}
-	c := cfg.Codec
+	ser := cfg.Serializers
 
 	enc, err := resolveConfig(cfg)
 	if err != nil {
@@ -81,13 +77,15 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 	}
 
 	s := &Store{
-		bolt:        bdb,
-		ledger:      cfg.Ledger,
-		obs:         cfg.Metrics,
-		cfgSchemas:  cfg.Schemas,
-		scopeFields: cfg.ScopeFields,
-		scoped:      cfg.ScopeFields.Enabled(),
-		fields:      cfg.Fields,
+		bolt:         bdb,
+		ser:          ser,
+		typeByBucket: make(map[string]reflect.Type),
+		ledger:       cfg.Ledger,
+		obs:          cfg.Metrics,
+		cfgSchemas:   cfg.Schemas,
+		scopeFields:  cfg.ScopeFields,
+		scoped:       cfg.ScopeFields.Enabled(),
+		fields:       cfg.Fields,
 	}
 	s.enc.Store(enc)
 	if err := s.compileSchemas(); err != nil {
@@ -96,9 +94,9 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 
 	root := cloneBucketPath(cfg.Root)
 	n := node{
-		s:     s,
-		codec: c,
-		root:  cloneBucketPath(root),
+		s:    s,
+		ser:  ser,
+		root: cloneBucketPath(root),
 	}
 
 	s.Node = &n
@@ -146,6 +144,14 @@ type Store struct {
 
 	// bolt is the underlying bbolt database. It is owned by the caller.
 	bolt *bolt.DB
+
+	// ser is the serializer set shared by every node of this store.
+	ser *SerializerSet
+
+	// typeMu guards typeByBucket, the sample type recorded for each mapped
+	// bucket so the dynamic Aggregate path can decode its records.
+	typeMu       sync.RWMutex
+	typeByBucket map[string]reflect.Type
 
 	// base points at the store this value is a rooted view of, or nil for a
 	// store returned by Open. Views share the database, encryption state,
@@ -263,7 +269,7 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		ledger: s.ledger,
 		obs:    s.obs,
 	}
-	view.Node = &node{s: view, codec: s.Codec(), root: root}
+	view.Node = &node{s: view, ser: s.Serializers(), root: root}
 	return view
 }
 
@@ -288,21 +294,17 @@ func (s *Store) checkVersion(ctx context.Context) error {
 	raw, err := root.getBytesRaw(ctx, databaseInfo, versionKey)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return s.Set(ctx, databaseInfo, versionKey, Version)
+			return s.SetBytes(ctx, databaseInfo, versionKey, []byte(Version))
 		}
 		return err
 	}
-
-	var v string
-	err = root.unmarshal(raw, &v)
+	plain, err := root.open(raw)
 	if err != nil {
-		if errors.Is(err, ErrAuthFailed) {
-			return err
-		}
-		return errors.Join(ErrDifferentCodec, err)
+		return errors.Join(ErrSchemaMismatch, err)
 	}
+	v := string(plain)
 	if v == "" {
-		return s.Set(ctx, databaseInfo, versionKey, Version)
+		return s.SetBytes(ctx, databaseInfo, versionKey, []byte(Version))
 	}
 	if v != Version {
 		return fmt.Errorf("%w: on-disk version %q, this build supports %q", ErrIncompatibleVersion, v, Version)
@@ -357,7 +359,32 @@ func (s *Store) checkMode(ctx context.Context) error {
 }
 
 // toBytes turns an interface into a slice of bytes
-func toBytes(key interface{}, c Codec) ([]byte, error) {
+// rememberType records the concrete type of a mapped bucket, so Aggregate can
+// decode its records without a sample.
+func (s *Store) rememberType(name string, t reflect.Type) {
+	if s == nil || name == "" || t == nil {
+		return
+	}
+	s.typeMu.Lock()
+	if s.typeByBucket == nil {
+		s.typeByBucket = make(map[string]reflect.Type)
+	}
+	s.typeByBucket[name] = t
+	s.typeMu.Unlock()
+}
+
+// typeForBucket returns the recorded type of a mapped bucket.
+func (s *Store) typeForBucket(name string) reflect.Type {
+	if s == nil {
+		return nil
+	}
+	s.typeMu.RLock()
+	t := s.typeByBucket[name]
+	s.typeMu.RUnlock()
+	return t
+}
+
+func toBytes(key interface{}, c *SerializerSet) ([]byte, error) {
 	if key == nil {
 		return nil, nil
 	}
@@ -417,11 +444,8 @@ func toBytes(key interface{}, c Codec) ([]byte, error) {
 //
 // The encoding is type-sensitive: an int key and a string key that look alike
 // produce different bytes. Use the same encoding for writes and reads.
-func EncodeKey(key any, codec Codec) ([]byte, error) {
-	if codec == nil {
-		codec = defaultCodec
-	}
-	return toBytes(key, codec)
+func EncodeKey(key any, set *SerializerSet) ([]byte, error) {
+	return toBytes(key, set)
 }
 
 // encodeIntKey maps a signed integer to 8 bytes whose byte order matches the
@@ -485,4 +509,4 @@ func numberfromb(raw []byte) (int64, error) {
 }
 
 // Version is the database metadata marker written to newly initialized databases.
-const Version = "1.0.0"
+const Version = "2.0.0"

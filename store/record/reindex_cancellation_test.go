@@ -626,7 +626,7 @@ func TestReIndex_NonContextErrorPrecedence(t *testing.T) {
 	// during Marshal.
 	opCtx, cancel := context.WithCancel(context.Background())
 	cc := &marshalErrorCancelingCodec{delegate: MsgpCodec, cancel: cancel}
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	err := n.ReIndex(opCtx, &reindexUser{})
 	require.Error(t, err)

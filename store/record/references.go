@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/malivvan/tempest/codec/msgp"
 	"reflect"
 
 	bolt "go.etcd.io/bbolt"
@@ -74,7 +73,7 @@ func (n *node) registerRefSchema(tx *bolt.Tx, cfg *structConfig) error {
 	if cfg.ID != nil {
 		schema.IDField = cfg.ID.Name
 	}
-	raw, err := msgp.Marshal(schema)
+	raw, err := n.ser.Marshal(schema)
 	if err != nil {
 		return fmt.Errorf("record: encode reference schema: %w", err)
 	}
@@ -111,6 +110,20 @@ func (n *node) validateRefFields(tx *bolt.Tx, cfg *structConfig) error {
 	return nil
 }
 
+// decodeRecordMap decodes one record of a mapped bucket and exposes its
+// exported fields as a map, which is the shape reference matching uses.
+func (n *node) decodeRecordMap(raw []byte, bucket string) (map[string]any, error) {
+	t := n.s.typeForBucket(bucket)
+	if t == nil {
+		return nil, fmt.Errorf("record: no recorded type for bucket %q", bucket)
+	}
+	ptr := reflect.New(t)
+	if err := n.unmarshal(raw, ptr.Interface()); err != nil {
+		return nil, err
+	}
+	return structToMap(ptr.Elem()), nil
+}
+
 // inboundRefs returns the relations that point at targetBucket.
 func (n *node) inboundRefs(tx *bolt.Tx, targetBucket string) ([]refRelation, error) {
 	b := n.getBucket(tx, refsBucketName)
@@ -123,7 +136,7 @@ func (n *node) inboundRefs(tx *bolt.Tx, targetBucket string) ([]refRelation, err
 			return nil
 		}
 		var schema refSchema
-		if err := msgp.Unmarshal(v, &schema); err != nil {
+		if err := n.ser.Unmarshal(v, &schema); err != nil {
 			return fmt.Errorf("record: decode reference schema %q: %w", k, err)
 		}
 		source := string(k[len(refSchemaPrefix):])
@@ -166,8 +179,8 @@ func (n *node) refMatches(ctx context.Context, tx *bolt.Tx, rel refRelation, tar
 			}
 		}
 		seen++
-		var rec map[string]any
-		if err := n.unmarshal(v, &rec); err != nil {
+		rec, err := n.decodeRecordMap(v, rel.Source)
+		if err != nil {
 			return err
 		}
 		got, ok := rec[rel.Field]
@@ -285,8 +298,8 @@ func (n *node) anyRefMatches(ctx context.Context, tx *bolt.Tx, rel refRelation) 
 			}
 		}
 		seen++
-		var rec map[string]any
-		if err := n.unmarshal(v, &rec); err != nil {
+		rec, err := n.decodeRecordMap(v, rel.Source)
+		if err != nil {
 			return err
 		}
 		got, ok := rec[rel.Field]

@@ -100,7 +100,7 @@ func ExampleStore_Save() {
 		}
 	}()
 
-	db, err := tempest.Open(ctx, bdb, tempest.Config{Codec: tempest.JSONCodec})
+	db, err := tempest.Open(ctx, bdb, tempest.Config{})
 	if err != nil {
 		log.Fatal(err)
 	}

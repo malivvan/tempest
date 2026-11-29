@@ -99,7 +99,7 @@ func (n *node) appendRevision(ctx context.Context, tx *bolt.Tx, bucket *bolt.Buc
 		digest = sum[:]
 	}
 	rev := Revision{Seq: seq, Op: op, At: at.UTC(), Digest: digest, Value: append([]byte(nil), value...)}
-	raw, err := n.codec.Marshal(rev)
+	raw, err := n.ser.Marshal(rev)
 	if err != nil {
 		return err
 	}
@@ -148,7 +148,7 @@ func (n *node) History(ctx context.Context, data any) ([]Revision, error) {
 				return err
 			}
 			var rev Revision
-			if err := n.codec.Unmarshal(plain, &rev); err != nil {
+			if err := n.ser.Unmarshal(plain, &rev); err != nil {
 				return err
 			}
 			out = append(out, rev)
@@ -248,7 +248,7 @@ func (n *node) TrimHistory(ctx context.Context, data any, before time.Time) (int
 				return err
 			}
 			var rev Revision
-			if err := n.codec.Unmarshal(plain, &rev); err != nil {
+			if err := n.ser.Unmarshal(plain, &rev); err != nil {
 				return err
 			}
 			if rev.At.Before(before) {

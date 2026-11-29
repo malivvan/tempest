@@ -163,7 +163,7 @@ func (n *node) DeleteStructWith(ctx context.Context, data any, opts DeleteOption
 		if b == nil || b.Get(id) == nil {
 			return ErrNotFound
 		}
-		m, err := newMeta(b, n)
+		m, err := newMeta(b, n, "")
 		if err != nil {
 			return err
 		}
@@ -203,7 +203,7 @@ func (n *node) Restore(ctx context.Context, data any) error {
 		if b == nil || b.Get(id) == nil {
 			return ErrNotFound
 		}
-		m, err := newMeta(b, n)
+		m, err := newMeta(b, n, "")
 		if err != nil {
 			return err
 		}

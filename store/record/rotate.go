@@ -369,7 +369,7 @@ func (r *rotation) entries(b *bolt.Bucket, domains ...string) error {
 }
 
 // metadataBucket rotates the sealed auto-increment counters of one bucket. The
-// codec name stays readable: it is what ErrDifferentCodec compares.
+// schema fingerprint stays readable: it is what ErrSchemaMismatch compares.
 func (r *rotation) metadataBucket(b *bolt.Bucket) error {
 	if !r.old.encMetadata {
 		return nil
@@ -381,7 +381,7 @@ func (r *rotation) metadataBucket(b *bolt.Bucket) error {
 	)
 
 	err := b.ForEach(func(k, v []byte) error {
-		if v == nil || string(k) == metaCodec {
+		if v == nil || string(k) == metaSchema {
 			return nil
 		}
 		if err := r.check(); err != nil {

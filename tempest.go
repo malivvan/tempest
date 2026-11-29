@@ -374,9 +374,10 @@ type ScopeOptions struct {
 // override the settings a caller may reasonably need, and every other bbolt
 // setting is taken from that variable unchanged.
 type Options struct {
-	// Codec encodes entities for the record sub-store. A nil Codec selects the
-	// default JSON codec.
-	Codec record.Codec
+	// RecordSerializers holds the binco serializers for the record types the
+	// application maps. A nil set uses the record store's deterministic
+	// fallback encoder.
+	RecordSerializers *record.SerializerSet
 
 	// Password is optional. When set, Argon2id stretches it and the result is
 	// mixed into the store seed; when empty the store is passwordless and its
@@ -1044,7 +1045,7 @@ func (s *Store) openSubStores(ctx context.Context, keys *system.Keys) error {
 func (s *Store) openRecord(ctx context.Context, key []byte) (*record.Store, error) {
 	return record.Open(ctx, s.bs, record.Config{
 		Root:            namedRoot(internal.RECORD),
-		Codec:           s.opts.Codec,
+		Serializers:     s.opts.RecordSerializers,
 		Secret:          key,
 		EncryptKeys:     system.HasFlag(s.flags, EncryptRecordKeys),
 		EncryptValues:   system.HasFlag(s.flags, EncryptRecordValues),

@@ -18,21 +18,21 @@ func TestConfigValidateAndNormalize(t *testing.T) {
 	key := testConfigKey()
 
 	require.NoError(t, Config{}.Validate())
-	require.NoError(t, Config{Codec: JSONCodec}.Validate())
+	require.NoError(t, Config{Serializers: serializerSetWithHook(JSONCodec)}.Validate())
 	require.NoError(t, Config{Secret: key, EncryptValues: true}.Validate())
 	require.NoError(t, Config{Secret: key, EncryptKeys: true, EncryptMetadata: true}.Validate())
 
 	require.ErrorIs(t, Config{EncryptValues: true}.Validate(), ErrInvalidKey)
 	require.ErrorIs(t, Config{Secret: []byte("short"), EncryptKeys: true}.Validate(), ErrInvalidKey)
 
-	// Normalize applies the codec default and keeps a supplied codec.
+	// Normalize installs an empty serializer set and keeps a supplied one.
 	got, err := Config{}.Normalize()
 	require.NoError(t, err)
-	require.Equal(t, MsgpCodec, got.Codec)
+	require.NotNil(t, got.Serializers)
 
-	got, err = Config{Codec: JSONCodec, Secret: key, EncryptValues: true}.Normalize()
+	got, err = Config{Serializers: serializerSetWithHook(JSONCodec), Secret: key, EncryptValues: true}.Normalize()
 	require.NoError(t, err)
-	require.Equal(t, JSONCodec, got.Codec)
+	require.Equal(t, JSONCodec, got.Serializers.hook)
 	require.Equal(t, key, got.Secret)
 
 	_, err = Config{Secret: []byte("short"), EncryptValues: true}.Normalize()

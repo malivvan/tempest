@@ -66,24 +66,19 @@ func TestOpen_InitializationErrorDoesNotCloseBorrowedDatabase(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		// Mirror what newMeta writes: a nested metadata bucket carrying the
-		// codec name. Set via a non-default codec name to force ErrDifferentCodec.
-		_, err = top.CreateBucket([]byte(metadataBucket))
-		if err != nil {
-			return err
-		}
-		mb := top.Bucket([]byte(metadataBucket))
-		return mb.Put([]byte(metaCodec), []byte(altCodec.Name()))
+		// A conflicting on-disk version forces a deterministic initialization
+		// failure.
+		return top.Put([]byte(versionKey), []byte("0.0.0"))
 	})
 	require.NoError(t, err)
 
 	// Step 2: hand the borrowed Store to tempest with the default (json) codec.
 	// checkVersion will call Set on __database, which builds the data
 	// bucket via setBytes -> newMeta, and newMeta will compare codec names and
-	// return ErrDifferentCodec. That is our deterministic initialization error.
+	// return ErrSchemaMismatch. That is our deterministic initialization error.
 	db, err := Open(context.Background(), bDB, Config{})
 	require.Error(t, err)
-	require.True(t, errors.Is(err, ErrDifferentCodec), "expected ErrDifferentCodec, got %v", err)
+	require.True(t, errors.Is(err, ErrIncompatibleVersion), "expected ErrIncompatibleVersion, got %v", err)
 	require.Nil(t, db)
 
 	// The borrowed bolt.Store must NOT have been closed by tempest. We confirm
@@ -462,7 +457,7 @@ func TestSave_IndexCancellationRollsBackTransaction(t *testing.T) {
 	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnMarshal(func() { cancel() })
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	// Save updates all configured indexes before marshaling the final record.
 	// Canceling in Marshal therefore proves that the enclosing transaction rolls
@@ -503,7 +498,7 @@ func TestUpdate_CancellationDuringMarshalPreservesRecordAndIndexes(t *testing.T)
 	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnMarshal(func() { cancel() })
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	updated := UniqueNameUser{ID: 1, Name: "new-name", Age: 20}
 	err = n.Update(updateCtx, &updated)
@@ -546,7 +541,7 @@ func TestUpdateField_CancellationDuringMarshalPreservesStoredValue(t *testing.T)
 	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnMarshal(func() { cancel() })
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	err = n.UpdateField(updateCtx, &UniqueNameUser{ID: 1}, "Name", "changed")
 	require.True(t, errors.Is(err, context.Canceled), "expected Canceled, got %v", err)
@@ -570,7 +565,7 @@ func TestSet_CancellationDuringMarshalDoesNotPersist(t *testing.T) {
 	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnMarshal(func() { cancel() })
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	err := n.Set(ctx, "test-bucket", "key1", "some-value")
 	require.True(t, errors.Is(err, context.Canceled), "expected Canceled, got %v", err)
@@ -600,7 +595,7 @@ func TestGet_CancellationDuringUnmarshalPreservesDestination(t *testing.T) {
 	cc := &cancellationCodec{delegate: MsgpCodec}
 	cc.setOnUnmarshal(func() { cancel() })
 
-	n := db.WithCodec(cc).(*node)
+	n := withCodec(db, cc).(*node)
 
 	// Initialize destination with sentinel value.
 	dest := "SENTINEL"

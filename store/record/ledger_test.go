@@ -3,7 +3,6 @@ package record
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"github.com/malivvan/tempest/internal"
 	"path/filepath"
 	"testing"
@@ -97,14 +96,16 @@ func TestLedgerDigestMatchesPayload(t *testing.T) {
 		events := tx.Bucket([]byte(internal.LEDGER)).Bucket([]byte("events"))
 		v := events.Get([]byte{0, 0, 0, 0, 0, 0, 0, 0})
 		encoded := v[:len(v)-ed25519.SignatureSize]
-		return json.Unmarshal(encoded, &ev)
+		decoded, _, err := ledger.EventBinco.Unmarshal(encoded)
+		ev = decoded
+		return err
 	}))
 	require.Equal(t, "save", ev.Op)
 	require.Equal(t, "ledger_users:u1", ev.Entity)
 	require.Len(t, ev.Digest, 32)
 
 	// The recorded digest is the SHA-256 of the codec-encoded record.
-	raw, err := st.Node.Codec().Marshal(&u)
+	raw, err := st.Node.Serializers().Marshal(&u)
 	require.NoError(t, err)
 	require.Equal(t, digestOf(raw), ev.Digest)
 }
@@ -123,8 +124,8 @@ func TestLedgerSetOperationNames(t *testing.T) {
 		root := tx.Bucket([]byte(internal.LEDGER))
 		events := root.Bucket([]byte("events"))
 		return events.ForEach(func(_, v []byte) error {
-			var event ledger.Event
-			if err := json.Unmarshal(v[:len(v)-ed25519.SignatureSize], &event); err != nil {
+			event, _, err := ledger.EventBinco.Unmarshal(v[:len(v)-ed25519.SignatureSize])
+			if err != nil {
 				return err
 			}
 			ops = append(ops, event.Op)

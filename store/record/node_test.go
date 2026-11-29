@@ -56,15 +56,15 @@ func TestNodeWithCodec(t *testing.T) {
 		defer cleanup()
 
 		n := db.From("a").(*node)
-		require.Equal(t, MsgpCodec, n.codec)
+		require.Nil(t, n.ser.hook)
 		n = n.From("b", "c", "d").(*node)
-		require.Equal(t, MsgpCodec, n.codec)
-		n = db.WithCodec(altCodec).(*node)
+		require.Nil(t, n.ser.hook)
+		n = withCodec(db, altCodec).(*node)
 		n = n.From("e").(*node)
-		require.Equal(t, altCodec, n.codec)
-		o := n.From("f").WithCodec(JSONCodec).(*node)
-		require.Equal(t, altCodec, n.codec)
-		require.Equal(t, JSONCodec, o.codec)
+		require.Equal(t, altCodec, n.ser.hook)
+		o := withCodec(n.From("f"), JSONCodec).(*node)
+		require.Equal(t, altCodec, n.ser.hook)
+		require.Equal(t, JSONCodec, o.ser.hook)
 	})
 
 	t.Run("CodecCall", func(t *testing.T) {
@@ -85,14 +85,14 @@ func TestNodeWithCodec(t *testing.T) {
 			require.Equal(t, expected, u)
 		}
 
-		n := db.From("a").WithCodec(altCodec)
+		n := withCodec(db.From("a"), altCodec)
 		err := n.Set(ctx, "gobBucket", "key", &User{ID: 10, Name: "John"})
 		require.NoError(t, err)
 		b, err := n.GetBytes(ctx, "gobBucket", "key")
 		require.NoError(t, err)
 		requireBytesEqual(b, User{ID: 10, Name: "John"})
 
-		id, err := toBytes(10, n.(*node).codec)
+		id, err := toBytes(10, n.(*node).ser)
 		require.NoError(t, err)
 
 		err = n.Save(ctx, &User{ID: 10, Name: "John"})
@@ -191,7 +191,7 @@ func TestNode_ConsumerCanUseNode(t *testing.T) {
 		require.NoError(t, bDB.Close())
 	})
 
-	db, err := Open(context.Background(), bDB, Config{Codec: altCodec})
+	db, err := Open(context.Background(), bDB, Config{Serializers: serializerSetWithHook(altCodec)})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, db.Close())
@@ -206,10 +206,10 @@ func TestNode_ConsumerCanUseNode(t *testing.T) {
 	n2 := n.From("child")
 	require.Equal(t, []string{"tenant", "ns", "child"}, n2.Bucket())
 
-	require.Equal(t, altCodec, n.Codec())
+	require.Equal(t, altCodec, codecOf(n))
 
-	nWithCodec := n.WithCodec(altCodec)
-	require.Equal(t, altCodec, nWithCodec.Codec())
+	nWithCodec := withCodec(n, altCodec)
+	require.Equal(t, altCodec, codecOf(nWithCodec))
 
 	// Perform a public operation through the Node.
 	err = n.Save(ctx, &testUser{ID: 1, Name: "test"})

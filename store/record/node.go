@@ -51,11 +51,12 @@ type Node interface {
 	// In the normal, simple case this will be empty.
 	Bucket() []string
 
-	// Codec returns the codec selected for this node.
-	Codec() Codec
+	// Serializers returns the serializer set selected for this node.
+	Serializers() *SerializerSet
 
-	// WithCodec returns a copy of the node configured to use the given codec.
-	WithCodec(codec Codec) Node
+	// WithSerializers returns a copy of the node configured to use the given
+	// serializer set.
+	WithSerializers(set *SerializerSet) Node
 
 	// Aggregate computes grouped measures over the records of this bucket.
 	Aggregate(ctx context.Context, spec AggregateSpec) (AggregateResult, error)
@@ -79,8 +80,12 @@ type node struct {
 	// Transaction object. Nil if not in transaction
 	tx *bolt.Tx
 
-	// Codec of this node
-	codec Codec
+	// ser is the serializer set of this node.
+	ser *SerializerSet
+
+	// schemaFingerprint is the layout fingerprint of the type the current
+	// operation is about to write. newMeta records and checks it.
+	schemaFingerprint string
 
 	// ledger, when non-nil, replaces the store's sink for writes performed
 	// through this node. The root package uses it to stage ledger events for a
@@ -137,9 +142,9 @@ func (n node) withTransaction(tx *bolt.Tx) *node {
 	return &n
 }
 
-// WithCodec returns a new tempest Node that will use the given Codec.
-func (n node) WithCodec(codec Codec) Node {
-	n.codec = codec
+// WithSerializers returns a new tempest Node that will use the given set.
+func (n node) WithSerializers(set *SerializerSet) Node {
+	n.ser = set
 	return &n
 }
 
@@ -156,9 +161,9 @@ func (n *node) Bucket() []string {
 	return parts
 }
 
-// Codec returns the EncodeDecoder used by this instance of tempest
-func (n *node) Codec() Codec {
-	return n.codec
+// Serializers returns the serializer set used by this instance.
+func (n *node) Serializers() *SerializerSet {
+	return n.ser
 }
 
 // Detects if already in transaction or runs a read write transaction.

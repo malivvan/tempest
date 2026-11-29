@@ -194,7 +194,7 @@ func TestAEADOptionalityKeepsPlaintextFormat(t *testing.T) {
 
 	rawID, err := toBytes(7, nil)
 	require.NoError(t, err)
-	rawUser, err := MsgpCodec.Marshal(u)
+	rawUser, err := NewSerializerSet().Marshal(u)
 	require.NoError(t, err)
 
 	records := aeadRawEntries(t, bdb, "aeadUser")
@@ -202,16 +202,14 @@ func TestAEADOptionalityKeepsPlaintextFormat(t *testing.T) {
 	require.Equal(t, rawUser, records[string(rawID)])
 
 	settings := aeadRawEntries(t, bdb, "aeadsettings")
-	rawTheme, err := MsgpCodec.Marshal("dark")
+	rawTheme, err := NewSerializerSet().Marshal("dark")
 	require.NoError(t, err)
 	require.Equal(t, rawTheme, settings["theme"])
 	require.Equal(t, []byte{1, 2, 3}, settings["blob"])
 
 	info := aeadRawEntries(t, bdb, databaseInfo)
 	require.NotContains(t, info, markerKey, "a plaintext store must not write an encryption marker")
-	rawVersion, err := MsgpCodec.Marshal(Version)
-	require.NoError(t, err)
-	require.Equal(t, rawVersion, info[versionKey])
+	require.Equal(t, []byte(Version), info[versionKey])
 	require.NoError(t, bdb.Close())
 
 	// Reopening the same file with an explicit Config that enables no feature
@@ -225,7 +223,7 @@ func TestAEADOptionalityKeepsPlaintextFormat(t *testing.T) {
 	require.Equal(t, rawUser, records[string(rawID)])
 	info = aeadRawEntries(t, bdb, databaseInfo)
 	require.NotContains(t, info, markerKey)
-	require.Equal(t, rawVersion, info[versionKey])
+	require.Equal(t, []byte(Version), info[versionKey])
 }
 
 // TestAEADRoundTripMatchesPlaintext runs the same operations on a plaintext
@@ -275,7 +273,7 @@ func TestAEADHidesValuesAndCounters(t *testing.T) {
 	require.Contains(t, records, string(rawID), "tier 1 leaves primary keys readable")
 
 	meta := aeadRawEntries(t, bdb, "aeadUser", metadataBucket)
-	require.Equal(t, "msgp", string(meta[metaCodec]))
+	require.NotEmpty(t, meta[metaSchema], "the bucket records its schema fingerprint")
 	counter, ok := meta["IDcounter"]
 	require.True(t, ok)
 	plainCounter, err := numbertob(int64(1))
@@ -454,13 +452,11 @@ func TestAEADEmptyPlaintextStoreAdoptsEncryption(t *testing.T) {
 
 	info := aeadRawEntries(t, bdb, databaseInfo)
 	require.Contains(t, info, markerKey)
-	rawVersion, err := JSONCodec.Marshal(Version)
-	require.NoError(t, err)
-	require.NotEqual(t, rawVersion, info[versionKey], "the version record must be re-encoded under encryption")
+	require.NotEqual(t, []byte(Version), info[versionKey], "the version record must be re-encoded under encryption")
 
-	var v string
-	require.NoError(t, st.Get(ctx, databaseInfo, versionKey, &v))
-	require.Equal(t, Version, v)
+	v, err := st.GetBytes(ctx, databaseInfo, versionKey)
+	require.NoError(t, err)
+	require.Equal(t, Version, string(v))
 
 	require.NoError(t, st.Save(ctx, &aeadUser{ID: 1, Name: "alice", Email: "alice@example.com"}))
 	require.NoError(t, bdb.Close())

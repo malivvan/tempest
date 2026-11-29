@@ -97,6 +97,8 @@ func (n *node) Init(ctx context.Context, data any) error {
 	if err != nil {
 		return wrapError("init", err)
 	}
+	n.schemaFingerprint = cfg.Fingerprint
+	n.s.rememberType(cfg.Name, typOf(v))
 
 	if err := checkContext(ctx); err != nil {
 		return wrapError("init", err)
@@ -118,7 +120,7 @@ func (n *node) init(ctx context.Context, tx *bolt.Tx, cfg *structConfig) error {
 	}
 
 	// save node configuration in the bucket
-	_, err = newMeta(bucket, n)
+	_, err = newMeta(bucket, n, cfg.Fingerprint)
 	if err != nil {
 		return err
 	}
@@ -282,6 +284,8 @@ func (n *node) Save(ctx context.Context, data any) error {
 	if err != nil {
 		return wrapError("save", err)
 	}
+	n.schemaFingerprint = cfg.Fingerprint
+	n.s.rememberType(cfg.Name, typOf(ref))
 
 	if schema := n.s.schemaFor(cfg.Name); schema != nil {
 		if err := schema.applyDefaults(data); err != nil {
@@ -322,7 +326,7 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 	}
 
 	// save node configuration in the bucket
-	meta, err := newMeta(bucket, n)
+	meta, err := newMeta(bucket, n, cfg.Fingerprint)
 	if err != nil {
 		return err
 	}
@@ -866,7 +870,7 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 	if err := n.appendRevision(ctx, tx, bucket, id, RevisionDelete, nil, n.s.now()); err != nil {
 		return err
 	}
-	m, err := newMeta(bucket, n)
+	m, err := newMeta(bucket, n, cfg.Fingerprint)
 	if err != nil {
 		return err
 	}
@@ -887,4 +891,18 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 		return err
 	}
 	return checkContext(ctx)
+}
+
+// typOf returns the struct type a value or pointer names.
+func typOf(v reflect.Value) reflect.Type {
+	if !v.IsValid() {
+		return nil
+	}
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return nil
+	}
+	return v.Type()
 }
