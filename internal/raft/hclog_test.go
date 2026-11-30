@@ -37,7 +37,12 @@ func (b *bufferingBuffer) Flush() error {
 func TestLogger(t *testing.T) {
 	t.Run("uses default output if none is given", func(t *testing.T) {
 		var buf bytes.Buffer
+		previous := DefaultOutput
 		DefaultOutput = &buf
+		// DefaultOutput is package state: leaving it on a local buffer would
+		// hand it to every logger later created with no output of its own,
+		// including the transports of other tests.
+		t.Cleanup(func() { DefaultOutput = previous })
 
 		logger := NewLogger(&LoggerOptions{
 			Name: "test",
@@ -1216,7 +1221,9 @@ func TestLogger_JSON(t *testing.T) {
 
 	t.Run("omits the entry for the message when empty", func(t *testing.T) {
 		var buf bytes.Buffer
+		previous := DefaultOutput
 		DefaultOutput = &buf
+		t.Cleanup(func() { DefaultOutput = previous })
 
 		logger := NewLogger(&LoggerOptions{
 			Name: "test",

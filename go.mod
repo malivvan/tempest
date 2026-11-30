@@ -4,7 +4,6 @@ go 1.27.4
 
 require (
 	github.com/google/go-tpm v0.9.8
-	github.com/hashicorp/go-msgpack/v2 v2.1.5
 	github.com/klauspost/compress v1.20.5
 	github.com/malivvan/binco v1.1.0
 	github.com/stretchr/testify v1.12.1

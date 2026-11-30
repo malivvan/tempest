@@ -2544,8 +2544,11 @@ func TestRaft_ProtocolVersion_Upgrade_2_3(t *testing.T) {
 
 func TestRaft_LeaderID_Propagated(t *testing.T) {
 	parallelLocal(t)
-	// Make a cluster on protocol version 3.
+	// Make a cluster on protocol version 3, which is where the leader ID first
+	// travels in the RPC header. The assertion below is explicit about it because
+	// DefaultConfig speaks ProtocolVersionMax, which is no longer 3.
 	conf := inmemConfig(t)
+	conf.ProtocolVersion = 3
 	c := MakeCluster(3, t, conf)
 	defer c.Close()
 	err := waitForLeader(c)
