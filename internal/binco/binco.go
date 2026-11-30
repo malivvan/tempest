@@ -12,7 +12,7 @@ import (
 	"sort"
 
 	bin "github.com/malivvan/binco"
-	"github.com/malivvan/binco/values"
+	"github.com/malivvan/binco/pkg/values"
 )
 
 // Encode is the marshal step of the tempest value pipeline (before

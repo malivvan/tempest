@@ -2,8 +2,8 @@ package fstree
 
 import (
 	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/values"
-	"github.com/malivvan/binco/varint"
+	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/varint"
 )
 
 // chunkHashesBinco encodes an ordered content-hash list. Each hash is a

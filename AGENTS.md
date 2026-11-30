@@ -595,11 +595,11 @@ is a standing design requirement, not an implementation detail:
 ### Encoding and codecs
 
 Every persisted value is encoded with a **binco** serializer
-(`github.com/malivvan/binco` v1.0.4). The generated files (`binco.gen.go`) are
+(`github.com/malivvan/binco` v1.1.0). The generated files (`binco.gen.go`) are
 committed; `binco.gen.go` is produced from `//binco:` directives with
 
 ```sh
-go run github.com/malivvan/binco/cmd@v1.0.4 ./store/series   # and the other directed packages
+go run github.com/malivvan/binco/cmd@v1.1.0 ./store/series   # and the other directed packages
 ```
 
 - The encoding is positional and schema-driven: a payload carries values only,
@@ -620,6 +620,11 @@ go run github.com/malivvan/binco/cmd@v1.0.4 ./store/series   # and the other dir
   zero-preserving sentinel in the hand-written record/graph/object/queue
   codecs; the generated time codecs encode a Unix count and are used only where
   the zero time cannot occur.
+
+The codec subpackages live under `github.com/malivvan/binco/pkg/` since
+v1.1.0 (`pkg/values`, `pkg/varint`, `pkg/scalar`); generated code imports those
+paths. The root `github.com/malivvan/binco` package keeps `Serializer`, the
+error values and the encode/decode helpers.
 
 The non-record stores still encode their persisted values with the generated
 serializers listed above; the graphs document interchange is binco too. JSON is
@@ -1381,7 +1386,7 @@ CGO_ENABLED=0 GOARCH=386 go test -count=1 -timeout 600s ./...
 # cannot target internal packages)
 for pkg in ./store/series ./store/vector ./store/search ./store/graphs \
            ./store/fstree ./store/system ./cluster; do
-  go run github.com/malivvan/binco/cmd@v1.0.4 -check "$pkg"
+  go run github.com/malivvan/binco/cmd@v1.1.0 -check "$pkg"
 done
 
 # Static analysis
@@ -1419,9 +1424,8 @@ is the single cgo step and runs on linux/amd64 only.
   added.)
 
 The coverage job measures cross-package coverage with `-coverpkg=./...` and
-uploads it to codecov (`CODECOV_TOKEN`, set as a repository secret) under the
-per-store, `backup` and `cluster` flags declared in `codecov.yml`.
-Each flag scopes the badge to that path; the default badge covers the whole
+uploads one report to codecov (`CODECOV_TOKEN`, set as a repository secret).
+There are no per-store flags or `codecov.yml`: the single badge covers the whole
 repository. Coverage is reported, not gated. The benchmark job posts a pinned `benchstat`
 comparison against the base commit for pull requests.
 See [.github/workflows/ci.yml](.github/workflows/ci.yml).

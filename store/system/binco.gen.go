@@ -3,10 +3,9 @@
 package system
 
 import (
-	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/scalar"
-	"github.com/malivvan/binco/values"
-	"github.com/malivvan/binco/varint"
+	"github.com/malivvan/binco/pkg/scalar"
+	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/varint"
 )
 
 var (
@@ -92,140 +91,6 @@ func (s headerBinco) Unmarshal(bs []byte) (v Header, n int, err error) {
 	}
 	v.PreviousIdentities, n1, err = slice0lYqte5IHDdH5uvΣlIeΔCwΞΞ.Unmarshal(bs[n:])
 	n += n1
-	return
-}
-
-func (s headerBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v Header, n int, err error) {
-	v.Secret, n, err = binco.UnmarshalBudget(arrayΔMyyyYuymWNNSdMaW0npTQΞΞ, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.Password, n1, err = binco.UnmarshalBudget(values.Bool, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Salt, n1, err = binco.UnmarshalBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.KDFTime, n1, err = binco.UnmarshalBudget(varint.Uint32, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.KDFMemory, n1, err = binco.UnmarshalBudget(varint.Uint32, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.KDFThreads, n1, err = binco.UnmarshalBudget(scalar.Uint8, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Platform, n1, err = binco.UnmarshalBudget(values.Bool, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.PlatformSealed, n1, err = binco.UnmarshalBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.PlatformPCRs, n1, err = binco.UnmarshalBudget(slice1kq39L4q3nj49zdFΣy6vIgΞΞ, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Canary, n1, err = binco.UnmarshalBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.PreviousIdentities, n1, err = binco.UnmarshalBudget(slice0lYqte5IHDdH5uvΣlIeΔCwΞΞ, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s headerBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(arrayΔMyyyYuymWNNSdMaW0npTQΞΞ, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(values.Bool, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(varint.Uint32, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(varint.Uint32, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(scalar.Uint8, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.Bool, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(slice1kq39L4q3nj49zdFΣy6vIgΞΞ, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(slice0lYqte5IHDdH5uvΣlIeΔCwΞΞ, bs[n:], budget)
-	n += n1
-
 	return
 }
 
@@ -328,44 +193,6 @@ func (s pendingRotationBinco) Unmarshal(bs []byte) (v PendingRotation, n int, er
 	}
 	v.NewSeedSeal, n1, err = values.ByteSlice.Unmarshal(bs[n:])
 	n += n1
-	return
-}
-
-func (s pendingRotationBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v PendingRotation, n int, err error) {
-	v.Header, n, err = binco.UnmarshalBudget(HeaderBinco, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.OldSeedSeal, n1, err = binco.UnmarshalBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.NewSeedSeal, n1, err = binco.UnmarshalBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s pendingRotationBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(HeaderBinco, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-
 	return
 }
 

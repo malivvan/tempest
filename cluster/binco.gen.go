@@ -3,9 +3,8 @@
 package cluster
 
 import (
-	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/values"
-	"github.com/malivvan/binco/varint"
+	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/varint"
 )
 
 // CommandSchemaFingerprint identifies the stream layout of Command: a hash
@@ -37,44 +36,6 @@ func (s commandBinco) Unmarshal(bs []byte) (v Command, n int, err error) {
 	}
 	v.At, n1, err = varint.Int64.Unmarshal(bs[n:])
 	n += n1
-	return
-}
-
-func (s commandBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v Command, n int, err error) {
-	v.Op, n, err = binco.UnmarshalBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.Arg, n1, err = binco.UnmarshalBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.At, n1, err = binco.UnmarshalBudget(varint.Int64, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s commandBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(values.ByteSlice, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(varint.Int64, bs[n:], budget)
-	n += n1
-
 	return
 }
 

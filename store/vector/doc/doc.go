@@ -28,7 +28,7 @@ import (
 	"sync"
 
 	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/values"
+	"github.com/malivvan/binco/pkg/values"
 
 	tempestbinco "github.com/malivvan/tempest/internal/binco"
 	"github.com/malivvan/tempest/store/vector"

@@ -87,42 +87,10 @@ also be used directly with its own `*bolt.DB`.
 
 ## Coverage
 
-Coverage is reported for the whole repository and for each store and service
-package through [Codecov flags](codecov.yml). The overall badge covers
-every file; a component badge uses a flag scoped to that component's path.
+Coverage is measured across the whole module and reported as a single Codecov
+project. The badge below covers every package; coverage is reported, not gated.
 
 [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg)](https://codecov.io/gh/malivvan/tempest)
-
-### Stores
-
-| Store | Coverage |
-|-------|----------|
-| `record` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-record)](https://codecov.io/gh/malivvan/tempest?flag=store-record) |
-| `fstree` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-fstree)](https://codecov.io/gh/malivvan/tempest?flag=store-fstree) |
-| `series` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-series)](https://codecov.io/gh/malivvan/tempest?flag=store-series) |
-| `vector` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-vector)](https://codecov.io/gh/malivvan/tempest?flag=store-vector) |
-| `search` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-search)](https://codecov.io/gh/malivvan/tempest?flag=store-search) |
-| `graphs` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-graphs)](https://codecov.io/gh/malivvan/tempest?flag=store-graphs) |
-| `object` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-object)](https://codecov.io/gh/malivvan/tempest?flag=store-object) |
-| `events` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-events)](https://codecov.io/gh/malivvan/tempest?flag=store-events) |
-| `queues` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-queues)](https://codecov.io/gh/malivvan/tempest?flag=store-queues) |
-| `system` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-system)](https://codecov.io/gh/malivvan/tempest?flag=store-system) |
-| `ledger` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=store-ledger)](https://codecov.io/gh/malivvan/tempest?flag=store-ledger) |
-
-### Codecs
-
-| Codec | Coverage |
-|-------|----------|
-
-### Services
-
-| Package | Coverage |
-|---------|----------|
-| `backup` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=backup)](https://codecov.io/gh/malivvan/tempest?flag=backup) |
-| `cluster` | [![codecov](https://codecov.io/gh/malivvan/tempest/branch/master/graph/badge.svg?flag=cluster)](https://codecov.io/gh/malivvan/tempest?flag=cluster) |
-
-The record store's serialization is covered by the `record` flag; there is no
-separate codec package.
 
 ## Installation
 

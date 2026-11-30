@@ -5,9 +5,8 @@ package series
 import (
 	time "time"
 
-	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/values"
-	"github.com/malivvan/binco/varint"
+	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/varint"
 )
 
 var (
@@ -29,19 +28,6 @@ func (s aggregateFuncBinco) Unmarshal(bs []byte) (v AggregateFunc, n int, err er
 	}
 	v = AggregateFunc(tmp)
 	return
-}
-
-func (s aggregateFuncBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v AggregateFunc, n int, err error) {
-	tmp, n, err := binco.UnmarshalBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-	v = AggregateFunc(tmp)
-	return
-}
-
-func (s aggregateFuncBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	return binco.SkipBudget(values.String, bs, budget)
 }
 
 func (s aggregateFuncBinco) Size(v AggregateFunc) (size int) {
@@ -67,19 +53,6 @@ func (s durationBinco) Unmarshal(bs []byte) (v time.Duration, n int, err error) 
 	}
 	v = time.Duration(tmp)
 	return
-}
-
-func (s durationBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v time.Duration, n int, err error) {
-	tmp, n, err := binco.UnmarshalBudget(varint.Int64, bs, budget)
-	if err != nil {
-		return
-	}
-	v = time.Duration(tmp)
-	return
-}
-
-func (s durationBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	return binco.SkipBudget(varint.Int64, bs, budget)
 }
 
 func (s durationBinco) Size(v time.Duration) (size int) {
@@ -113,32 +86,6 @@ func (s retentionBinco) Unmarshal(bs []byte) (v Retention, n int, err error) {
 	var n1 int
 	v.MaxPoints, n1, err = varint.Int.Unmarshal(bs[n:])
 	n += n1
-	return
-}
-
-func (s retentionBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v Retention, n int, err error) {
-	v.MaxAge, n, err = binco.UnmarshalBudget(DurationBinco, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.MaxPoints, n1, err = binco.UnmarshalBudget(varint.Int, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s retentionBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(DurationBinco, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(varint.Int, bs[n:], budget)
-	n += n1
-
 	return
 }
 
@@ -214,92 +161,6 @@ func (s rollupSpecBinco) Unmarshal(bs []byte) (v RollupSpec, n int, err error) {
 	return
 }
 
-func (s rollupSpecBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v RollupSpec, n int, err error) {
-	v.Source, n, err = binco.UnmarshalBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.Target, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Step, n1, err = binco.UnmarshalBudget(varint.Int64, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Func, n1, err = binco.UnmarshalBudget(AggregateFuncBinco, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.OnInsert, n1, err = binco.UnmarshalBudget(values.Bool, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Retain, n1, err = binco.UnmarshalBudget(RetentionBinco, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.SharedTarget, n1, err = binco.UnmarshalBudget(values.Bool, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s rollupSpecBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(varint.Int64, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(AggregateFuncBinco, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.Bool, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(RetentionBinco, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.Bool, bs[n:], budget)
-	n += n1
-
-	return
-}
-
 func (s rollupSpecBinco) Size(v RollupSpec) (size int) {
 	size = values.String.Size(v.Source)
 	size += values.String.Size(v.Target)
@@ -372,32 +233,6 @@ func (s labelPairBinco) Unmarshal(bs []byte) (v LabelPair, n int, err error) {
 	return
 }
 
-func (s labelPairBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v LabelPair, n int, err error) {
-	v.Key, n, err = binco.UnmarshalBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.Value, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s labelPairBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-
-	return
-}
-
 func (s labelPairBinco) Size(v LabelPair) (size int) {
 	size = values.String.Size(v.Key)
 	return size + values.String.Size(v.Value)
@@ -429,19 +264,6 @@ func (s labelPairsBinco) Unmarshal(bs []byte) (v LabelPairs, n int, err error) {
 	}
 	v = LabelPairs(tmp)
 	return
-}
-
-func (s labelPairsBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v LabelPairs, n int, err error) {
-	tmp, n, err := binco.UnmarshalBudget(sliceT8ToyKoyDFL2aΔz95zyXUwΞΞ, bs, budget)
-	if err != nil {
-		return
-	}
-	v = LabelPairs(tmp)
-	return
-}
-
-func (s labelPairsBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	return binco.SkipBudget(sliceT8ToyKoyDFL2aΔz95zyXUwΞΞ, bs, budget)
 }
 
 func (s labelPairsBinco) Size(v LabelPairs) (size int) {
@@ -481,44 +303,6 @@ func (s seriesMetaBinco) Unmarshal(bs []byte) (v SeriesMeta, n int, err error) {
 	}
 	v.Count, n1, err = varint.Int64.Unmarshal(bs[n:])
 	n += n1
-	return
-}
-
-func (s seriesMetaBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v SeriesMeta, n int, err error) {
-	v.Labels, n, err = binco.UnmarshalBudget(LabelPairsBinco, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.Retention, n1, err = binco.UnmarshalBudget(RetentionBinco, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Count, n1, err = binco.UnmarshalBudget(varint.Int64, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s seriesMetaBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(LabelPairsBinco, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(RetentionBinco, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(varint.Int64, bs[n:], budget)
-	n += n1
-
 	return
 }
 

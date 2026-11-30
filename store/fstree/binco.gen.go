@@ -5,9 +5,8 @@ package fstree
 import (
 	fs "io/fs"
 
-	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/values"
-	"github.com/malivvan/binco/varint"
+	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/varint"
 )
 
 var (
@@ -29,19 +28,6 @@ func (s contentKindBinco) Unmarshal(bs []byte) (v ContentKind, n int, err error)
 	}
 	v = ContentKind(tmp)
 	return
-}
-
-func (s contentKindBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v ContentKind, n int, err error) {
-	tmp, n, err := binco.UnmarshalBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-	v = ContentKind(tmp)
-	return
-}
-
-func (s contentKindBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	return binco.SkipBudget(values.String, bs, budget)
 }
 
 func (s contentKindBinco) Size(v ContentKind) (size int) {
@@ -67,19 +53,6 @@ func (s fileModeBinco) Unmarshal(bs []byte) (v fs.FileMode, n int, err error) {
 	}
 	v = fs.FileMode(tmp)
 	return
-}
-
-func (s fileModeBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v fs.FileMode, n int, err error) {
-	tmp, n, err := binco.UnmarshalBudget(varint.Uint32, bs, budget)
-	if err != nil {
-		return
-	}
-	v = fs.FileMode(tmp)
-	return
-}
-
-func (s fileModeBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	return binco.SkipBudget(varint.Uint32, bs, budget)
 }
 
 func (s fileModeBinco) Size(v fs.FileMode) (size int) {
@@ -158,116 +131,6 @@ func (s contentTargetBinco) Unmarshal(bs []byte) (v ContentTarget, n int, err er
 	return
 }
 
-func (s contentTargetBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v ContentTarget, n int, err error) {
-	v.Kind, n, err = binco.UnmarshalBudget(ContentKindBinco, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.Root, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Perm, n1, err = binco.UnmarshalBudget(FileModeBinco, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.BaseURL, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Bucket, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Region, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Endpoint, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Prefix, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.UsePathStyle, n1, err = binco.UnmarshalBudget(values.Bool, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s contentTargetBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(ContentKindBinco, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(FileModeBinco, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.Bool, bs[n:], budget)
-	n += n1
-
-	return
-}
-
 func (s contentTargetBinco) Size(v ContentTarget) (size int) {
 	size = ContentKindBinco.Size(v.Kind)
 	size += values.String.Size(v.Root)
@@ -342,18 +205,6 @@ func (s contentConfigBinco) Marshal(v ContentConfig, bs []byte) (n int) {
 
 func (s contentConfigBinco) Unmarshal(bs []byte) (v ContentConfig, n int, err error) {
 	v.Targets, n, err = sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞ.Unmarshal(bs)
-	return
-}
-
-func (s contentConfigBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v ContentConfig, n int, err error) {
-	v.Targets, n, err = binco.UnmarshalBudget(sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞ, bs, budget)
-
-	return
-}
-
-func (s contentConfigBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞ, bs, budget)
-
 	return
 }
 

@@ -3,8 +3,7 @@
 package graphs
 
 import (
-	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/values"
+	"github.com/malivvan/binco/pkg/values"
 )
 
 // PropertyIndexSchemaFingerprint identifies the stream layout of PropertyIndex: a hash
@@ -42,56 +41,6 @@ func (s propertyIndexBinco) Unmarshal(bs []byte) (v PropertyIndex, n int, err er
 	}
 	v.Numeric, n1, err = values.Bool.Unmarshal(bs[n:])
 	n += n1
-	return
-}
-
-func (s propertyIndexBinco) UnmarshalBudget(bs []byte, budget *binco.Budget) (v PropertyIndex, n int, err error) {
-	v.Key, n, err = binco.UnmarshalBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	v.Kind, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Type, n1, err = binco.UnmarshalBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	v.Numeric, n1, err = binco.UnmarshalBudget(values.Bool, bs[n:], budget)
-	n += n1
-
-	return
-}
-
-func (s propertyIndexBinco) SkipBudget(bs []byte, budget *binco.Budget) (n int, err error) {
-	n, err = binco.SkipBudget(values.String, bs, budget)
-	if err != nil {
-		return
-	}
-
-	var n1 int
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.String, bs[n:], budget)
-	n += n1
-	if err != nil {
-		return
-	}
-
-	n1, err = binco.SkipBudget(values.Bool, bs[n:], budget)
-	n += n1
-
 	return
 }
 

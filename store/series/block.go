@@ -5,8 +5,8 @@ import (
 	"sort"
 
 	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/scalar"
-	"github.com/malivvan/binco/varint"
+	"github.com/malivvan/binco/pkg/scalar"
+	"github.com/malivvan/binco/pkg/varint"
 	bolt "go.etcd.io/bbolt"
 )
 

@@ -2,8 +2,8 @@ package ledger
 
 import (
 	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/values"
-	"github.com/malivvan/binco/varint"
+	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/varint"
 
 	binco2 "github.com/malivvan/tempest/internal/binco"
 )
