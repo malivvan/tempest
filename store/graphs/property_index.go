@@ -20,9 +20,7 @@ const (
 
 // Errors reported by the property-index layer.
 var (
-	// ErrIndexUnsupported reports a graph layout that cannot hold indexes. The
-	// legacy record-backed layout keeps its buckets in the record store, so
-	// indexes are only available on the independent store.
+	// ErrIndexUnsupported reports a storage backend that cannot hold indexes.
 	ErrIndexUnsupported = errors.New("graphs: this graph layout does not support property indexes")
 	// ErrIndexEncrypted reports an index requested on an encrypted graph. Index
 	// keys would hold property values in the clear, which the sealed records
@@ -70,9 +68,9 @@ func (idx PropertyIndex) normalize() (PropertyIndex, error) {
 // The declaration, the backfill and the format revision that records it land in
 // one transaction, so a reader never sees a declared index that is not built.
 //
-// Indexes are an independent-store feature: the legacy record-backed layout
-// returns ErrIndexUnsupported, and an encrypted graph returns ErrIndexEncrypted
-// rather than writing property values in the clear.
+// A storage backend that cannot hold indexes returns ErrIndexUnsupported, and an
+// encrypted graph returns ErrIndexEncrypted rather than writing property values
+// in the clear.
 func (g *Graph) CreatePropertyIndex(ctx context.Context, idx PropertyIndex) error {
 	spec, err := idx.normalize()
 	if err != nil {

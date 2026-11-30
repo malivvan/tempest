@@ -4,9 +4,8 @@
 core that operates on it. A `Store` owns a dedicated root bucket (`graphs/`), its
 own record encoding and its own encryption settings, so graph data does not
 depend on the record store's buckets or serializers. The core — nodes, directed edges,
-adjacency, traversal and the bitemporal history — is the `Graph` type, and it can
-run over a `Store` (the default) or over a `record.Store` (the pre-existing
-record-backed layout).
+adjacency, traversal and the bitemporal history — is the `Graph` type, and it
+runs over a `Store`'s buckets.
 
 ```go
 g, err := store.Graphs(nil).Open("social")
@@ -53,13 +52,6 @@ Records are positionally encoded and are sealed when `Config.EncryptValues` is e
 stay readable. The store writes its own format version, encryption-mode marker
 and canary; an unknown version or wrong mode fails the open.
 
-The record-backed layout keeps the record names of tempest's earlier graph
-implementation and pins their buckets with `TempestBucketName`
-(`tempestNodeRecord`, `tempestNodeVersion`, `tempestEdgeRecord`,
-`tempestEdgeVersion`); their field names and order are identical. tempest's
-`record` derives a bucket from the type name, so the pin is what keeps an
-existing file readable.
-
 A record's dynamic properties are encoded by a `ValueCodec` (`WithValues`); the
 default is the binco dynamic union, and a caller whose existing files use
 another byte encoding supplies it so an adoption does not reinterpret stored
@@ -76,9 +68,8 @@ reject a write that violates an active schema; `Validate(ctx, dryRun)` reports
 existing violations and never mutates the graph. `Schema` returns the persisted
 value, or nil when validation is off.
 
-The schema is sealed and rotated with the graph records. The legacy
-record-backed layout returns `ErrSchemaUnsupported` from `SetSchema`, because
-that layout has no graph-owned metadata bucket.
+The schema is sealed and rotated with the graph records. A storage backend that
+cannot persist one returns `ErrSchemaUnsupported` from `SetSchema`.
 
 ```go
 err := g.SetSchema(ctx, graphs.Schema{
@@ -136,12 +127,6 @@ are per-record: a failed element does not roll back the ones before it.
 `Filter.Limit` bounds a whole-graph read; a traversal bounds by `Limit` and
 `MaxDepth`.
 
-## Migration from the record-backed layout
-
-Earlier graph builds stored records in the record store's buckets
-(`tempestNodeRecord`, `tempestNodeVersion`, `tempestEdgeRecord`,
-`tempestEdgeVersion`). That layout is still readable through the legacy
-constructor:
 
 ## Encryption, ledger and backups
 

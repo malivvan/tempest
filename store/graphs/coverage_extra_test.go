@@ -1,9 +1,7 @@
 package graphs
 
-// These tests drive the exported Graph API over the independent, bolt-backed
-// Storage (graphStorage) as well as the record-backed one, so both Storage
-// implementations move in lock-step and the unexported bolt adapter is
-// exercised end to end.
+// These tests drive the exported Graph API over the bolt-backed Storage
+// (graphStorage), so the unexported adapter is exercised end to end.
 
 import (
 	"bytes"
@@ -401,8 +399,8 @@ func TestBoltStorageLedgerSink(t *testing.T) {
 	require.Error(t, g2.UpsertNode(ctx, node("a", "person")))
 }
 
-// TestRecordStorageNodeEdgeHistoryAndPurge locks in the record-backed
-// EdgeVersionsTouching and DeleteEdgeVersion paths.
+// TestRecordStorageNodeEdgeHistoryAndPurge locks in the EdgeVersionsTouching
+// and DeleteEdgeVersion paths.
 func TestRecordStorageNodeEdgeHistoryAndPurge(t *testing.T) {
 	g, c := newTestGraph(t)
 	ctx := context.Background()
@@ -534,15 +532,6 @@ func TestValidateName(t *testing.T) {
 	require.NoError(t, validateName("ok"))
 }
 
-// TestCopyGuards locks in the nil-argument guards of Copy.
-func TestCopyGuards(t *testing.T) {
-	ctx := context.Background()
-	require.ErrorIs(t, Copy(ctx, nil, nil), ErrInvalidRequest)
-	g, _, _, _ := newBoltGraph(t)
-	require.ErrorIs(t, Copy(ctx, g, nil), ErrInvalidRequest)
-	require.ErrorIs(t, Copy(ctx, &Graph{}, g), ErrInvalidRequest)
-}
-
 // TestStoreMetaMalformed locks in that malformed version and mode records fail
 // closed instead of being misread.
 func TestStoreMetaMalformed(t *testing.T) {
@@ -618,18 +607,18 @@ func TestOpenReadOnlyMeta(t *testing.T) {
 // countingCodec is a custom ValueCodec that counts codec traffic, exercising
 // WithValues.
 type countingCodec struct {
-	JSONValues
+	BincoValues
 	enc, dec int
 }
 
 func (c *countingCodec) Encode(p map[string]any) ([]byte, error) {
 	c.enc++
-	return c.JSONValues.Encode(p)
+	return c.BincoValues.Encode(p)
 }
 
 func (c *countingCodec) Decode(b []byte) (map[string]any, error) {
 	c.dec++
-	return c.JSONValues.Decode(b)
+	return c.BincoValues.Decode(b)
 }
 
 // TestWithValuesCodec locks in that a caller-supplied property codec is used
@@ -940,7 +929,7 @@ func TestVectorLengthChange(t *testing.T) {
 
 // faultyDecodeCodec encodes normally but refuses to decode, so every read that
 // materialises a caller-facing value fails.
-type faultyDecodeCodec struct{ JSONValues }
+type faultyDecodeCodec struct{ BincoValues }
 
 func (faultyDecodeCodec) Decode([]byte) (map[string]any, error) {
 	return nil, errors.New("decode boom")

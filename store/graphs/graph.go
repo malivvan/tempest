@@ -248,10 +248,6 @@ func (BincoValues) Decode(blob []byte) (map[string]any, error) {
 	return properties, nil
 }
 
-// JSONValues is the former name of BincoValues, kept for source compatibility.
-// It no longer writes JSON.
-type JSONValues = BincoValues
-
 // Option configures a Graph.
 type Option func(*Graph)
 

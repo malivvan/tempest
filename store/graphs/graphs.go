@@ -11,17 +11,13 @@
 // the bitemporal history that makes an as-of question answerable. It
 // deliberately does not know what a node type means, what a property is called,
 // or which labels are the application's bookkeeping. Those belong to the caller.
-// A Graph runs over a Store's buckets, or over a record.Store for the legacy
-// record-backed layout (New).
+// A Graph runs over a Store's buckets.
 //
 // # Storage
 //
-// The record-backed layout uses the bucket names NodeRecord, NodeVersion,
-// EdgeRecord and EdgeVersion pins the graph kept in tempest, and the same field
-// order, so a file written by that earlier implementation stays readable by a
-// build whose serializer schema can encode the records. The schema is the store's; the
+// A graph's records live in its own bucket, one bucket per named graph. The
 // property bytes are produced by a ValueCodec the caller may replace (binco by
-// default), which is the seam that keeps an existing file byte-compatible.
+// default).
 //
 // # Time
 //

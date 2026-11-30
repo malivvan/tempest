@@ -14,7 +14,7 @@ import (
 )
 
 // ErrSchemaUnsupported reports SetSchema on a storage backend that cannot
-// persist a schema (the legacy record-backed layout).
+// persist a schema.
 var ErrSchemaUnsupported = errors.New("graph: schema is not supported by this storage")
 
 // SchemaViolation describes one record that does not satisfy the graph schema.
@@ -138,9 +138,8 @@ func (g *graphStorage) SaveSchema(ctx context.Context, raw []byte) error {
 	return nil
 }
 
-// SetSchema validates and persists a schema. It is available on the
-// independent graph store; the legacy record-backed layout returns
-// ErrSchemaUnsupported.
+// SetSchema validates and persists a schema. A storage backend that cannot
+// persist one returns ErrSchemaUnsupported.
 func (g *Graph) SetSchema(ctx context.Context, schema Schema) error {
 	if err := ctxErr(ctx); err != nil {
 		return err

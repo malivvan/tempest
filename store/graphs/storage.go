@@ -12,9 +12,9 @@ var ErrRecordNotFound = errors.New("graph: record not found")
 // Storage is the persistence contract a graph needs.
 //
 // Read runs fn against one consistent read view and Write runs fn inside one
-// write transaction. The legacy record-backed graph and the independent
-// store/graphs backend both implement it, which keeps the graph logic and its
-// behaviour identical over either layout.
+// write transaction. The store/graphs backend implements it, and a caller may
+// supply another for a different layout: the graph logic is the same over any
+// implementation.
 type Storage interface {
 	Read(ctx context.Context, fn func(Reader) error) error
 	Write(ctx context.Context, fn func(Writer) error) error
