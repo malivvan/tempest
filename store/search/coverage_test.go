@@ -4,15 +4,13 @@ import (
 	"context"
 	"errors"
 	"github.com/malivvan/tempest/internal"
+	"github.com/stretchr/testify/require"
+	bolt "go.etcd.io/bbolt"
 	"path/filepath"
 	"testing"
 	"time"
-
-	bolt "go.etcd.io/bbolt"
 )
 
-// newRawBolt opens a fresh bbolt database in a temp dir for tests that need a
-// custom Root than testStore provides.
 func newRawBolt(t *testing.T) (*bolt.DB, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "extra.db")
@@ -762,4 +760,23 @@ func TestCorruptRecords(t *testing.T) {
 			t.Fatal("Search(corrupt term) err = nil, want decode error")
 		}
 	})
+}
+
+func TestOpenIndexRejectsEmptyModeRecord(t *testing.T) {
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "search.db"), 0o600, nil)
+	require.NoError(t, err)
+	defer bdb.Close()
+
+	root := [][]byte{[]byte(internal.SEARCH)}
+	st, err := Open(context.Background(), bdb, Config{Root: root})
+	require.NoError(t, err)
+	_, err = st.Open("idx", Config{})
+	require.NoError(t, err)
+
+	require.NoError(t, bdb.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte(internal.SEARCH)).Bucket([]byte("idx")).Put([]byte(modeKey), []byte{})
+	}))
+
+	_, err = st.Open("idx", Config{})
+	require.ErrorIs(t, err, ErrWrongMode)
 }

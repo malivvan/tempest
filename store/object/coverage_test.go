@@ -4,20 +4,16 @@ import (
 	"context"
 	"errors"
 	"github.com/malivvan/tempest/internal"
+	"github.com/malivvan/tempest/store/ledger"
+	"github.com/malivvan/tempest/store/object"
+	"github.com/stretchr/testify/require"
+	bolt "go.etcd.io/bbolt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/stretchr/testify/require"
-	bolt "go.etcd.io/bbolt"
-
-	"github.com/malivvan/tempest/store/ledger"
-	"github.com/malivvan/tempest/store/object"
 )
 
-// rawObjectBolt opens a bare bbolt database (no object store) so tests can
-// craft the object root bucket by hand.
 func rawObjectBolt(t *testing.T) *bolt.DB {
 	t.Helper()
 	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "raw.db"), 0o600, nil)
@@ -449,4 +445,21 @@ func TestListSkipsSubBuckets(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	require.Equal(t, "k", list[0].Key)
+}
+
+func TestOpenRejectsEmptyModeRecord(t *testing.T) {
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "objects.db"), 0o600, nil)
+	require.NoError(t, err)
+	defer bdb.Close()
+
+	root := [][]byte{[]byte(internal.OBJECT)}
+	_, err = object.Open(context.Background(), bdb, object.Config{Root: root})
+	require.NoError(t, err)
+
+	require.NoError(t, bdb.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte(internal.OBJECT)).Put([]byte("__mode__"), []byte{})
+	}))
+
+	_, err = object.Open(context.Background(), bdb, object.Config{Root: root})
+	require.ErrorIs(t, err, object.ErrWrongMode)
 }

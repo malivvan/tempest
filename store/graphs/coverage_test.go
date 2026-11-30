@@ -1,26 +1,20 @@
 package graphs
 
-// These tests drive the exported Graph API over the bolt-backed Storage
-// (graphStorage), so the unexported adapter is exercised end to end.
-
 import (
 	"bytes"
 	"context"
 	"errors"
 	"github.com/malivvan/tempest/internal"
+	"github.com/malivvan/tempest/store/ledger"
+	"github.com/stretchr/testify/require"
+	bolt "go.etcd.io/bbolt"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/stretchr/testify/require"
-	bolt "go.etcd.io/bbolt"
-
-	"github.com/malivvan/tempest/store/ledger"
 )
 
-// openBoltStore opens a fresh bolt-backed graphs Store under t.TempDir().
 func openBoltStore(t *testing.T, cfg Config) (*Store, *bolt.DB) {
 	t.Helper()
 	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "graphs.db"), 0o600, &bolt.Options{Timeout: time.Second})
@@ -1010,4 +1004,21 @@ func TestVersionOrderingByRecordedAt(t *testing.T) {
 	edges, err := g.AllEdgeVersions(ctx)
 	require.NoError(t, err)
 	require.Len(t, edges, 2)
+}
+
+func TestOpenRejectsEmptyModeRecord(t *testing.T) {
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "graphs.db"), 0o600, nil)
+	require.NoError(t, err)
+	defer bdb.Close()
+
+	root := [][]byte{[]byte(internal.GRAPHS)}
+	_, err = Open(context.Background(), bdb, Config{Root: root})
+	require.NoError(t, err)
+
+	require.NoError(t, bdb.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte(internal.GRAPHS)).Put([]byte(modeKey), []byte{})
+	}))
+
+	_, err = Open(context.Background(), bdb, Config{Root: root})
+	require.ErrorIs(t, err, ErrWrongMode)
 }
