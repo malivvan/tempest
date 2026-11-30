@@ -11,7 +11,7 @@ package raftbench
 import (
 	"testing"
 
-	"github.com/hashicorp/raft"
+	"github.com/malivvan/tempest/internal/raft"
 )
 
 func FirstIndex(b *testing.B, store raft.LogStore) {

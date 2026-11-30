@@ -6,8 +6,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/hashicorp/raft"
 	"github.com/malivvan/tempest"
+	"github.com/malivvan/tempest/internal/raft"
 	"github.com/malivvan/tempest/metrics"
 )
 

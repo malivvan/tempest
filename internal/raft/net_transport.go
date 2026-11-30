@@ -30,7 +30,7 @@ const (
 	DefaultTimeoutScale = 256 * 1024 // 256KB
 
 	// DefaultMaxRPCsInFlight is the default value used for pipelining configuration
-	// if a zero value is passed. See https://github.com/hashicorp/raft/pull/541
+	// if a zero value is passed. See https://github.com/malivvan/tempest/internal/raft/pull/541
 	// for rationale. Note, if this is changed we should update the doc comments
 	// below for NetworkTransportConfig.MaxRPCsInFlight.
 	DefaultMaxRPCsInFlight = 2
@@ -142,7 +142,7 @@ type NetworkTransportConfig struct {
 	// combines badly with batching and actually has a very large negative impact
 	// on commit latency when throughput is high, whilst having very little
 	// benefit on latency or throughput in any other case! See
-	// [#541](https://github.com/hashicorp/raft/pull/541) for more analysis of the
+	// [#541](https://github.com/malivvan/tempest/internal/raft/pull/541) for more analysis of the
 	// performance impacts.
 	//
 	// Increasing this beyond 2 is likely to be beneficial only in very

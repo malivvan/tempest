@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/raft"
+	"github.com/malivvan/tempest/internal/raft"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/record"
 )

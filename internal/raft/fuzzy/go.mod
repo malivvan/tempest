@@ -1,12 +1,12 @@
-module github.com/hashicorp/raft/fuzzy
+module github.com/malivvan/tempest/internal/raft/fuzzy
 
 go 1.25.0
 
 require (
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-msgpack/v2 v2.1.5
-	github.com/hashicorp/raft v1.2.0
-	github.com/hashicorp/raft-boltdb v0.0.0-20171010151810-6e5ba93211ea
+	github.com/malivvan/tempest/internal/raft v1.2.0
+	github.com/malivvan/tempest/internal/raft-boltdb v0.0.0-20171010151810-6e5ba93211ea
 )
 
 require (
@@ -22,4 +22,4 @@ require (
 	golang.org/x/sys v0.47.0 // indirect
 )
 
-replace github.com/hashicorp/raft => ../
+replace github.com/malivvan/tempest/internal/raft => ../

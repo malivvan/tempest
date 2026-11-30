@@ -165,7 +165,7 @@ RPC:
 		// followers quickly learn the leader's commit index when
 		// raft commits stop flowing naturally. The actual heartbeats
 		// can't do this to keep them unblocked by disk IO on the
-		// follower. See https://github.com/hashicorp/raft/issues/282.
+		// follower. See https://github.com/malivvan/tempest/internal/raft/issues/282.
 		case <-randomTimeout(r.config().CommitTimeout):
 			lastLogIdx, _ := r.getLastLog()
 			shouldStop = r.replicateTo(s, lastLogIdx)

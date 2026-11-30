@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/raft"
+	"github.com/malivvan/tempest/internal/raft"
 )
 
 // 5 node cluster where the leader and another node get regularly partitioned off

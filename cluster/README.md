@@ -2,7 +2,7 @@
 
 Raft-backed cluster replication for a tempest store. Each node owns its own
 `*tempest.Store`; writes are proposed through
-[`hashicorp/raft`](https://github.com/hashicorp/raft) on the leader and applied,
+[`hashicorp/raft`](https://github.com/malivvan/tempest/internal/raft) on the leader and applied,
 in raft-log order, to the same logical state on every node. Reads are served
 directly from the local replica.
 

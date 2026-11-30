@@ -102,10 +102,10 @@ shutdown][transleader-shutdown].
 [nomad]: https://github.com/hashicorp/nomad
 [vault]: https://github.com/hashicorp/vault
 [etcd]: https://etcd.io/
-[async-heart]: https://github.com/hashicorp/raft/blob/v1.7.3/replication.go#L385-L387
-[prevote-pr]: https://github.com/hashicorp/raft/pull/530
-[prevote-config]: https://pkg.go.dev/github.com/hashicorp/raft#Config.PreVoteDisabled
-[transleader-pr]: https://github.com/hashicorp/raft/pull/306
-[transleader-flag]: https://pkg.go.dev/github.com/hashicorp/raft#RequestVoteRequest.LeadershipTransfer
+[async-heart]: https://github.com/malivvan/tempest/internal/raft/blob/v1.7.3/replication.go#L385-L387
+[prevote-pr]: https://github.com/malivvan/tempest/internal/raft/pull/530
+[prevote-config]: https://pkg.go.dev/github.com/malivvan/tempest/internal/raft#Config.PreVoteDisabled
+[transleader-pr]: https://github.com/malivvan/tempest/internal/raft/pull/306
+[transleader-flag]: https://pkg.go.dev/github.com/malivvan/tempest/internal/raft#RequestVoteRequest.LeadershipTransfer
 [transleader-cli]: https://github.com/hashicorp/consul/issues/5405
 [transleader-shutdown]: https://github.com/hashicorp/consul/issues/5406

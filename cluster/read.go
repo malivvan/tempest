@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hashicorp/raft"
+	"github.com/malivvan/tempest/internal/raft"
 
 	"github.com/malivvan/tempest"
 )

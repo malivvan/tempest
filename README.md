@@ -1159,7 +1159,7 @@ Small packages shared by applications and by tempest itself:
 ## Clustering
 
 tempest ships a `cluster` package that replicates a whole store across a
-cluster of processes using the [Raft](https://github.com/hashicorp/raft)
+cluster of processes using the [Raft](https://github.com/malivvan/tempest/internal/raft)
 consensus algorithm. Each node keeps its own tempest store; writes are
 proposed through raft on the leader and applied, in log order, to the same
 logical state on every node. Reads are served from the local replica.

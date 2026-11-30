@@ -1,5 +1,5 @@
 // Package cluster provides cluster-wide replication for a tempest store using
-// the Raft consensus algorithm (github.com/hashicorp/raft).
+// the Raft consensus algorithm (github.com/malivvan/tempest/internal/raft).
 //
 // A Node owns one *tempest.Store replica and the raft machinery that keeps it in
 // sync with the rest of the cluster. Writes are proposed through raft on the

@@ -8,9 +8,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/hashicorp/raft"
 	"github.com/malivvan/binco/pkg/values"
 	"github.com/malivvan/binco/pkg/varint"
+	"github.com/malivvan/tempest/internal/raft"
 	bolt "go.etcd.io/bbolt"
 
 	binco "github.com/malivvan/tempest/internal/binco"
@@ -20,7 +20,7 @@ import (
 //
 // A Raft node needs a durable log and a small key/value store; both live in one
 // bbolt file next to the replica. This implementation replaces the
-// github.com/hashicorp/raft-boltdb/v2 dependency: it keeps the same on-disk
+// github.com/malivvan/tempest/internal/raft-boltdb/v2 dependency: it keeps the same on-disk
 // layout (the "logs" and "conf" buckets, log entries keyed by the 8-byte
 // big-endian index), but log entries are encoded with binco. A raft.db written
 // by raft-boltdb is not readable and must be re-created; it satisfies

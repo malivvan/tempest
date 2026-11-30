@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-hclog"
-	"github.com/hashicorp/raft"
-	rdb "github.com/hashicorp/raft-boltdb"
+	"github.com/malivvan/tempest/internal/raft"
+	rdb "github.com/malivvan/tempest/internal/raft-boltdb"
 )
 
 type raftNode struct {

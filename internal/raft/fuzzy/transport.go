@@ -16,7 +16,7 @@ import (
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-msgpack/v2/codec"
-	"github.com/hashicorp/raft"
+	"github.com/malivvan/tempest/internal/raft"
 )
 
 var codecHandle codec.MsgpackHandle

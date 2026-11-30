@@ -1,11 +1,11 @@
-raft [![Build Status](https://github.com/hashicorp/raft/workflows/ci/badge.svg)](https://github.com/hashicorp/raft/actions)
-[![Go Reference](https://pkg.go.dev/badge/github.com/hashicorp/raft.svg)](https://pkg.go.dev/github.com/hashicorp/raft)
-[![Go Report Card](https://goreportcard.com/badge/github.com/hashicorp/raft)](https://goreportcard.com/report/github.com/hashicorp/raft)
+raft [![Build Status](https://github.com/malivvan/tempest/internal/raft/workflows/ci/badge.svg)](https://github.com/malivvan/tempest/internal/raft/actions)
+[![Go Reference](https://pkg.go.dev/badge/github.com/malivvan/tempest/internal/raft.svg)](https://pkg.go.dev/github.com/malivvan/tempest/internal/raft)
+[![Go Report Card](https://goreportcard.com/badge/github.com/malivvan/tempest/internal/raft)](https://goreportcard.com/report/github.com/malivvan/tempest/internal/raft)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](https://opensource.org/licenses/MPL-2.0)
-[![Build Status](https://github.com/hashicorp/raft/actions/workflows/ci.yml/badge.svg)](https://github.com/hashicorp/raft/actions)
-[![Release](https://img.shields.io/github/v/release/hashicorp/raft)](https://github.com/hashicorp/raft/releases)
-[![Issues](https://img.shields.io/github/issues/hashicorp/raft)](https://github.com/hashicorp/raft/issues)
-[![Pull Requests](https://img.shields.io/github/issues-pr/hashicorp/raft)](https://github.com/hashicorp/raft/pulls)
+[![Build Status](https://github.com/malivvan/tempest/internal/raft/actions/workflows/ci.yml/badge.svg)](https://github.com/malivvan/tempest/internal/raft/actions)
+[![Release](https://img.shields.io/github/v/release/hashicorp/raft)](https://github.com/malivvan/tempest/internal/raft/releases)
+[![Issues](https://img.shields.io/github/issues/hashicorp/raft)](https://github.com/malivvan/tempest/internal/raft/issues)
+[![Pull Requests](https://img.shields.io/github/issues-pr/hashicorp/raft)](https://github.com/malivvan/tempest/internal/raft/pulls)
 ====
 
 raft is a [Go](http://www.golang.org) library that manages a replicated
@@ -29,14 +29,14 @@ go version
 
 ## Documentation
 
-For complete documentation, see the associated [Godoc](http://godoc.org/github.com/hashicorp/raft).
+For complete documentation, see the associated [Godoc](http://godoc.org/github.com/malivvan/tempest/internal/raft).
 
 To prevent complications with cgo, the primary backend `MDBStore` is in a separate repository,
-called [raft-mdb](http://github.com/hashicorp/raft-mdb). That is the recommended implementation
+called [raft-mdb](http://github.com/malivvan/tempest/internal/raft-mdb). That is the recommended implementation
 for the `LogStore` and `StableStore`.
 
 A pure Go backend using [Bbolt](https://github.com/etcd-io/bbolt) is also available called
-[raft-boltdb](https://github.com/hashicorp/raft-boltdb). It can also be used as a `LogStore`
+[raft-boltdb](https://github.com/malivvan/tempest/internal/raft-boltdb). It can also be used as a `LogStore`
 and `StableStore`.
 
 
@@ -131,7 +131,7 @@ Thus performance is bound by disk I/O and network latency.
 
   **Deprecating `armon/go-metrics`**
 
-  Emitting metrics to `armon/go-metrics` is officially deprecated, but usage of `armon/go-metrics` is still the default. Please continue to use the `hashicorpmetrics` build tag if you want to opt into `hashicorp/go-metrics`. [hashicorp/raft#676](https://github.com/hashicorp/raft/issues/676) will have status updates on the migration.
+  Emitting metrics to `armon/go-metrics` is officially deprecated, but usage of `armon/go-metrics` is still the default. Please continue to use the `hashicorpmetrics` build tag if you want to opt into `hashicorp/go-metrics`. [hashicorp/raft#676](https://github.com/malivvan/tempest/internal/raft/issues/676) will have status updates on the migration.
 
   **Migration**
   To migrate an application currently using the older `armon/go-metrics` to instead use `hashicorp/go-metrics` the following should be done.

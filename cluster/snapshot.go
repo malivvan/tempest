@@ -1,7 +1,7 @@
 package cluster
 
 import (
-	"github.com/hashicorp/raft"
+	"github.com/malivvan/tempest/internal/raft"
 )
 
 // fsmSnapshot is a byte-serialized tempest store.

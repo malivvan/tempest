@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/raft"
+	"github.com/malivvan/tempest/internal/raft"
 	"github.com/stretchr/testify/require"
 
 	"github.com/malivvan/tempest"

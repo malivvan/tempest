@@ -1697,7 +1697,7 @@ func (r *Raft) requestVote(rpc RPC, req *RequestVoteRequest) {
 	// step down and update term, but reject the vote request
 	// This could happen when a node, previously voter, is converted to non-voter
 	// The reason we need to step in is to permit to the cluster to make progress in such a scenario
-	// More details about that in https://github.com/hashicorp/raft/pull/526
+	// More details about that in https://github.com/malivvan/tempest/internal/raft/pull/526
 	if len(req.ID) > 0 {
 		candidateID := ServerID(req.ID)
 		if len(r.configurations.latest.Servers) > 0 && !hasVote(r.configurations.latest, candidateID) {
