@@ -234,7 +234,7 @@ jobs:
     # Cross-build matrix. 32-bit targets get GOARCH=386/arm/mips (GOARM for the
     # arm entries) and are built, not run; execution happens in test-386 and
     # test-qemu above.
-    name: compat ${{ matrix.goos }}/${{ matrix.goarch }}${{ matrix.goarm && format('/v{0}', matrix.goarm) || '' }} (${{ matrix.cgo }})
+    name: compat ${{ matrix.goos }}/${{ matrix.goarch }}${{ matrix.goarm && format('/v{0}', matrix.goarm) || '' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

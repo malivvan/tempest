@@ -136,8 +136,7 @@ func (m *MockSnapshot) Persist(sink SnapshotSink) error {
 		_ = sink.Cancel()
 		return err
 	}
-	_ = sink.Close()
-	return nil
+	return sink.Close()
 }
 
 // NOTE: This is exposed for middleware testing purposes and is not a stable API

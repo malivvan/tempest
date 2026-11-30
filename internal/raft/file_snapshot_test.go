@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
@@ -156,6 +157,49 @@ func TestFileSS_CreateSnapshot(t *testing.T) {
 	// Ensure a match
 	if !bytes.Equal(buf.Bytes(), []byte("first\nsecond\n")) {
 		t.Fatalf("content mismatch")
+	}
+}
+
+func TestFileSS_SameTermIndexSnapshotNames(t *testing.T) {
+	dir := t.TempDir()
+	snap, err := NewFileSnapshotStoreWithLogger(dir, 10, newTestLogger(t))
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+
+	// Two snapshots can share a term and index: RecoverCluster takes one at the
+	// index and term of the snapshot it just restored from, usually within the
+	// same millisecond as the snapshot it recovers. They must still get
+	// distinct directories.
+	const index, term = 102, 2
+	msec := currentMsec()
+	firstName, firstPath, err := snap.createSnapshotDirAt(term, index, msec)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	secondName, secondPath, err := snap.createSnapshotDirAt(term, index, msec)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if firstName == secondName || firstPath == secondPath {
+		t.Fatalf("second snapshot reused %q", firstName)
+	}
+
+	// A finalized snapshot keeps its name: only the temporary directory may be
+	// retried.
+	finalPath := filepath.Join(snap.path, firstName)
+	if err := os.Rename(firstPath, finalPath); err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if err := os.RemoveAll(secondPath); err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	thirdName, _, err := snap.createSnapshotDirAt(term, index, msec)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if thirdName == firstName {
+		t.Fatalf("reused the finalized snapshot name %q", firstName)
 	}
 }
 

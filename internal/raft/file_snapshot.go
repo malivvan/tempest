@@ -149,9 +149,60 @@ func (f *FileSnapshotStore) testPermissions() error {
 
 // snapshotName generates a name for the snapshot.
 func snapshotName(term, index uint64) string {
-	now := time.Now()
-	msec := now.UnixNano() / int64(time.Millisecond)
+	return snapshotNameAt(term, index, currentMsec())
+}
+
+// snapshotNameAt renders the snapshot name for a given millisecond stamp.
+func snapshotNameAt(term, index uint64, msec int64) string {
 	return fmt.Sprintf("%d-%d-%d", term, index, msec)
+}
+
+// currentMsec returns the current wall-clock time in milliseconds.
+func currentMsec() int64 {
+	return time.Now().UnixNano() / int64(time.Millisecond)
+}
+
+// createSnapshotDir picks a name for a new snapshot and creates its temporary
+// directory. The name embeds the current millisecond, but a snapshot for a term
+// and index can be taken twice within the same millisecond: RecoverCluster
+// takes one at the index and term of the snapshot it just restored from. The
+// directory itself arbitrates the name, so a second snapshot never reuses - or
+// overwrites - a directory another snapshot owns; when the name is taken the
+// next millisecond is tried instead.
+func (f *FileSnapshotStore) createSnapshotDir(term, index uint64) (string, string, error) {
+	return f.createSnapshotDirAt(term, index, currentMsec())
+}
+
+// createSnapshotDirAt is createSnapshotDir with an explicit starting
+// millisecond stamp, so a test can place two snapshots in the same one.
+func (f *FileSnapshotStore) createSnapshotDirAt(term, index uint64, msec int64) (string, string, error) {
+	// The snapshot directory itself may have been removed since the store was
+	// opened; Create recreates it. Only the temporary directory of a snapshot
+	// has to be exclusive, which os.Mkdir provides.
+	if err := os.MkdirAll(f.path, 0o755); err != nil {
+		return "", "", err
+	}
+	for {
+		name := snapshotNameAt(term, index, msec)
+		final := filepath.Join(f.path, name)
+		path := final + tmpSuffix
+
+		// A finalized snapshot owns this name. A temporary directory means a
+		// concurrent Create is writing it or a crashed one left it behind;
+		// either way the name is not ours.
+		if _, err := os.Stat(final); err == nil {
+			msec++
+			continue
+		} else if !os.IsNotExist(err) {
+			return "", "", err
+		}
+		if err := os.Mkdir(path, 0o755); err == nil {
+			return name, path, nil
+		} else if !os.IsExist(err) {
+			return "", "", err
+		}
+		msec++
+	}
 }
 
 // Create is used to start a new snapshot
@@ -163,15 +214,12 @@ func (f *FileSnapshotStore) Create(version SnapshotVersion, index, term uint64,
 	}
 
 	// Create a new path
-	name := snapshotName(term, index)
-	path := filepath.Join(f.path, name+tmpSuffix)
-	f.logger.Info("creating new snapshot", "path", path)
-
-	// Make the directory
-	if err := os.MkdirAll(path, 0o755); err != nil {
+	name, path, err := f.createSnapshotDir(term, index)
+	if err != nil {
 		f.logger.Error("failed to make snapshot directly", "error", err)
 		return nil, err
 	}
+	f.logger.Info("creating new snapshot", "path", path)
 
 	// Create the sink
 	sink := &FileSnapshotSink{
