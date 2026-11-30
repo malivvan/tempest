@@ -1825,7 +1825,7 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
 })
 ```
 
-- The container is a sequence of length-prefixed binco frames, version 2: a header, then one framed
+- The container is a sequence of length-prefixed binco frames, version 1: a header, then one framed
   section per store (`section.begin` … `section.end`, each end carrying the
   section's record count and its own SHA-256), one frame per record, and a footer
   with the total record count, the payload checksum and the section manifest.

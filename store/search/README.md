@@ -207,10 +207,9 @@ restored through `Docs`/`RestoreIndex`, because `DocEntry` carries
 `ExpiresAt`.
 
 Expiry creates the `__expiry__` indexes on the first expiring write. There is
-one index revision; an index written by another revision is refused, so it never
-version 2, so it cannot serve expired documents with no filter. `Count` and
-`Meta` keep counting expired documents until a sweep, because only the sweep
-decodes every document.
+one index revision; an index written by another revision is refused, so a build
+cannot serve expired documents with no filter. `Count` and `Meta` keep counting
+expired documents until a sweep, because only the sweep decodes every document.
 
 ```go
 err := idx.UpsertWithExpiry(ctx, "doc", text, time.Now().Add(24*time.Hour))
