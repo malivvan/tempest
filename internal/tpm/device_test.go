@@ -7,14 +7,14 @@ import (
 )
 
 // device returns a TPM device to exercise end to end. The test suite must run
-// without hardware, so it skips unless a device is present: TEMPTEST_TPM_DEVICE
+// without hardware, so it skips unless a device is present: TEMPEST_TPM_DEVICE
 // names one explicitly, otherwise the default device and its fallback are
 // probed. This is the closest substitute for the cgo simulator, which needs the
 // Microsoft reference TPM plus OpenSSL headers and therefore cannot be a
 // CI-wide dependency.
 func device(t *testing.T) string {
 	t.Helper()
-	if env := os.Getenv("TEMPTEST_TPM_DEVICE"); env != "" {
+	if env := os.Getenv("TEMPEST_TPM_DEVICE"); env != "" {
 		return env
 	}
 	for _, candidate := range []string{DefaultDevice, FallbackDevice} {
@@ -22,7 +22,7 @@ func device(t *testing.T) string {
 			return candidate
 		}
 	}
-	t.Skip("no TPM device available; set TEMPTEST_TPM_DEVICE to run this test")
+	t.Skip("no TPM device available; set TEMPEST_TPM_DEVICE to run this test")
 	return ""
 }
 
