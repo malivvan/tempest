@@ -19,7 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/fatih/color"
+	"github.com/malivvan/tempest/internal/termcolor"
 )
 
 // TimeFormat is the time format to use for plain (non-JSON) output.
@@ -42,30 +42,24 @@ var (
 		Error: "[ERROR]",
 	}
 
-	_levelToColor = map[Level]*color.Color{
-		Debug: color.New(color.FgHiWhite),
-		Trace: color.New(color.FgHiGreen),
-		Info:  color.New(color.FgHiBlue),
-		Warn:  color.New(color.FgHiYellow),
-		Error: color.New(color.FgHiRed),
+	_levelToColor = map[Level]termcolor.Code{
+		Debug: termcolor.FgHiWhite,
+		Trace: termcolor.FgHiGreen,
+		Info:  termcolor.FgHiBlue,
+		Warn:  termcolor.FgHiYellow,
+		Error: termcolor.FgHiRed,
 	}
 
-	faintBoldColor                 = color.New(color.Faint, color.Bold)
-	faintColor                     = color.New(color.Faint)
+	faintBoldColor                 = termcolor.Join(termcolor.Faint, termcolor.Bold)
+	faintColor                     = termcolor.Faint
 	faintMultiLinePrefix           string
 	faintFieldSeparator            string
 	faintFieldSeparatorWithNewLine string
 )
 
 func init() {
-	// Force all the colors to enabled because we do our own detection of color usage.
-	for _, c := range _levelToColor {
-		c.EnableColor()
-	}
-
-	faintBoldColor.EnableColor()
-	faintColor.EnableColor()
-
+	// The codes always apply: whether colour is wanted is decided per logger by
+	// setColorization, which is what ColorOff reflects.
 	faintMultiLinePrefix = faintColor.Sprint("  | ")
 	faintFieldSeparator = faintColor.Sprint("=")
 	faintFieldSeparatorWithNewLine = faintColor.Sprint("=\n")
@@ -313,8 +307,7 @@ func (l *intLogger) logPlain(t time.Time, name string, level Level, msg string, 
 	s, ok := _levelToBracket[level]
 	if ok {
 		if l.headerColor != ColorOff {
-			color := _levelToColor[level]
-			color.Fprint(l.writer, s)
+			_levelToColor[level].Fprint(l.writer, s)
 		} else {
 			l.writer.WriteString(s)
 		}
