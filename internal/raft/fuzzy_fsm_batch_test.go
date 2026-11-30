@@ -3,13 +3,13 @@
 
 //go:build batchtest
 
-package fuzzy
+package raft
 
 import "github.com/malivvan/tempest/internal/raft"
 
 // ApplyBatch enables fuzzyFSM to satisfy the BatchingFSM interface. This
 // function is gated by the batchtest build flag.
-func (f *fuzzyFSM) ApplyBatch(logs []*raft.Log) []interface{} {
+func (f *fuzzyFSM) ApplyBatch(logs []*Log) []interface{} {
 	ret := make([]interface{}, len(logs))
 
 	for _, l := range logs {

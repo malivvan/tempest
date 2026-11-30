@@ -1,7 +1,7 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"testing"
@@ -10,6 +10,7 @@ import (
 
 // this runs a 5 node cluster with verifications turned on, but no failures or issues injected.
 func TestRaft_NoIssueSanity(t *testing.T) {
+	checkFuzzy(t)
 	v := appendEntriesVerifier{}
 	v.Init()
 	cluster := newRaftCluster(t, testLogWriter, "node", 5, &v)

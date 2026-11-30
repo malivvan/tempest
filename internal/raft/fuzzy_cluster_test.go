@@ -1,7 +1,7 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"bytes"
@@ -13,20 +13,28 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/internal/raft/hclog"
-
-	"github.com/malivvan/tempest/internal/raft"
 )
+
+// checkFuzzy skips a test unless fuzzy scenario testing is enabled. The fuzzy
+// scenarios drive whole clusters and are timing sensitive, so much like the
+// integration tests they only run when asked for: with FUZZ_TESTS set, which
+// the Makefile's fuzz target does.
+func checkFuzzy(t *testing.T) {
+	if os.Getenv("FUZZ_TESTS") == "" {
+		t.SkipNow()
+	}
+}
 
 type appliedItem struct {
 	index uint64
 	data  []byte
 }
 
-type cluster struct {
+type fuzzyCluster struct {
 	nodes            []*raftNode
 	removedNodes     []*raftNode
-	lastApplySuccess raft.ApplyFuture
-	lastApplyFailure raft.ApplyFuture
+	lastApplySuccess ApplyFuture
+	lastApplyFailure ApplyFuture
 	applied          []appliedItem
 	log              Logger
 	transports       *transports
@@ -54,7 +62,7 @@ func (a *LoggerAdapter) Logf(s string, v ...interface{}) {
 	a.log.Info(fmt.Sprintf(s, v...))
 }
 
-func newRaftCluster(t *testing.T, logWriter io.Writer, namePrefix string, n uint, transportHooks TransportHooks) *cluster {
+func newRaftCluster(t *testing.T, logWriter io.Writer, namePrefix string, n uint, transportHooks TransportHooks) *fuzzyCluster {
 	res := make([]*raftNode, 0, n)
 	names := make([]string, 0, n)
 	for i := uint(0); i < n; i++ {
@@ -77,7 +85,7 @@ func newRaftCluster(t *testing.T, logWriter io.Writer, namePrefix string, n uint
 		}
 		res = append(res, r)
 	}
-	return &cluster{
+	return &fuzzyCluster{
 		nodes:        res,
 		removedNodes: make([]*raftNode, 0, n),
 		applied:      make([]appliedItem, 0, 1024),
@@ -87,7 +95,7 @@ func newRaftCluster(t *testing.T, logWriter io.Writer, namePrefix string, n uint
 	}
 }
 
-func (c *cluster) CreateAndAddNode(t *testing.T, logWriter io.Writer, namePrefix string, nodeNum uint) error {
+func (c *fuzzyCluster) CreateAndAddNode(t *testing.T, logWriter io.Writer, namePrefix string, nodeNum uint) error {
 	name := nodeName(namePrefix, nodeNum)
 	rn, err := newRaftNode(hclog.New(&hclog.LoggerOptions{
 		Name:   name + ":",
@@ -98,7 +106,7 @@ func (c *cluster) CreateAndAddNode(t *testing.T, logWriter io.Writer, namePrefix
 		t.Fatalf("Unable to create raftNode:%v : %v", name, err)
 	}
 	c.nodes = append(c.nodes, rn)
-	f := c.Leader(time.Minute).raft.AddVoter(raft.ServerID(name), raft.ServerAddress(name), 0, 0)
+	f := c.Leader(time.Minute).raft.AddVoter(ServerID(name), ServerAddress(name), 0, 0)
 	return f.Error()
 }
 
@@ -106,7 +114,7 @@ func nodeName(prefix string, num uint) string {
 	return fmt.Sprintf("%v_%d", prefix, num)
 }
 
-func (c *cluster) RemoveNode(t *testing.T, name string) *raftNode {
+func (c *fuzzyCluster) RemoveNode(t *testing.T, name string) *raftNode {
 	nc := make([]*raftNode, 0, len(c.nodes))
 	var nodeToRemove *raftNode
 	for _, rn := range c.nodes {
@@ -120,7 +128,7 @@ func (c *cluster) RemoveNode(t *testing.T, name string) *raftNode {
 		t.Fatalf("Unable to find node with name '%v' in cluster", name)
 	}
 	c.log.Logf("Removing node %v from cluster", name)
-	c.Leader(time.Minute).raft.RemovePeer(raft.ServerAddress(name)).Error()
+	c.Leader(time.Minute).raft.RemovePeer(ServerAddress(name)).Error()
 	c.nodes = nc
 	c.removedNodes = append(c.removedNodes, nodeToRemove)
 	return nodeToRemove
@@ -128,11 +136,11 @@ func (c *cluster) RemoveNode(t *testing.T, name string) *raftNode {
 
 // Leader returns the node that is currently the Leader, if there is no
 // leader this function blocks until a leader is elected (or a timeout occurs)
-func (c *cluster) Leader(timeout time.Duration) *raftNode {
+func (c *fuzzyCluster) Leader(timeout time.Duration) *raftNode {
 	start := time.Now()
 	for true {
 		for _, n := range c.nodes {
-			if n.raft.State() == raft.Leader {
+			if n.raft.State() == Leader {
 				return n
 			}
 		}
@@ -156,7 +164,7 @@ func containsNode(nodes []*raftNode, n *raftNode) bool {
 
 // LeaderPlus returns the leader + n additional nodes from the cluster
 // the leader is always the first node in the returned slice.
-func (c *cluster) LeaderPlus(n int) []*raftNode {
+func (c *fuzzyCluster) LeaderPlus(n int) []*raftNode {
 	r := make([]*raftNode, 0, n+1)
 	ldr := c.Leader(time.Second)
 	if ldr != nil {
@@ -176,7 +184,7 @@ func (c *cluster) LeaderPlus(n int) []*raftNode {
 	return r
 }
 
-func (c *cluster) Stop(t *testing.T, maxWait time.Duration) {
+func (c *fuzzyCluster) Stop(t *testing.T, maxWait time.Duration) {
 	c.WaitTilUptoDate(t, maxWait)
 	for _, n := range c.nodes {
 		n.raft.Shutdown()
@@ -185,7 +193,7 @@ func (c *cluster) Stop(t *testing.T, maxWait time.Duration) {
 
 // WaitTilUptoDate blocks until all nodes in the cluster have gotten their
 // committedIndex upto the Index from the last successful call to Apply
-func (c *cluster) WaitTilUptoDate(t *testing.T, maxWait time.Duration) {
+func (c *fuzzyCluster) WaitTilUptoDate(t *testing.T, maxWait time.Duration) {
 	idx := c.lastApplySuccess.Index()
 	start := time.Now()
 	for true {
@@ -212,7 +220,7 @@ func (c *cluster) WaitTilUptoDate(t *testing.T, maxWait time.Duration) {
 	}
 }
 
-func (c *cluster) appliedIndexes() map[string]uint64 {
+func (c *fuzzyCluster) appliedIndexes() map[string]uint64 {
 	r := make(map[string]uint64, len(c.nodes))
 	for _, n := range c.nodes {
 		r[n.name] = n.raft.AppliedIndex()
@@ -220,7 +228,7 @@ func (c *cluster) appliedIndexes() map[string]uint64 {
 	return r
 }
 
-func (c *cluster) generateNApplies(s *applySource, n uint) [][]byte {
+func (c *fuzzyCluster) generateNApplies(s *applySource, n uint) [][]byte {
 	data := make([][]byte, n)
 	for i := uint(0); i < n; i++ {
 		data[i] = s.nextEntry()
@@ -228,17 +236,17 @@ func (c *cluster) generateNApplies(s *applySource, n uint) [][]byte {
 	return data
 }
 
-func (c *cluster) leadershipTransfer(leaderTimeout time.Duration) raft.Future {
+func (c *fuzzyCluster) leadershipTransfer(leaderTimeout time.Duration) Future {
 	ldr := c.Leader(leaderTimeout)
 	return ldr.raft.LeadershipTransfer()
 }
 
 type applyFutureWithData struct {
-	future raft.ApplyFuture
+	future ApplyFuture
 	data   []byte
 }
 
-func (c *cluster) sendNApplies(leaderTimeout time.Duration, data [][]byte) []applyFutureWithData {
+func (c *fuzzyCluster) sendNApplies(leaderTimeout time.Duration, data [][]byte) []applyFutureWithData {
 	f := []applyFutureWithData{}
 
 	ldr := c.Leader(leaderTimeout)
@@ -250,7 +258,7 @@ func (c *cluster) sendNApplies(leaderTimeout time.Duration, data [][]byte) []app
 	return f
 }
 
-func (c *cluster) checkApplyFutures(futures []applyFutureWithData) uint64 {
+func (c *fuzzyCluster) checkApplyFutures(futures []applyFutureWithData) uint64 {
 	success := uint64(0)
 	for _, a := range futures {
 		if err := a.future.Error(); err == nil {
@@ -264,13 +272,13 @@ func (c *cluster) checkApplyFutures(futures []applyFutureWithData) uint64 {
 	return success
 }
 
-func (c *cluster) ApplyN(t *testing.T, leaderTimeout time.Duration, s *applySource, n uint) uint64 {
+func (c *fuzzyCluster) ApplyN(t *testing.T, leaderTimeout time.Duration, s *applySource, n uint) uint64 {
 	data := c.generateNApplies(s, n)
 	futures := c.sendNApplies(leaderTimeout, data)
 	return c.checkApplyFutures(futures)
 }
 
-func (c *cluster) VerifyFSM(t *testing.T) {
+func (c *fuzzyCluster) VerifyFSM(t *testing.T) {
 	exp := c.nodes[0].fsm
 	expName := c.nodes[0].name
 	for i, n := range c.nodes {
@@ -292,7 +300,7 @@ func (c *cluster) VerifyFSM(t *testing.T) {
 	}
 }
 
-func (c *cluster) RecordState(t *testing.T) {
+func (c *fuzzyCluster) RecordState(t *testing.T) {
 	td, _ := os.MkdirTemp(os.Getenv("TEST_FAIL_DIR"), "failure")
 	sd, _ := resolveDirectory("data", false)
 	copyDir(td, sd)
@@ -336,7 +344,7 @@ func copyFile(target, src string) error {
 	return err
 }
 
-func (c *cluster) VerifyLog(t *testing.T, applyCount uint64) {
+func (c *fuzzyCluster) VerifyLog(t *testing.T, applyCount uint64) {
 	fi, _ := c.nodes[0].store.FirstIndex()
 	li, _ := c.nodes[0].store.LastIndex()
 	name := c.nodes[0].name
@@ -363,8 +371,8 @@ func (c *cluster) VerifyLog(t *testing.T, applyCount uint64) {
 		}
 		var term uint64
 		for i := fi; i <= li; i++ {
-			var nEntry raft.Log
-			var n0Entry raft.Log
+			var nEntry Log
+			var n0Entry Log
 			if err := c.nodes[0].store.GetLog(i, &n0Entry); err != nil {
 				t.Errorf("Failed to log entry %d on node %v: %v", i, name, err)
 				continue
@@ -388,7 +396,7 @@ func (c *cluster) VerifyLog(t *testing.T, applyCount uint64) {
 		}
 		// the above checks the logs between the nodes, also check that the log
 		// contains the items that Apply returned success for.
-		var entry raft.Log
+		var entry Log
 		for _, ai := range c.applied {
 			err := n.store.GetLog(ai.index, &entry)
 			if err != nil {
@@ -403,7 +411,7 @@ func (c *cluster) VerifyLog(t *testing.T, applyCount uint64) {
 
 // assertLogEntryEqual compares the 2 raft Log entries and reports any differences to the supplied testing.T instance
 // it return true if the 2 entries are equal, false otherwise.
-func assertLogEntryEqual(t *testing.T, node string, exp *raft.Log, act *raft.Log) bool {
+func assertLogEntryEqual(t *testing.T, node string, exp *Log, act *Log) bool {
 	res := true
 	if exp.Term != act.Term {
 		t.Errorf("Log Entry at Index %d for node %v has mismatched terms %d/%d", exp.Index, node, exp.Term, act.Term)

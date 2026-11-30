@@ -1,7 +1,7 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"io"
@@ -28,6 +28,7 @@ func init() {
 
 // this runs a 3 node cluster then expands it to a 5 node cluster and checks all 5 nodes agree at the end
 func TestRaft_AddMembership(t *testing.T) {
+	checkFuzzy(t)
 	v := appendEntriesVerifier{}
 	v.Init()
 	cluster := newRaftCluster(t, testLogWriter, "m", 3, &v)
@@ -50,6 +51,7 @@ func TestRaft_AddMembership(t *testing.T) {
 
 // starts with 3 nodes, goes to 5, then goes back to 3, but never removes the leader.
 func TestRaft_AddRemoveNodesNotLeader(t *testing.T) {
+	checkFuzzy(t)
 	v := appendEntriesVerifier{}
 	v.Init()
 	cluster := newRaftCluster(t, testLogWriter, "ar", 3, &v)
@@ -77,7 +79,8 @@ func TestRaft_AddRemoveNodesNotLeader(t *testing.T) {
 }
 
 // starts with a 5 node cluster then removes the leader.
-func TestRaft_RemoveLeader(t *testing.T) {
+func TestRaft_FuzzyRemoveLeader(t *testing.T) {
+	checkFuzzy(t)
 	v := appendEntriesVerifier{}
 	v.Init()
 	cluster := newRaftCluster(t, testLogWriter, "rl", 5, &v)
@@ -98,6 +101,7 @@ func TestRaft_RemoveLeader(t *testing.T) {
 
 // starts with a 5 node cluster, partitions off one node, and then removes it from the cluster on the other partition
 func TestRaft_RemovePartitionedNode(t *testing.T) {
+	checkFuzzy(t)
 	hooks := NewPartitioner()
 	cluster := newRaftCluster(t, testLogWriter, "rmp", 5, hooks)
 	s := newApplySource("RemovePartitionedNode")

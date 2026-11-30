@@ -1,7 +1,7 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"hash/fnv"
@@ -45,13 +45,13 @@ type clusterApplier struct {
 }
 
 // runs apply in chunks of n to the cluster, use the returned Applier to Stop() it
-func (a *applySource) apply(t *testing.T, c *cluster, n uint) *clusterApplier {
+func (a *applySource) apply(t *testing.T, c *fuzzyCluster, n uint) *clusterApplier {
 	ap := &clusterApplier{stopCh: make(chan bool), src: a}
 	go ap.apply(t, c, n)
 	return ap
 }
 
-func (ca *clusterApplier) apply(t *testing.T, c *cluster, n uint) {
+func (ca *clusterApplier) apply(t *testing.T, c *fuzzyCluster, n uint) {
 	for true {
 		select {
 		case <-ca.stopCh:

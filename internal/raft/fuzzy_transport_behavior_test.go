@@ -1,30 +1,30 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"testing"
 
-	"github.com/malivvan/tempest/internal/raft"
 	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 func TestTransportRequestPreVote(t *testing.T) {
+	checkFuzzy(t)
 	transports := newTransports(hclog.NewNullLogger())
 	source := transports.AddNode("source", nil)
 	target := transports.AddNode("target", nil)
 
-	received := make(chan *raft.RequestPreVoteRequest, 1)
+	received := make(chan *RequestPreVoteRequest, 1)
 	go func() {
 		rpc := <-target.Consumer()
-		request, _ := rpc.Command.(*raft.RequestPreVoteRequest)
+		request, _ := rpc.Command.(*RequestPreVoteRequest)
 		received <- request
-		rpc.Respond(&raft.RequestPreVoteResponse{Term: 7, Granted: true}, nil)
+		rpc.Respond(&RequestPreVoteResponse{Term: 7, Granted: true}, nil)
 	}()
 
-	request := &raft.RequestPreVoteRequest{Term: 7}
-	var response raft.RequestPreVoteResponse
+	request := &RequestPreVoteRequest{Term: 7}
+	var response RequestPreVoteResponse
 	if err := source.RequestPreVote("target", "target", request, &response); err != nil {
 		t.Fatal(err)
 	}

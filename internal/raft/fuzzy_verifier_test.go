@@ -1,14 +1,12 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"fmt"
 	"sync"
 	"testing"
-
-	"github.com/malivvan/tempest/internal/raft"
 )
 
 // AppendEntriesVerifier looks at all the AppendEntry RPC request and verifies that only one node sends AE requests for any given term
@@ -34,19 +32,19 @@ func (v *appendEntriesVerifier) Init() {
 	v.errors = make([]string, 0, 10)
 }
 
-func (v *appendEntriesVerifier) PreRPC(src, target string, r *raft.RPC) error {
+func (v *appendEntriesVerifier) PreRPC(src, target string, r *RPC) error {
 	return nil
 }
 
-func (v *appendEntriesVerifier) PostRPC(src, target string, req *raft.RPC, res *raft.RPCResponse) error {
+func (v *appendEntriesVerifier) PostRPC(src, target string, req *RPC, res *RPCResponse) error {
 	return nil
 }
 
-func (v *appendEntriesVerifier) PreRequestVote(src, target string, rv *raft.RequestVoteRequest) (*raft.RequestVoteResponse, error) {
+func (v *appendEntriesVerifier) PreRequestVote(src, target string, rv *RequestVoteRequest) (*RequestVoteResponse, error) {
 	return nil, nil
 }
 
-func (v *appendEntriesVerifier) PreAppendEntries(src, target string, req *raft.AppendEntriesRequest) (*raft.AppendEntriesResponse, error) {
+func (v *appendEntriesVerifier) PreAppendEntries(src, target string, req *AppendEntriesRequest) (*AppendEntriesResponse, error) {
 	term := req.Term
 	var ldr string
 	if len(req.RPCHeader.Addr) > 0 {

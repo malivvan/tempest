@@ -39,6 +39,10 @@ A pure Go backend using [Bbolt](https://github.com/etcd-io/bbolt) is also availa
 [raft-boltdb](https://github.com/hashicorp/raft-boltdb). It can also be used as a `LogStore`
 and `StableStore`.
 
+Benchmark helpers for a backend live in this package: `FirstIndex`, `LastIndex`, `GetLog`,
+`StoreLog`, `StoreLogs`, `DeleteRange`, `Set`, `Get`, `SetUint64` and `GetUint64` each take a
+`*testing.B` and a `LogStore` or `StableStore`, so a backend compares itself against the others
+by running the same functions.
 
 ## Community Contributed Examples 
 - [Raft gRPC Example](https://github.com/Jille/raft-grpc-example) - Utilizing the Raft repository with gRPC
@@ -118,19 +122,432 @@ In terms of performance, Raft is comparable to Paxos. Assuming stable leadership
 committing a log entry requires a single round trip to half of the cluster.
 Thus performance is bound by disk I/O and network latency.
 
+## Metrics Emission
 
-  ## Metrics Emission
+This library emits metrics through tempest's series store. It imports
+`github.com/malivvan/tempest/store/series` directly; there are no build tags
+and no separate metrics package.
 
-  This library emits metrics through tempest's series store. It imports
-  `github.com/malivvan/tempest/store/series` directly; there are no build tags
-  and no separate metrics package.
+`series.NewSeriesSink(series.SeriesSinkConfig{Store: ts})` buffers metric
+updates and writes them as points to the series store, and
+`series.NewGlobalMetrics(series.DefaultMetricsConfig("raft"), sink)` installs
+that sink as the process-wide backend. Without a configured global instance,
+the package-level metric calls are no-ops.
 
-  `series.NewSeriesSink(series.SeriesSinkConfig{Store: ts})` buffers metric
-  updates and writes them as points to the series store, and
-  `series.NewGlobalMetrics(series.DefaultMetricsConfig("raft"), sink)` installs
-  that sink as the process-wide backend. Without a configured global instance,
-  the package-level metric calls are no-ops.
+Gauges and samples are appended as points; counter updates are appended as
+deltas. Labels become part of the series name, and the prefix/hostname/service
+filters mirror the historical metrics configuration.
 
-  Gauges and samples are appended as points; counter updates are appended as
-  deltas. Labels become part of the series name, and the prefix/hostname/service
-  filters mirror the historical metrics configuration.
+## Developer documentation
+
+This documentation provides a high level introduction to the raft implementation in
+this package. The intended audience is anyone interested in understanding or
+contributing to the code.
+
+1. [Terminology](#terminology)
+2. [Operations](#operations)
+   1. [Apply](#apply)
+3. [Threads](#threads)
+4. [Divergence from the Raft paper](#divergence-from-the-raft-paper)
+5. [Fuzzy testing framework](#fuzzy-testing-framework)
+
+## Terminology
+
+This documentation uses the following terms as defined.
+
+* **Cluster** - the set of peers in the raft configuration
+* **Peer** - a node that participates in the consensus protocol using this raft
+  package. A peer may be in one of the following states: **follower**, **candidate**,
+  or **leader**.
+* **Log** - the full set of log entries.
+* **Log Entry** - an entry in the log. Each entry has an index that is used to order it
+  relative to other log entries.
+  * **Committed** -  A log entry is considered committed if it is safe for that entry to be
+    applied to state machines. A log entry is committed once the leader that created the
+    entry has replicated it on a majority of the peers. A peer has successfully
+    replicated the entry once it is persisted.
+  * **Applied** - log entry applied to the state machine (FSM)
+* **Term** - raft divides time into terms of arbitrary length. Terms are numbered with
+  consecutive integers. Each term begins with an election, in which one or more candidates
+  attempt to become leader. If a candidate wins the election, then it serves as leader for
+  the rest of the term. If the election ends with a split vote, the term will end with no
+  leader.
+* **FSM** - finite state machine, stores the cluster state
+* **Client** - the application that uses this raft library
+
+## Operations
+
+### Leader Write
+
+Most write operations must be performed on the leader.
+
+* RequestConfigChange - update the raft peer list configuration
+* Apply - apply a log entry to the log on a majority of peers, and the FSM. See [Apply](#apply) for more details.
+* Barrier - a special Apply that does not modify the FSM, used to wait for previous logs to be applied
+* LeadershipTransfer - stop accepting client requests, and tell a different peer to start a leadership election
+* Restore (Snapshot) - overwrite the cluster state with the contents of the snapshot (excluding cluster configuration)
+* VerifyLeader - send a heartbeat to all voters to confirm the peer is still the leader
+
+### Follower Write
+
+* BootstrapCluster - store the cluster configuration in the local log store
+
+
+### Read
+
+Read operations can be performed on a peer in any state.
+
+* AppliedIndex - get the index of the last log entry applied to the FSM
+* GetConfiguration - return the latest cluster configuration
+* LastContact - get the last time this peer made contact with the leader
+* LastIndex - get the index of the latest stored log entry
+* Leader - get the address of the peer that is currently the leader
+* Snapshot - snapshot the current state of the FSM into a file
+* State - return the state of the peer
+* Stats - return some stats about the peer and the cluster
+
+### Apply
+
+Apply is the primary operation provided by raft. A client calls `Raft.Apply` to apply
+a command to the FSM. A command will first be committed, i.e., durably stored on a
+quorum of raft nodes. Then, the committed command is applied to fsm.
+
+This sequence diagram shows the steps involved in a `Raft.Apply` operation. Each box
+across the top is a separate thread. The name in the box identifies the state of the peer
+(leader or follower) and the thread (`<peer state>:<thread name>`). When there are
+multiple copies of the thread, it is indicated with `(each peer)`.
+
+```mermaid
+sequenceDiagram
+   autonumber
+ 
+   participant client
+   participant leadermain as leader:main
+   participant leaderfsm as leader:fsm
+   participant leaderreplicate as leader:replicate (each peer)
+   participant followermain as follower:main (each peer)
+   participant followerfsm as follower:fsm (each peer)
+ 
+   client-)leadermain: applyCh to dispatchLogs
+   leadermain->>leadermain: store logs to disk
+ 
+   leadermain-)leaderreplicate: triggerCh
+   leaderreplicate-->>followermain: Transport.AppendEntries RPC
+ 
+   followermain->>followermain: store logs to disk
+ 
+   opt leader commit index is ahead of peer commit index
+       followermain-)followerfsm: fsmMutateCh <br>apply committed logs
+       followerfsm->>followerfsm: fsm.Apply
+   end
+ 
+   followermain-->>leaderreplicate: respond success=true
+   leaderreplicate->>leaderreplicate: update commitment
+ 
+   opt quorum commit index has increased
+       leaderreplicate-)leadermain: commitCh
+       leadermain-)leaderfsm: fsmMutateCh
+       leaderfsm->>leaderfsm: fsm.Apply
+       leaderfsm-)client: future.respond
+   end
+
+```
+
+Following is the description of each step as shown in the above diagram
+
+1. The raft node handles the `Raft.Apply` call by creating a new log entry and send the entry
+to the `applyCh` channel.
+
+2. If the node is not a leader, the method will return an error of `ErrNotLeader`. Otherwise,
+the main loop of the leader node calls `raft.dispatchLogs` to write the log entry locally.
+
+3. `raft.dispatchLogs` also sends a notification to the `f.triggerCh` of each follower (`map[ServerID]*followerReplication`) to start replicating log entries to the followers.
+
+4. For each follower, the leader has started a long running routine (`replicate`) to
+replicates log entries. On receiving a log entry to the `triggerCh`, the `replicate`
+routine makes the `Transport.AppendEntries` RPC call to do the replication. The log entries
+to be replicated are from the follower's nextIndex to min(nextIndex + maxAppendEntries, 
+leader's lastIndex). Another parameter to AppendEntries is the LeaderCommitIndex. Following
+is some examples:
+
+```
+AppendEntries(Log: 1..5, LeaderCommitIndex: 0)   // Replicating log entries 1..5, 
+                                                 // the leader hasn't committed any log entry;
+AppendEntries(Log: 6..8, LeaderCommitIndex: 4)   // Replicating log entries 6..8,
+                                                 // log 0..4 are committed after the leader receives
+                                                 // a quorum of responses
+AppendEntries(Log: 9, LeaderCommitIndex: 8)      // Replicating log entry 9,
+                                                 // log 5..8 are committed.
+AppendEntries(Log: , LeaderCommitIndex: 9)       // no new log, bumping the commit index
+                                                 // to let the follower stay up to date of the
+                                                 // latest committed entries
+```
+
+5. The follower which receives the `appendEntries` RPC calls invokes `raft.appendEntries` to handle
+the request. It appends any new entries to the local log store.
+
+6. In the same method on the follower as step 5, if the LeaderCommitIndex > this follower's
+commitIndex, the follower updates it's commitIndex to min(LeaderCommitIndex, index of its last
+log entries). In the first `AppendEntries` call of the above example, the follower won't
+update it's commitIndex, because LeaderCommitIndex is 0. The last RPC call doesn't contain
+any new log, whereas the follower will update its commitIndex to 9.
+
+Further, the follower start `processLogs` to send all the committed entries that haven't been
+applied to fsm (`fsmMutateCh <- batch`). Otherwise (i.e., `commitIndex <= lastApplied`),
+the appendEntries RPC call returns success.
+
+Therefore, it's possible that a very small window of time exists when all followers have
+committed the log to disk, the write has been realized in the FSM of the leader but the
+followers have not yet applied the log to their FSM.
+
+7. The peer applies the committed entries to the FSM.
+
+8. If all went well, the follower responds success (`resp.Success = true`) to the 
+`appendEntries` RPC call.
+
+9. On receiving the successful response from `Transport.AppendEntries`, the leader needs to
+update the fsm based on the replicated log entries. Specifically, the leader finds the
+highest log entry index that has been replicated to a quorum of the servers (
+`if quorumMatchIndex > c.commitIndex`), update `commitIndex` to that index, and
+notify through the `commitCh` channel.
+
+10. The leader receives the notification on the  `r.leaderState.commitCh` channel and starts
+grouping the entries that can be applied to the fsm.
+
+11. `processLogs` applies all the committed entries that haven't been applied by batching the log entries and forwarding them through the `fsmMutateCh` channel to fsm.
+
+12. The actual place applying the committed log entries is in the main loop of `runFSM()`.
+
+13. After the log entries that contains the client req are applied to the fsm, the fsm
+module will set the responses to the client request (`req.future.respond(nil)`). From the
+client's point of view, the future returned by `Raft.Apply` should now be unblocked and
+calls to `Error()` or `Response()` should return the data at this point.
+
+## Threads
+
+Raft uses the following threads to handle operations. The name of the thread is in bold,
+and a short description of the operation handled by the thread follows. The main thread is
+responsible for handling many operations.
+
+* **run** (main thread) - different behaviour based on peer state
+   * follower
+      * processRPC (from rpcCh)
+         * AppendEntries
+         * RequestVote
+         * InstallSnapshot
+         * TimeoutNow
+      * liveBootstrap (from bootstrapCh)
+      * periodic heartbeatTimer (HeartbeatTimeout)
+   * candidate - starts an election for itself when called
+      * processRPC (from rpcCh) - same as follower
+      * acceptVote (from askPeerForVote)
+   * leader - first starts replication to all peers, and applies a Noop log to ensure the new leader has committed up to the commit index
+      * processRPC (from rpcCh) - same as follower, however we don’t actually expect to receive any RPCs other than a RequestVote
+      * leadershipTransfer (from leadershipTransferCh) - 
+      * commit (from commitCh) -
+      * verifyLeader (from verifyCh) -
+      * user restore snapshot (from userRestoreCh) -
+      * changeConfig (from configurationChangeCh) -
+      * dispatchLogs (from applyCh) - handle client Raft.Apply requests by persisting logs to disk, and notifying replication goroutines to replicate the new logs
+      * checkLease (periodically LeaseTimeout) -
+* **runFSM** - has exclusive access to the FSM, all reads and writes must send a message to this thread. Commands:
+   * apply logs to the FSM, from the fsmMutateCh, from processLogs, from leaderLoop (leader) or appendEntries RPC (follower/candidate)
+   * restore a snapshot to the FSM, from the fsmMutateCh, from restoreUserSnapshot (leader) or installSnapshot RPC (follower/candidate)
+   * capture snapshot, from fsmSnapshotCh, from takeSnapshot (runSnapshot thread)
+* **runSnapshot** - handles the slower part of taking a snapshot. From a pointer captured by the FSM.Snapshot operation, this thread persists the snapshot by calling FSMSnapshot.Persist. Also calls compactLogs to delete old logs.
+   * periodically (SnapshotInterval) takeSnapshot for log compaction
+   * user snapshot, from userSnapshotCh, takeSnapshot to return to the user
+* **askPeerForVote (candidate only)** - short lived goroutine that synchronously sends a RequestVote RPC to all voting peers, and waits for the response. One goroutine per voting peer.
+* **replicate (leader only)** - long running goroutine that synchronously sends log entry AppendEntry RPCs to all peers. Also starts the heartbeat thread, and possibly the pipelineDecode thread. Runs sendLatestSnapshot when AppendEntry fails.
+   * **heartbeat (leader only)** - long running goroutine that synchronously sends heartbeat AppendEntry RPCs to all peers.
+   * **pipelineDecode (leader only)**
+
+## Divergence from the Raft paper
+
+In 2013 HashiCorp created its own Raft implementation based on the just
+released [Raft paper by Diego Ongaro and John Ousterhout][paper]. This was
+before [Diego's subsequent Raft dissertation][diss] in 2014, and long before
+third party analyses such as Heidi Howard and Ittai Abraham's [Raft does not
+Guarantee Liveness in the face of Network Faults ][live]
+in 2020.[^1]
+
+HashiCorp's Raft library usage grew rapidly through its use in [Consul][consul]
+and [Nomad][nomad], and [later Vault][vault], in parallel with rapidly
+expanding use in [etcd][etcd] and other implementations.
+
+The explosion in activity between live systems and research led to a wide
+divergence between not only implementations, but implementations and the
+original paper and dissertation.
+
+This document attempts to explain where this implementation either meaningfully
+diverges from the original Raft paper, or makes an implementation choice not
+explicitly outlined in the paper.
+
+This is **not** expected to be a comprehensive list. Additions and edits are
+welcome!
+
+### Asynchronous Heartbeats
+
+The Raft paper defines heartbeats as empty AppendEntries RPCs which are sent by
+the leader to each server after elections and during idle periods to prevent
+election timeouts.
+
+This implementation performs [heartbeating concurrently][async-heart] with other
+AppendEntries RPCs to avoid having to set the election timeout high enough to
+account for the max acceptable disk operation. This allows the heartbeat
+timeout to detect network partitions much more quickly without risking causing
+an election during periodic but ephemeral spikes in disk io latency.
+
+### Rejecting votes when there's already a leader
+
+The [Raft does not Guarantee liveness][live] paper describes how certain
+partitions can prevent Raft clusters from making progress by causing continual
+elections.
+
+This implementation implements the second of the suggested fixes from Howard's
+paper: rejecting vote request RPCs when there is already an established leader.
+The paper defines this more precisely as:
+
+> ...ignore RequestVote RPCs if they have received an AppendEntries RPC from
+> the leader within the election timeout. 
+
+This approach is actually mentioned in the Cluster membership changes section
+of the original Raft paper, but explicitly excludes its use during "normal"
+elections:
+
+> To prevent this problem, servers disregard RequestVote RPCs when they believe
+> a current leader exists. Specifically, if a server receives a RequestVote RPC
+> within the minimum election timeout of hearing from a current leader, it does
+> not update its term or grant its vote.  This does not affect normal
+> elections...
+
+So this implementation follows the later paper's suggestion and ignores the
+original paper's exclusion of this logic during normal operation.
+
+### Pre-Vote
+
+This implementation implements the Pre-Vote extension defined in the
+[Raft dissertation][diss] (§9.6). Pre-Vote is an optimization where a candidate
+discovers whether its index is up to date and therefore able to win an election
+before incrementing its term and causing an election.
+
+The Pre-Vote extension is enabled by default but may be disabled in using the
+[Config.PreVoteDisabled][prevote-config] flag.
+
+### Leadership Transfer
+
+This implementation implements the Leadership Transfer extension
+as defined in the [Raft dissertation][diss] (§3.10). Leadership transfer is an
+optimization that allows the current leader to hand off leadership to a
+follower to avoid waiting for the election timeout during regular operations
+such as restarts and upgrades.
+
+While leadership transfer in defined in the Raft dissertation, this
+implementation extends the specification slightly because of _another_
+divergence: [rejecting votes when there's already a
+leader](#rejecting-votes-when-theres-already-a-leader). Since other followers
+would reject the intended new-leader's request for a vote, an extra
+[`LeadershipTransfer` flag][transleader-flag] is added to override that
+behavior in the case of leadership transfers.
+
+All Raft members should support leadership transfers before a transfer is
+attempted. The feature is **not** enabled by default and requires explicitly
+triggering at the application level. Consul was the first to implement this via
+mechanisms in their [API/CLI][transleader-cli] and [graceful agent
+shutdown][transleader-shutdown].
+
+[^1]: See https://raft.github.io/ for a comprehensive list of papers and
+    resources.
+
+[paper]: https://raft.github.io/raft.pdf
+[diss]: https://github.com/ongardie/dissertation#readme
+[live]: https://decentralizedthoughts.github.io/2020-12-12-raft-liveness-full-omission/
+[consul]: https://github.com/hashicorp/consul
+[nomad]: https://github.com/hashicorp/nomad
+[vault]: https://github.com/hashicorp/vault
+[etcd]: https://etcd.io/
+[async-heart]: https://github.com/malivvan/tempest/internal/raft/blob/v1.7.3/replication.go#L385-L387
+[prevote-config]: https://pkg.go.dev/github.com/malivvan/tempest/internal/raft#Config.PreVoteDisabled
+[transleader-flag]: https://pkg.go.dev/github.com/malivvan/tempest/internal/raft#RequestVoteRequest.LeadershipTransfer
+[transleader-cli]: https://github.com/hashicorp/consul/issues/5405
+[transleader-shutdown]: https://github.com/hashicorp/consul/issues/5406
+
+## Fuzzy testing framework
+
+Inspired by http://colin-scott.github.io/blog/2015/10/07/fuzzing-raft-for-fun-and-profit/ the
+`fuzzy_*.go` files in this package are a framework and a set of test scenarios for testing the
+behavior and correctness of the raft library under various conditions.
+
+### Framework
+
+The framework allows you to construct multiple node raft clusters, connected by an instrumented
+transport that allows a test to inject various transport level behaviors to simulate various
+scenarios (e.g. you can have your hook fail all transport calls to a particular node to simulate
+it being partitioned off the network). There are helpers to create and Apply well known sequences
+of test data, and to examine the final state of the cluster, the nodes FSMs and the raft log.
+The test nodes use in-memory Raft log and stable stores; the framework does not
+test persistence across restarts. Snapshots use file storage.
+
+The framework is unexported test code (`fuzzy_cluster_test.go`, `fuzzy_transport_test.go`,
+`fuzzy_node_test.go`, …) that compiles into the package's test binary alongside the ordinary
+tests.
+
+### Running
+
+The tests run with the standard go test framework, but they are slow and timing sensitive, so —
+like the integration tests, which need `INTEG_TESTS` — every scenario calls `checkFuzzy` and skips
+unless `FUZZ_TESTS` is set. Run `make fuzz` from this directory, which sets `FUZZ_TESTS=yes` and
+runs the scenarios listed in the `Makefile`'s `FUZZ_SCENARIOS`; from the repository root the same
+run is
+
+```
+FUZZ_TESTS=yes go test ./internal/raft/ -run '$(FUZZ_SCENARIOS)' -timeout=20m
+```
+
+A plain `go test ./internal/raft/` therefore stays fast and skips them. As these tests are looking
+for timing and other edge cases, a pass from a single run isn't enough, the tests needs running
+repeatedly to build up confidence.
+
+### Test Scenarios
+
+The follow test scenario's are currently implemented. Each test concludes with a standard set of validations
+
+ * Each node raft log contains the same set of entries (term/index/data).
+ * The raft log contains data matching the client request for each call to `Raft.Apply()` that reported success.
+ * Each node's FSM saw the same sequence of Apply(*Log) calls.
+ * A verifier at the transport level verifies a number of transport level invariants.
+
+Most tests run with a background workload that is constantly apply()ing new entries to the log. [when there's a leader]
+
+#### TestRaft_LeaderPartitions
+
+This creates a 5 node cluster and then repeated partitions multiple nodes off (including the current leader), 
+then heals the partition and repeats. At the end all partitions are removed. [clearly inspired by Jepson]
+
+#### TestRaft_NoIssueSanity
+
+Is a basic 5 node cluster test, it starts a 5 node cluster applies some data, then does the verifications
+
+#### TestRaft_SlowSendVote
+
+Tests what happens when RequestVote requests are delaying being sent to other nodes
+
+#### TestRaft_SlowRecvVote
+
+Tests what happens when RequestVote responses are delaying being received by the sender.
+
+#### TestRaft_AddMembership
+
+Starts a 3 node cluster, and then adds 2 new members to the cluster.
+
+#### TestRaft_AddRemoveNodesNotLeader
+
+Starts a 5 node cluster, and then then removes 2 follower nodes from the cluster.
+
+#### TestRaft_FuzzyRemoveLeader
+
+Starts a 5 node cluster, and then removes the node that is the leader.
+
+#### TestRaft_RemovePartitionedNode
+
+Starts a 5 node cluster, partitions one of the follower nodes off the network, and then tells the leader to remove that node, then heals the partition.

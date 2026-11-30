@@ -1,7 +1,7 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"bytes"
@@ -10,13 +10,12 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/malivvan/tempest/internal/raft"
 )
 
 // 5 node cluster where the leader and another node get regularly partitioned off
 // eventually all partitions heal.
 func TestRaft_LeaderPartitions(t *testing.T) {
+	checkFuzzy(t)
 	hooks := NewPartitioner()
 	cluster := newRaftCluster(t, testLogWriter, "lp", 5, hooks)
 	cluster.Leader(time.Second * 10)
@@ -124,7 +123,7 @@ func (p *Partitioner) Report(t *testing.T) {
 	p.verifier.Report(t)
 }
 
-func (p *Partitioner) PreRPC(s, t string, r *raft.RPC) error {
+func (p *Partitioner) PreRPC(s, t string, r *RPC) error {
 	p.lock.RLock()
 	sp := p.partitioned[s]
 	st := p.partitioned[t]
@@ -135,14 +134,14 @@ func (p *Partitioner) PreRPC(s, t string, r *raft.RPC) error {
 	return fmt.Errorf("unable to connect to %v, from %v", t, s)
 }
 
-func (p *Partitioner) PostRPC(s, t string, req *raft.RPC, res *raft.RPCResponse) error {
+func (p *Partitioner) PostRPC(s, t string, req *RPC, res *RPCResponse) error {
 	return nil
 }
 
-func (p *Partitioner) PreRequestVote(src, target string, v *raft.RequestVoteRequest) (*raft.RequestVoteResponse, error) {
+func (p *Partitioner) PreRequestVote(src, target string, v *RequestVoteRequest) (*RequestVoteResponse, error) {
 	return nil, nil
 }
 
-func (p *Partitioner) PreAppendEntries(src, target string, v *raft.AppendEntriesRequest) (*raft.AppendEntriesResponse, error) {
+func (p *Partitioner) PreAppendEntries(src, target string, v *AppendEntriesRequest) (*AppendEntriesResponse, error) {
 	return nil, nil
 }

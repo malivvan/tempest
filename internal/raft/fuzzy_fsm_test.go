@@ -1,7 +1,7 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"bufio"
@@ -10,8 +10,6 @@ import (
 	"hash/adler32"
 	"io"
 	"os"
-
-	"github.com/malivvan/tempest/internal/raft"
 )
 
 type logHash struct {
@@ -31,7 +29,7 @@ type applyItem struct {
 	data  []byte
 }
 
-func (a *applyItem) set(l *raft.Log) {
+func (a *applyItem) set(l *Log) {
 	a.index = l.Index
 	a.term = l.Term
 	a.data = make([]byte, len(l.Data))
@@ -45,7 +43,7 @@ type fuzzyFSM struct {
 	applied   []applyItem
 }
 
-func (f *fuzzyFSM) Apply(l *raft.Log) interface{} {
+func (f *fuzzyFSM) Apply(l *Log) interface{} {
 	if l.Index <= f.lastIndex {
 		panic(fmt.Errorf("fsm.Apply received log entry with invalid Index %v (lastIndex we saw was %d)", l, f.lastIndex))
 	}
@@ -74,7 +72,7 @@ func (f *fuzzyFSM) WriteTo(fn string) error {
 	return nil
 }
 
-func (f *fuzzyFSM) Snapshot() (raft.FSMSnapshot, error) {
+func (f *fuzzyFSM) Snapshot() (FSMSnapshot, error) {
 	s := *f
 	return &s, nil
 }
@@ -91,7 +89,7 @@ func (f *fuzzyFSM) Restore(r io.ReadCloser) error {
 	return err
 }
 
-func (f *fuzzyFSM) Persist(sink raft.SnapshotSink) error {
+func (f *fuzzyFSM) Persist(sink SnapshotSink) error {
 	err := binary.Write(sink, binary.LittleEndian, f.lastTerm)
 	if err == nil {
 		err = binary.Write(sink, binary.LittleEndian, f.lastIndex)

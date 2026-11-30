@@ -23,9 +23,11 @@ integ: test
 	INTEG_TESTS=yes go test $(TESTARGS) -timeout=60s -run=Integ .
 	INTEG_TESTS=yes go test $(TESTARGS) -timeout=60s -tags batchtest -run=Integ .
 
+FUZZ_SCENARIOS = 'TestRaft_NoIssueSanity|TestRaft_LeaderPartitions|TestRaft_SlowSendVote|TestRaft_SlowRecvVote|TestRaft_AddMembership|TestRaft_AddRemoveNodesNotLeader|TestRaft_FuzzyRemoveLeader|TestRaft_RemovePartitionedNode|TestRaft_FuzzyLeadershipTransfer|TestTransportRequestPreVote'
+
 fuzz:
-	cd ./fuzzy && go test $(TESTARGS) -timeout=20m .
-	cd ./fuzzy && go test $(TESTARGS) -timeout=20m -tags batchtest .
+	FUZZ_TESTS=yes go test $(TESTARGS) -timeout=20m -run $(FUZZ_SCENARIOS) .
+	FUZZ_TESTS=yes go test $(TESTARGS) -timeout=20m -tags batchtest -run $(FUZZ_SCENARIOS) .
 
 deps:
 	go get -t -d -v ./...

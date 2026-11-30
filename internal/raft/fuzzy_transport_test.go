@@ -1,7 +1,7 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-package fuzzy
+package raft
 
 import (
 	"bufio"
@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-msgpack/v2/codec"
-	"github.com/malivvan/tempest/internal/raft"
 	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
@@ -23,7 +22,7 @@ var codecHandle codec.MsgpackHandle
 
 type appendEntries struct {
 	source      string
-	target      raft.ServerAddress
+	target      ServerAddress
 	term        uint64
 	firstIndex  uint64
 	lastIndex   uint64
@@ -56,13 +55,13 @@ func (tc *transports) AddNode(n string, hooks TransportHooks) *transport {
 // [if you return an error from a PreXXX call, then the error is returned to the caller, and the RPC never made]
 type TransportHooks interface {
 	// PreRPC is called before every single RPC call from the transport
-	PreRPC(src, target string, r *raft.RPC) error
+	PreRPC(src, target string, r *RPC) error
 	// PostRPC is called after the RPC call has been processed by the target, but before the source see's the response
-	PostRPC(src, target string, r *raft.RPC, result *raft.RPCResponse) error
+	PostRPC(src, target string, r *RPC, result *RPCResponse) error
 	// PreREquestVote is called before sending a RequestVote RPC request.
-	PreRequestVote(src, target string, r *raft.RequestVoteRequest) (*raft.RequestVoteResponse, error)
+	PreRequestVote(src, target string, r *RequestVoteRequest) (*RequestVoteResponse, error)
 	// PreAppendEntries is called before sending an AppendEntries RPC request.
-	PreAppendEntries(src, target string, r *raft.AppendEntriesRequest) (*raft.AppendEntriesResponse, error)
+	PreAppendEntries(src, target string, r *AppendEntriesRequest) (*AppendEntriesResponse, error)
 }
 
 type transport struct {
@@ -71,7 +70,7 @@ type transport struct {
 	node       string
 	ae         []appendEntries
 
-	consumer chan raft.RPC
+	consumer chan RPC
 	hooks    TransportHooks
 }
 
@@ -80,20 +79,20 @@ func newTransport(node string, tc *transports, hooks TransportHooks) *transport 
 		node:       node,
 		transports: tc,
 		hooks:      hooks,
-		consumer:   make(chan raft.RPC),
+		consumer:   make(chan RPC),
 		ae:         make([]appendEntries, 0, 50000),
 	}
 }
 
 // Consumer returns a channel that can be used to
 // consume and respond to RPC requests.
-func (t *transport) Consumer() <-chan raft.RPC {
+func (t *transport) Consumer() <-chan RPC {
 	return t.consumer
 }
 
 // LocalAddr is used to return our local address to distinguish from our peers.
-func (t *transport) LocalAddr() raft.ServerAddress {
-	return raft.ServerAddress(t.node)
+func (t *transport) LocalAddr() ServerAddress {
+	return ServerAddress(t.node)
 }
 
 func (t *transport) sendRPC(target string, req interface{}, resp interface{}) error {
@@ -105,35 +104,35 @@ func (t *transport) sendRPC(target string, req interface{}, resp interface{}) er
 		return fmt.Errorf("unknown target host %v", target)
 	}
 	t.transports.RUnlock()
-	rc := make(chan raft.RPCResponse, 1)
+	rc := make(chan RPCResponse, 1)
 
 	buff := bytes.Buffer{}
 	if err := codec.NewEncoder(&buff, &codecHandle).Encode(req); err != nil {
 		return err
 	}
-	rpc := raft.RPC{RespChan: rc}
-	var reqVote raft.RequestVoteRequest
-	var reqPreVote raft.RequestPreVoteRequest
-	var timeoutNow raft.TimeoutNowRequest
-	var appEnt raft.AppendEntriesRequest
+	rpc := RPC{RespChan: rc}
+	var reqVote RequestVoteRequest
+	var reqPreVote RequestPreVoteRequest
+	var timeoutNow TimeoutNowRequest
+	var appEnt AppendEntriesRequest
 	dec := codec.NewDecoderBytes(buff.Bytes(), &codecHandle)
 	switch req.(type) {
-	case *raft.TimeoutNowRequest:
+	case *TimeoutNowRequest:
 		if err := dec.Decode(&timeoutNow); err != nil {
 			return err
 		}
 		rpc.Command = &timeoutNow
-	case *raft.RequestVoteRequest:
+	case *RequestVoteRequest:
 		if err := dec.Decode(&reqVote); err != nil {
 			return err
 		}
 		rpc.Command = &reqVote
-	case *raft.RequestPreVoteRequest:
+	case *RequestPreVoteRequest:
 		if err := dec.Decode(&reqPreVote); err != nil {
 			return err
 		}
 		rpc.Command = &reqPreVote
-	case *raft.AppendEntriesRequest:
+	case *AppendEntriesRequest:
 		if err := dec.Decode(&appEnt); err != nil {
 			return err
 		}
@@ -141,21 +140,21 @@ func (t *transport) sendRPC(target string, req interface{}, resp interface{}) er
 	default:
 		t.log.Warn("unexpected request type", "type", hclog.Fmt("%T", req), "request", req)
 	}
-	var result *raft.RPCResponse
+	var result *RPCResponse
 	if t.hooks != nil {
 		if err := t.hooks.PreRPC(t.node, target, &rpc); err != nil {
 			return err
 		}
 		switch req.(type) {
-		case *raft.RequestVoteRequest:
+		case *RequestVoteRequest:
 			hr, err := t.hooks.PreRequestVote(t.node, target, &reqVote)
 			if hr != nil || err != nil {
-				result = &raft.RPCResponse{Response: hr, Error: err}
+				result = &RPCResponse{Response: hr, Error: err}
 			}
-		case *raft.AppendEntriesRequest:
+		case *AppendEntriesRequest:
 			hr, err := t.hooks.PreAppendEntries(t.node, target, &appEnt)
 			if hr != nil || err != nil {
-				result = &raft.RPCResponse{Response: hr, Error: err}
+				result = &RPCResponse{Response: hr, Error: err}
 			}
 		}
 	}
@@ -178,12 +177,12 @@ func (t *transport) sendRPC(target string, req interface{}, resp interface{}) er
 }
 
 // TimeoutNow implements the Transport interface.
-func (t *transport) TimeoutNow(id raft.ServerID, target raft.ServerAddress, args *raft.TimeoutNowRequest, resp *raft.TimeoutNowResponse) error {
+func (t *transport) TimeoutNow(id ServerID, target ServerAddress, args *TimeoutNowRequest, resp *TimeoutNowResponse) error {
 	return t.sendRPC(string(target), args, resp)
 }
 
 // AppendEntries sends the appropriate RPC to the target node.
-func (t *transport) AppendEntries(id raft.ServerID, target raft.ServerAddress, args *raft.AppendEntriesRequest, resp *raft.AppendEntriesResponse) error {
+func (t *transport) AppendEntries(id ServerID, target ServerAddress, args *AppendEntriesRequest, resp *AppendEntriesResponse) error {
 	ae := appendEntries{
 		source:      t.node,
 		target:      target,
@@ -208,14 +207,14 @@ func (t *transport) DumpLog(dir string) {
 	fw.Close()
 }
 
-func firstIndex(a *raft.AppendEntriesRequest) uint64 {
+func firstIndex(a *AppendEntriesRequest) uint64 {
 	if len(a.Entries) == 0 {
 		return 0
 	}
 	return a.Entries[0].Index
 }
 
-func lastIndex(a *raft.AppendEntriesRequest) uint64 {
+func lastIndex(a *AppendEntriesRequest) uint64 {
 	if len(a.Entries) == 0 {
 		return 0
 	}
@@ -223,67 +222,67 @@ func lastIndex(a *raft.AppendEntriesRequest) uint64 {
 }
 
 // RequestVote sends the appropriate RPC to the target node.
-func (t *transport) RequestVote(id raft.ServerID, target raft.ServerAddress, args *raft.RequestVoteRequest, resp *raft.RequestVoteResponse) error {
+func (t *transport) RequestVote(id ServerID, target ServerAddress, args *RequestVoteRequest, resp *RequestVoteResponse) error {
 	return t.sendRPC(string(target), args, resp)
 }
 
 // RequestPreVote sends the appropriate RPC to the target node.
-func (t *transport) RequestPreVote(id raft.ServerID, target raft.ServerAddress, args *raft.RequestPreVoteRequest, resp *raft.RequestPreVoteResponse) error {
+func (t *transport) RequestPreVote(id ServerID, target ServerAddress, args *RequestPreVoteRequest, resp *RequestPreVoteResponse) error {
 	return t.sendRPC(string(target), args, resp)
 }
 
 // InstallSnapshot is used to push a snapshot down to a follower. The data is read from
 // the ReadCloser and streamed to the client.
-func (t *transport) InstallSnapshot(id raft.ServerID, target raft.ServerAddress, args *raft.InstallSnapshotRequest, resp *raft.InstallSnapshotResponse, data io.Reader) error {
+func (t *transport) InstallSnapshot(id ServerID, target ServerAddress, args *InstallSnapshotRequest, resp *InstallSnapshotResponse, data io.Reader) error {
 	t.log.Debug("INSTALL SNAPSHOT *************************************")
 	return errors.New("huh")
 }
 
 // EncodePeer is used to serialize a peer name.
-func (t *transport) EncodePeer(id raft.ServerID, p raft.ServerAddress) []byte {
+func (t *transport) EncodePeer(id ServerID, p ServerAddress) []byte {
 	return []byte(p)
 }
 
 // DecodePeer is used to deserialize a peer name.
-func (t *transport) DecodePeer(p []byte) raft.ServerAddress {
-	return raft.ServerAddress(p)
+func (t *transport) DecodePeer(p []byte) ServerAddress {
+	return ServerAddress(p)
 }
 
 // SetHeartbeatHandler is used to setup a heartbeat handler
 // as a fast-pass. This is to avoid head-of-line blocking from
 // disk IO. If a Transport does not support this, it can simply
 // ignore the call, and push the heartbeat onto the Consumer channel.
-func (t *transport) SetHeartbeatHandler(cb func(rpc raft.RPC)) {
+func (t *transport) SetHeartbeatHandler(cb func(rpc RPC)) {
 }
 
 // AppendEntriesPipeline returns an interface that can be used to pipeline
 // AppendEntries requests.
-func (t *transport) AppendEntriesPipeline(id raft.ServerID, target raft.ServerAddress) (raft.AppendPipeline, error) {
+func (t *transport) AppendEntriesPipeline(id ServerID, target ServerAddress) (AppendPipeline, error) {
 	p := &pipeline{
 		t:        t,
 		id:       id,
 		target:   target,
 		work:     make(chan *appendEntry, 100),
-		consumer: make(chan raft.AppendFuture, 100),
+		consumer: make(chan AppendFuture, 100),
 	}
 	go p.run()
 	return p, nil
 }
 
 type appendEntry struct {
-	req      *raft.AppendEntriesRequest
-	res      *raft.AppendEntriesResponse
+	req      *AppendEntriesRequest
+	res      *AppendEntriesResponse
 	start    time.Time
 	err      error
 	ready    chan error
-	consumer chan raft.AppendFuture
+	consumer chan AppendFuture
 }
 
-func (e *appendEntry) Request() *raft.AppendEntriesRequest {
+func (e *appendEntry) Request() *AppendEntriesRequest {
 	return e.req
 }
 
-func (e *appendEntry) Response() *raft.AppendEntriesResponse {
+func (e *appendEntry) Response() *AppendEntriesResponse {
 	<-e.ready
 	return e.res
 }
@@ -305,10 +304,10 @@ func (e *appendEntry) Respond(err error) {
 
 type pipeline struct {
 	t        *transport
-	target   raft.ServerAddress
-	id       raft.ServerID
+	target   ServerAddress
+	id       ServerID
 	work     chan *appendEntry
-	consumer chan raft.AppendFuture
+	consumer chan AppendFuture
 }
 
 func (p *pipeline) run() {
@@ -320,7 +319,7 @@ func (p *pipeline) run() {
 
 // AppendEntries is used to add another request to the pipeline.
 // The send may block which is an effective form of back-pressure.
-func (p *pipeline) AppendEntries(args *raft.AppendEntriesRequest, resp *raft.AppendEntriesResponse) (raft.AppendFuture, error) {
+func (p *pipeline) AppendEntries(args *AppendEntriesRequest, resp *AppendEntriesResponse) (AppendFuture, error) {
 	e := &appendEntry{
 		req:      args,
 		res:      resp,
@@ -332,7 +331,7 @@ func (p *pipeline) AppendEntries(args *raft.AppendEntriesRequest, resp *raft.App
 	return e, nil
 }
 
-func (p *pipeline) Consumer() <-chan raft.AppendFuture {
+func (p *pipeline) Consumer() <-chan AppendFuture {
 	return p.consumer
 }
 
