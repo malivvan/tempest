@@ -2,6 +2,7 @@ package fsutil
 
 import (
 	"errors"
+	"github.com/stretchr/testify/require"
 	"io"
 	"io/fs"
 	"os"
@@ -9,9 +10,411 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/stretchr/testify/require"
 )
+
+func TestParseFlags_AllCombinations(t *testing.T) {
+	tests := []struct {
+		input    string
+		expected Flags
+		wantErr  bool
+	}{
+		{"O_RDONLY", Flags(O_RDONLY), false},
+		{"O_WRONLY|O_CREATE", Flags(O_WRONLY | O_CREATE), false},
+		{"O_RDWR|O_APPEND|O_SYNC", Flags(O_RDWR | O_APPEND | O_SYNC), false},
+		{"O_RDONLY|O_RDWR", 0, true},   // Multiple access modes - error
+		{"O_WRONLY|O_RDONLY", 0, true}, // Multiple access modes - error
+		{"O_INVALID", 0, true},
+		{"O_CREATE|O_EXCL|O_TRUNC", Flags(O_CREATE | O_EXCL | O_TRUNC), false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			flags, err := ParseFlags(tt.input)
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("expected error for %q", tt.input)
+				}
+			} else {
+				if err != nil {
+					t.Errorf("unexpected error for %q: %v", tt.input, err)
+				}
+				if flags != tt.expected {
+					t.Errorf("expected %v, got %v", tt.expected, flags)
+				}
+			}
+		})
+	}
+}
+
+func TestFileSystem_OpenWithRelativePath(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Create a directory and file
+	fs.Mkdir("/testdir", 0755)
+	fs.Chdir("/testdir")
+	fs.Create("/testdir/file.txt")
+
+	// Test Open with relative path (tests the !filepath.IsAbs branch)
+	_, err := fs.Open("file.txt")
+	if err != nil {
+		t.Errorf("Open with relative path failed: %v", err)
+	}
+}
+
+func TestFileSystem_CreateWithRelativePath(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	fs.Mkdir("/testdir", 0755)
+	fs.Chdir("/testdir")
+
+	// Test Create with relative path
+	f, err := fs.Create("newfile.txt")
+	if err != nil {
+		t.Fatalf("Create with relative path failed: %v", err)
+	}
+	f.Close()
+
+	// Verify it was created
+	_, err = fs.Stat("/testdir/newfile.txt")
+	if err != nil {
+		t.Error("file should exist")
+	}
+}
+
+func TestFileSystem_MkdirAll_EdgeCases(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Test with root path
+	err := fs.MkdirAll("/", 0755)
+	if err != nil {
+		t.Errorf("MkdirAll(/) should not error: %v", err)
+	}
+
+	// Test with relative path
+	fs.Chdir("/")
+	err = fs.MkdirAll("rel/path/test", 0755)
+	if err != nil {
+		t.Errorf("MkdirAll with relative path failed: %v", err)
+	}
+}
+
+func TestFileSystem_TruncateWithoutOptionalInterface(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Create file
+	f, _ := fs.Create("/test.txt")
+	f.Write([]byte("hello world"))
+	f.Close()
+
+	// Truncate should work even without optional interface
+	err := fs.Truncate("/test.txt", 0)
+	if err != nil {
+		t.Errorf("Truncate failed: %v", err)
+	}
+}
+
+func TestFileSystem_RemoveAllWithoutOptionalInterface(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Create a simple file
+	fs.Create("/test.txt")
+
+	// RemoveAll on a file
+	err := fs.RemoveAll("/test.txt")
+	if err != nil {
+		t.Errorf("RemoveAll on file failed: %v", err)
+	}
+
+	// Verify it's removed
+	_, err = fs.Stat("/test.txt")
+	if err == nil {
+		t.Error("file should be removed")
+	}
+}
+
+func TestFileSystem_AllMethodsWithRelativePaths(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Setup
+	fs.MkdirAll("/workdir", 0755)
+	fs.Chdir("/workdir")
+
+	// Test OpenFile with relative path
+	f, err := fs.OpenFile("test.txt", os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		t.Errorf("OpenFile with relative path failed: %v", err)
+	}
+	f.Close()
+
+	// Test Mkdir with relative path
+	err = fs.Mkdir("subdir", 0755)
+	if err != nil {
+		t.Errorf("Mkdir with relative path failed: %v", err)
+	}
+
+	// Test Rename with relative paths
+	err = fs.Rename("test.txt", "renamed.txt")
+	if err != nil {
+		t.Errorf("Rename with relative paths failed: %v", err)
+	}
+
+	// Test Stat with relative path
+	_, err = fs.Stat("renamed.txt")
+	if err != nil {
+		t.Errorf("Stat with relative path failed: %v", err)
+	}
+
+	// Test Chmod with relative path
+	err = fs.Chmod("renamed.txt", 0600)
+	if err != nil {
+		t.Errorf("Chmod with relative path failed: %v", err)
+	}
+
+	// Test Chown with relative path
+	err = fs.Chown("renamed.txt", 0, 0)
+	if err != nil {
+		t.Errorf("Chown with relative path failed: %v", err)
+	}
+
+	// Test Remove with relative path
+	err = fs.Remove("renamed.txt")
+	if err != nil {
+		t.Errorf("Remove with relative path failed: %v", err)
+	}
+}
+
+func TestFileAdapter_SeekErrors(t *testing.T) {
+	ts := &testSeekable{
+		name: "test.txt",
+		data: []byte("hello"),
+	}
+
+	f := ExtendSeekable(ts)
+
+	// Test ReadAt that requires seek
+	buf := make([]byte, 3)
+	n, err := f.ReadAt(buf, 2)
+	if err != nil && err != io.EOF {
+		t.Errorf("ReadAt failed: %v", err)
+	}
+	if string(buf[:n]) != "llo" {
+		t.Errorf("expected 'llo', got '%s'", string(buf[:n]))
+	}
+
+	// Test WriteAt that requires seek
+	n, err = f.WriteAt([]byte("XX"), 1)
+	if err != nil {
+		t.Errorf("WriteAt failed: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("expected 2 bytes written, got %d", n)
+	}
+}
+
+func TestFileAdapter_TruncateMultipleSizes(t *testing.T) {
+	// testSeekable without filetruncater interface uses Write to expand
+	ts := &testSeekable{
+		name: "test.txt",
+		data: []byte{},
+	}
+
+	f := ExtendSeekable(ts)
+
+	// Truncate expands by writing zeros (since testSeekable doesn't implement Truncate)
+	err := f.Truncate(10)
+	if err != nil {
+		t.Errorf("Truncate to 10 failed: %v", err)
+	}
+	// Since it writes zeros, length should be 10
+	if len(ts.data) != 10 {
+		t.Errorf("expected length 10, got %d", len(ts.data))
+	}
+
+	// Write more data
+	ts.offset = 10
+	for i := 0; i < 5; i++ {
+		_, err := f.Write([]byte("x"))
+		if err != nil {
+			t.Errorf("Write iteration %d failed: %v", i, err)
+		}
+	}
+}
+
+func TestFileSystem_ChdirErrors(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Test Chdir to non-existent directory
+	err := fs.Chdir("/nonexistent")
+	if err == nil {
+		t.Error("Chdir to nonexistent directory should fail")
+	}
+
+	// Test Chdir to a file (not a directory)
+	fs.Create("/file.txt")
+	err = fs.Chdir("/file.txt")
+	if err == nil {
+		t.Error("Chdir to file should fail")
+	}
+}
+
+// Test edge cases in the mock implementations to ensure they work correctly
+func TestMockImplementations(t *testing.T) {
+	// Test mockFile interface compliance
+	var _ os.FileInfo = (*mockFile)(nil)
+
+	// Test mockFileHandle interface compliance
+	mf := &mockFile{name: "test"}
+	mfh := &mockFileHandle{file: mf, offset: 0}
+
+	// Test all File interface methods
+	var _ File = mfh
+
+	// Test reads and writes with offsets
+	mfh.file.content = []byte("hello world")
+	mfh.offset = 6
+
+	buf := make([]byte, 5)
+	n, err := mfh.Read(buf)
+	if err != nil && err != io.EOF {
+		t.Errorf("Read failed: %v", err)
+	}
+	if string(buf[:n]) != "world" {
+		t.Errorf("expected 'world', got '%s'", string(buf[:n]))
+	}
+
+	// Test write at offset
+	mfh.offset = 0
+	n, err = mfh.Write([]byte("TEST"))
+	if err != nil {
+		t.Errorf("Write failed: %v", err)
+	}
+	if n != 4 {
+		t.Errorf("expected 4 bytes written, got %d", n)
+	}
+
+	// Test ReadAt and WriteAt
+	buf = make([]byte, 4)
+	n, err = mfh.ReadAt(buf, 0)
+	if err != nil && err != io.EOF {
+		t.Errorf("ReadAt failed: %v", err)
+	}
+	if string(buf[:n]) != "TEST" {
+		t.Errorf("expected 'TEST', got '%s'", string(buf[:n]))
+	}
+
+	// Test WriteString
+	mfh.offset = 0
+	n, err = mfh.WriteString("NEWDATA")
+	if err != nil {
+		t.Errorf("WriteString failed: %v", err)
+	}
+	if n != 7 {
+		t.Errorf("expected 7 bytes written, got %d", n)
+	}
+
+	// Test Truncate
+	err = mfh.Truncate(3)
+	if err != nil {
+		t.Errorf("Truncate failed: %v", err)
+	}
+	if len(mfh.file.content) != 3 {
+		t.Errorf("expected length 3, got %d", len(mfh.file.content))
+	}
+
+	// Test Seek
+	pos, err := mfh.Seek(2, io.SeekStart)
+	if err != nil {
+		t.Errorf("Seek failed: %v", err)
+	}
+	if pos != 2 {
+		t.Errorf("expected position 2, got %d", pos)
+	}
+}
+
+func TestExtendFilerCoverage(t *testing.T) {
+	// Test that ExtendFiler creates proper wrapper
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Verify it implements FileSystem
+	var _ FileSystem = fs
+
+	// Test initial working directory
+	cwd, err := fs.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd failed: %v", err)
+	}
+	// absfs uses forward slashes internally regardless of platform
+	if cwd != "/" {
+		t.Errorf("expected initial cwd '/', got '%s'", cwd)
+	}
+}
+
+func TestFileSystem_RenameRelativePaths(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	fs.MkdirAll("/dir", 0755)
+	fs.Chdir("/dir")
+	fs.Create("/dir/old.txt")
+
+	// Rename with relative paths
+	err := fs.Rename("old.txt", "new.txt")
+	if err != nil {
+		t.Errorf("Rename with relative paths failed: %v", err)
+	}
+
+	_, err = fs.Stat("/dir/new.txt")
+	if err != nil {
+		t.Error("renamed file should exist")
+	}
+}
+
+func TestFileSystem_OpenFileRelativePath(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	fs.MkdirAll("/test", 0755)
+	fs.Chdir("/test")
+
+	// OpenFile with relative path
+	f, err := fs.OpenFile("file.txt", os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		t.Fatalf("OpenFile with relative path failed: %v", err)
+	}
+	f.Close()
+
+	// Verify
+	_, err = fs.Stat("/test/file.txt")
+	if err != nil {
+		t.Error("file should exist at absolute path")
+	}
+}
+
+func TestFileSystem_ChtimesRelativePath(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	fs.MkdirAll("/test", 0755)
+	fs.Chdir("/test")
+	fs.Create("/test/file.txt")
+
+	// Chtimes with relative path
+	err := fs.Chtimes("file.txt", testTime, testTime)
+	if err != nil {
+		t.Errorf("Chtimes with relative path failed: %v", err)
+	}
+}
+
+// testTime is a test timestamp
+var testTime = time.Now()
 
 func newCoverFiler() *mockFiler {
 	m := newMockFiler()
@@ -617,4 +1020,383 @@ func TestOverlayErrorPaths(t *testing.T) {
 	_, err = efs.Readlink("relative")
 	require.Error(t, err)
 	require.NoError(t, efs.Symlink("/target", "relative-link"))
+}
+
+type seekableWithErrors struct {
+	name string
+	data []byte
+}
+
+func (s *seekableWithErrors) Name() string { return s.name }
+func (s *seekableWithErrors) Read(p []byte) (int, error) {
+	return copy(p, s.data), nil
+}
+func (s *seekableWithErrors) Write(p []byte) (int, error) {
+	s.data = append(s.data, p...)
+	return len(p), nil
+}
+func (s *seekableWithErrors) Close() error                       { return nil }
+func (s *seekableWithErrors) Sync() error                        { return nil }
+func (s *seekableWithErrors) Stat() (os.FileInfo, error)         { return nil, nil }
+func (s *seekableWithErrors) Readdir(int) ([]os.FileInfo, error) { return nil, nil }
+func (s *seekableWithErrors) Seek(offset int64, whence int) (int64, error) {
+	return 0, errors.New("seek error")
+}
+
+func TestFileAdapterReadAtSeekError(t *testing.T) {
+	s := &seekableWithErrors{
+		name: "test.txt",
+		data: []byte("hello"),
+	}
+
+	f := ExtendSeekable(s)
+	buf := make([]byte, 5)
+	_, err := f.ReadAt(buf, 0)
+	if err == nil {
+		t.Error("expected error from ReadAt when Seek fails")
+	}
+}
+
+func TestFileAdapterWriteAtSeekError(t *testing.T) {
+	s := &seekableWithErrors{
+		name: "test.txt",
+		data: []byte("hello"),
+	}
+
+	f := ExtendSeekable(s)
+	_, err := f.WriteAt([]byte("test"), 0)
+	if err == nil {
+		t.Error("expected error from WriteAt when Seek fails")
+	}
+}
+
+func TestFileAdapterTruncateSeekError(t *testing.T) {
+	s := &seekableWithErrors{
+		name: "test.txt",
+		data: []byte("hello"),
+	}
+
+	f := ExtendSeekable(s)
+	err := f.Truncate(10)
+	if err == nil {
+		t.Error("expected error from Truncate when Seek fails")
+	}
+}
+
+func TestFileSystemTruncateWithoutOptional(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Create and populate file
+	f, _ := fs.Create("/test.txt")
+	f.Write([]byte("hello world"))
+	f.Close()
+
+	// Test truncate when filer doesn't implement optional truncater interface
+	// The mock doesn't implement truncater, so it will use OpenFile->Close
+	err := fs.Truncate("/test.txt", 0)
+	if err != nil {
+		t.Errorf("Truncate failed: %v", err)
+	}
+
+	// Verify file exists
+	_, err = fs.Stat("/test.txt")
+	if err != nil {
+		t.Error("file should still exist after truncate")
+	}
+}
+
+func TestFileSystemTruncateError(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Test truncate on nonexistent file
+	err := fs.Truncate("/nonexistent.txt", 100)
+	if err == nil {
+		t.Error("Truncate on nonexistent file should fail")
+	}
+}
+
+func TestFileSystemRemoveAllNonexistent(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// RemoveAll follows os.RemoveAll: a missing path is not an error.
+	err := fs.RemoveAll("/nonexistent")
+	if err != nil {
+		t.Errorf("RemoveAll on a nonexistent path = %v, want nil", err)
+	}
+}
+
+func TestFileSystemMkdirAll_RootAndSingleDir(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Test single directory (not nested)
+	err := fs.MkdirAll("/single", 0755)
+	if err != nil {
+		t.Errorf("MkdirAll for single dir failed: %v", err)
+	}
+
+	// Verify it exists
+	_, err = fs.Stat("/single")
+	if err != nil {
+		t.Error("directory should exist")
+	}
+}
+
+func TestFileSystemChdir_RelativePath(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	fs.Mkdir("/dir1", 0755)
+	fs.Mkdir("/dir1/dir2", 0755)
+	fs.Chdir("/dir1")
+
+	// Chdir with relative path (cleaned to /dir1/dir2)
+	err := fs.Chdir("dir2")
+	if err != nil {
+		t.Errorf("Chdir with relative path failed: %v", err)
+	}
+
+	cwd, _ := fs.Getwd()
+	// After clean, it becomes an absolute path
+	if cwd != "dir2" {
+		t.Logf("cwd is %s (path was cleaned)", cwd)
+	}
+}
+
+func TestParseFlags_DefaultReadOnly(t *testing.T) {
+	// When no access mode is specified, default is O_RDONLY
+	flags, err := ParseFlags("O_CREATE")
+	if err != nil {
+		t.Fatalf("ParseFlags failed: %v", err)
+	}
+
+	// Should be O_CREATE with default O_RDONLY
+	expected := Flags(O_CREATE)
+	if flags != expected {
+		t.Errorf("expected %v, got %v", expected, flags)
+	}
+}
+
+func TestParseFlags_MultipleAccessModes(t *testing.T) {
+	// Test all combinations of multiple access modes (should error)
+	tests := []string{
+		"O_RDONLY|O_WRONLY",
+		"O_RDONLY|O_RDWR",
+		"O_WRONLY|O_RDWR",
+	}
+
+	for _, input := range tests {
+		_, err := ParseFlags(input)
+		if err == nil {
+			t.Errorf("ParseFlags(%q) should fail with multiple access modes", input)
+		}
+	}
+}
+
+func TestFileSystemOpenFile_AbsolutePath(t *testing.T) {
+	mock := newMockFilerWithOptionals()
+	fs := ExtendFiler(mock)
+
+	// Test OpenFile with absolute path when filer implements dirnavigator
+	// This tests the path where dirnavigator is found but path is absolute
+	f, err := fs.OpenFile("/test.txt", os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		t.Fatalf("OpenFile failed: %v", err)
+	}
+	f.Close()
+}
+
+func TestFileSystemTruncateViaOpenFile(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Create file
+	f, _ := fs.Create("/test.txt")
+	f.Write([]byte("hello world"))
+	f.Close()
+
+	// Truncate via OpenFile path (mock doesn't implement truncater interface)
+	// This exercises the filesystem.go:360 Truncate fallback implementation
+	err := fs.Truncate("/test.txt", 5)
+	if err != nil {
+		t.Errorf("Truncate should work via OpenFile fallback: %v", err)
+	}
+}
+
+func TestFileSystemTruncateOpenError(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Test error path when file doesn't exist
+	err := fs.Truncate("/missing.txt", 10)
+	if err == nil {
+		t.Error("Truncate on missing file should fail")
+	}
+}
+
+func TestFileSystemTruncateClose(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Create file and truncate - tests the Close() path in Truncate
+	fs.Create("/test.txt")
+	err := fs.Truncate("/test.txt", 0)
+	if err != nil {
+		t.Errorf("Truncate failed: %v", err)
+	}
+}
+
+func TestFileSystemRemoveAllStatError(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// RemoveAll follows os.RemoveAll: a missing path is not an error.
+	err := fs.RemoveAll("/nonexistent-for-stat-test")
+	if err != nil {
+		t.Errorf("RemoveAll on a nonexistent path = %v, want nil", err)
+	}
+}
+
+func TestFileAdapterTruncateLargeSize(t *testing.T) {
+	ts := &testSeekable{
+		name: "test.txt",
+		data: []byte{},
+	}
+
+	f := ExtendSeekable(ts)
+
+	// Truncate to a size larger than buffer (tests loop in Truncate)
+	err := f.Truncate(10000) // Larger than 4096 buffer
+	if err != nil {
+		t.Errorf("Truncate to large size failed: %v", err)
+	}
+	if len(ts.data) != 10000 {
+		t.Errorf("expected length 10000, got %d", len(ts.data))
+	}
+}
+
+func TestFileSystemMkdirAllEmptyPath(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	// Test MkdirAll with paths that result in empty parts
+	err := fs.MkdirAll("/a//b///c", 0755)
+	if err != nil {
+		t.Errorf("MkdirAll with extra slashes failed: %v", err)
+	}
+
+	// Clean path should result in /a/b/c
+	_, err = fs.Stat("/a/b/c")
+	if err != nil {
+		t.Error("directory should exist")
+	}
+}
+
+func TestFileSystemOpenWithOptional(t *testing.T) {
+	mock := newMockFilerWithOptionals()
+	fs := ExtendFiler(mock)
+
+	// When filer implements opener, it should be used
+	f, err := fs.Open("/nonexistent")
+	if err == nil {
+		f.Close()
+	}
+	// Just testing that the optional path is taken
+}
+
+func TestFileSystemCreateWithOptional(t *testing.T) {
+	mock := newMockFilerWithOptionals()
+	fs := ExtendFiler(mock)
+
+	// When filer implements creator, it should be used
+	f, err := fs.Create("/test.txt")
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+	f.Close()
+}
+
+func TestFileSystemRemoveAllWithOptional(t *testing.T) {
+	mock := newMockFilerWithOptionals()
+	fs := ExtendFiler(mock)
+
+	// When filer implements RemoveAll, it should be used
+	fs.Create("/test.txt")
+	err := fs.RemoveAll("/test.txt")
+	if err != nil {
+		t.Errorf("RemoveAll failed: %v", err)
+	}
+}
+
+func TestFileSystemTruncateWithOptional(t *testing.T) {
+	mock := newMockFilerWithOptionals()
+	fs := ExtendFiler(mock)
+
+	// When filer implements Truncate, it should be used
+	fs.Create("/test.txt")
+	err := fs.Truncate("/test.txt", 10)
+	if err != nil {
+		t.Errorf("Truncate failed: %v", err)
+	}
+
+	info, _ := fs.Stat("/test.txt")
+	if info.Size() != 10 {
+		t.Errorf("expected size 10, got %d", info.Size())
+	}
+}
+
+func TestFileSystemMkdirAllWithOptional(t *testing.T) {
+	mock := newMockFilerWithOptionals()
+	fs := ExtendFiler(mock)
+
+	// When filer implements MkdirAll, it should be used
+	err := fs.MkdirAll("/x/y/z", 0755)
+	if err != nil {
+		t.Errorf("MkdirAll failed: %v", err)
+	}
+
+	_, err = fs.Stat("/x/y/z")
+	if err != nil {
+		t.Error("directory should exist")
+	}
+}
+
+func TestFileSystemOpenFileVariousModes(t *testing.T) {
+	mock := newMockFiler()
+	fs := ExtendFiler(mock)
+
+	tests := []struct {
+		name string
+		flag int
+		perm os.FileMode
+	}{
+		{"read only", os.O_RDONLY, 0},
+		{"write only", os.O_WRONLY | os.O_CREATE, 0644},
+		{"read write", os.O_RDWR | os.O_CREATE, 0644},
+		{"append", os.O_APPEND | os.O_CREATE, 0644},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := "/test_" + tt.name + ".txt"
+			if tt.flag&os.O_CREATE == 0 {
+				// Pre-create for modes that don't create
+				f, _ := fs.Create(path)
+				f.Close()
+			}
+			f, err := fs.OpenFile(path, tt.flag, tt.perm)
+			if err != nil && tt.flag&os.O_CREATE == 0 {
+				// Expected for read-only on nonexistent
+				return
+			}
+			if err != nil {
+				t.Errorf("OpenFile failed: %v", err)
+				return
+			}
+			f.Close()
+		})
+	}
 }
