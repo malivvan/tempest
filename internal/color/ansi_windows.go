@@ -9,32 +9,42 @@ package color
 import (
 	"io"
 	"os"
-
-	"golang.org/x/sys/windows"
+	"syscall"
+	"unsafe"
 )
+
+var (
+	kernel32           = syscall.NewLazyDLL("kernel32.dll")
+	procGetConsoleMode = kernel32.NewProc("GetConsoleMode")
+	procSetConsoleMode = kernel32.NewProc("SetConsoleMode")
+)
+
+// enableVirtualTerminalProcessing is the console output mode bit that makes the
+// console interpret ANSI escape sequences.
+const enableVirtualTerminalProcessing = 0x0004
 
 // Enable prepares w for ANSI escape sequences and reports whether it can render
 // them.
 //
-// This replaces github.com/mattn/go-colorable for the case the logger needs: a
-// Windows console understands the codes color emits once
-// ENABLE_VIRTUAL_TERMINAL_PROCESSING is switched on, so the writer needs no
-// translating wrapper. A redirected handle, or a console too old to support
-// virtual terminal processing, reports false and the caller falls back to plain
-// output rather than writing escape bytes to a file.
+// A Windows console understands the codes this package emits once virtual
+// terminal processing is switched on, so the writer needs no translating
+// wrapper. A redirected handle, or a console too old to support virtual terminal
+// processing, reports false and the caller falls back to plain output rather
+// than writing escape bytes to a file.
 func Enable(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
 	}
 
-	handle := windows.Handle(f.Fd())
+	handle := f.Fd()
 	var mode uint32
-	if err := windows.GetConsoleMode(handle, &mode); err != nil {
+	if r, _, _ := procGetConsoleMode.Call(handle, uintptr(unsafe.Pointer(&mode))); r == 0 {
 		return false
 	}
-	if mode&windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
+	if mode&enableVirtualTerminalProcessing != 0 {
 		return true
 	}
-	return windows.SetConsoleMode(handle, mode|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING) == nil
+	r, _, _ := procSetConsoleMode.Call(handle, uintptr(mode|enableVirtualTerminalProcessing))
+	return r != 0
 }

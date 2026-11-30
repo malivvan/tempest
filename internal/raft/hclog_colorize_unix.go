@@ -4,7 +4,7 @@
 package raft
 
 import (
-	"golang.org/x/sys/unix"
+	"os"
 )
 
 // hasFD is used to check if the writer has an Fd value to check
@@ -40,7 +40,20 @@ func (l *intLogger) setColorization(opts *LoggerOptions) {
 	}
 }
 
+// isTerminal reports whether fd is a character device, which is what a terminal
+// is. The ioctl that answers the same question (TIOCGWINSZ) differs per Unix, so
+// the file mode is the portable test: a pipe or a regular file answers false,
+// which is what decides whether log output is coloured. A character device that
+// is not a terminal, such as /dev/null, answers true, and colouring a discarded
+// stream costs nothing.
 func isTerminal(fd uintptr) bool {
-	_, err := unix.IoctlGetWinsize(int(fd), unix.TIOCGWINSZ)
-	return err == nil
+	f := os.NewFile(fd, "")
+	if f == nil {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
 }

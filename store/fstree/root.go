@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/fsutil"
-	"golang.org/x/sys/unix"
 )
 
 // maxRootLinks bounds the symlinks one name may lead through. os.Root stops
@@ -438,7 +437,7 @@ func (r *OSRootFS) openNoFollow(name string, flag int, perm os.FileMode) (fsutil
 	fd := -1
 	cerr := conn.Control(func(pfd uintptr) {
 		for {
-			fd, err = unix.Openat(int(pfd), base, flag|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, uint32(perm))
+			fd, err = openat(int(pfd), parent.Name(), base, flag|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, uint32(perm))
 			if err != syscall.EINTR {
 				return
 			}
