@@ -18,8 +18,8 @@ package tpm
 
 import (
 	"errors"
+	"fmt"
 	"io"
-	"os"
 	"time"
 )
 
@@ -46,17 +46,12 @@ func RunCommandRaw(rw io.ReadWriter, inb []byte) ([]byte, error) {
 			return nil, err
 		}
 
-		// If the TPM is a real device, it may not be ready for reading
-		// immediately after writing the command. Wait until the file
-		// descriptor is ready to be read from.
-		if f, ok := rw.(*os.File); ok {
-			if err := poll(f); err != nil {
-				return nil, err
-			}
-		}
-
+		// A real device may not have the response ready the instant the command
+		// is written, and a device read that finds nothing returns no bytes
+		// rather than blocking. Upstream waited for readability with poll(2);
+		// retrying the read keeps this portable and gives the same guarantee.
 		outb = make([]byte, maxTPMResponse)
-		outlen, err := rw.Read(outb)
+		outlen, err := readResponse(rw, outb)
 		if err != nil {
 			return nil, err
 		}
@@ -83,6 +78,31 @@ func RunCommandRaw(rw io.ReadWriter, inb []byte) ([]byte, error) {
 	}
 
 	return outb, nil
+}
+
+// responseWait bounds how long an empty device read is retried while the TPM has
+// not produced its response yet.
+const responseWait = 2 * time.Second
+
+// readResponse reads one TPM response. A device read can come back empty while
+// the TPM is still working on the command, so empty reads are retried until
+// responseWait elapses; without that, the empty buffer reaches the response
+// parser as EOF.
+func readResponse(rw io.ReadWriter, out []byte) (int, error) {
+	deadline := time.Now().Add(responseWait)
+	for {
+		n, err := rw.Read(out)
+		if err != nil {
+			return n, err
+		}
+		if n > 0 {
+			return n, nil
+		}
+		if time.Now().After(deadline) {
+			return 0, fmt.Errorf("tpm: no response within %v", responseWait)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // RunCommand executes cmd with given tag and arguments. Returns TPM response
