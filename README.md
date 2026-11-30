@@ -1865,7 +1865,7 @@ err = tempest.Import(ctx, restored, bytes.NewReader(buf.Bytes()), tempest.Import
   index with `ImportOptions.SearchTokenizer`, or it fails with
   `ErrInvalidConfig`.
 - Graph export is **live-only**: nodes and edges are carried, not the closed
-  bitemporal version history. `graphs.Copy` keeps the full history in-process.
+  bitemporal version history.
 - `ImportOptions.DryRun` validates the whole stream without writing, and accepts
   a nil destination. Because the checksum is verified at the footer, run a dry
   run first on untrusted input: earlier records can be applied before a later
