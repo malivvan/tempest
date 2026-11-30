@@ -21,7 +21,7 @@ import (
 	"crypto/cipher"
 	"fmt"
 
-	"golang.org/x/crypto/chacha20poly1305"
+	"github.com/malivvan/tempest/internal/crypto/chacha20poly1305"
 )
 
 // KeySize is the required key length in bytes (256 bits).

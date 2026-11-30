@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	"golang.org/x/crypto/hkdf"
+	"github.com/malivvan/tempest/internal/crypto/hkdf"
 
 	"github.com/malivvan/tempest/internal/crypto"
 	bolt "go.etcd.io/bbolt"
