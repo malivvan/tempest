@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"bytes"
@@ -42,7 +42,7 @@ func TestLogger(t *testing.T) {
 		var buf bytes.Buffer
 		DefaultOutput = &buf
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name: "test",
 		})
 
@@ -58,7 +58,7 @@ func TestLogger(t *testing.T) {
 	t.Run("formats log entries", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -75,7 +75,7 @@ func TestLogger(t *testing.T) {
 	t.Run("renders slice values specially", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -92,7 +92,7 @@ func TestLogger(t *testing.T) {
 	t.Run("renders values in slices with quotes", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -109,7 +109,7 @@ func TestLogger(t *testing.T) {
 	t.Run("escapes quotes in values", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -126,7 +126,7 @@ func TestLogger(t *testing.T) {
 	t.Run("prints empty double quotes for empty strings", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -143,7 +143,7 @@ func TestLogger(t *testing.T) {
 	t.Run("quotes when there are nonprintable sequences in a value", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -160,7 +160,7 @@ func TestLogger(t *testing.T) {
 	t.Run("formats multiline values nicely", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -182,7 +182,7 @@ func TestLogger(t *testing.T) {
 	t.Run("handles backslash r in entries", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -204,7 +204,7 @@ func TestLogger(t *testing.T) {
 	t.Run("outputs stack traces", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -214,13 +214,13 @@ func TestLogger(t *testing.T) {
 		lines := strings.Split(buf.String(), "\n")
 		require.True(t, len(lines) > 1)
 
-		assert.Equal(t, "github.com/malivvan/tempest/internal/raft/hclog.Stacktrace", lines[1])
+		assert.Equal(t, "github.com/malivvan/tempest/internal/raft.Stacktrace", lines[1])
 	})
 
 	t.Run("outputs stack traces with it's given a name", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -230,13 +230,13 @@ func TestLogger(t *testing.T) {
 		lines := strings.Split(buf.String(), "\n")
 		require.True(t, len(lines) > 1)
 
-		assert.Equal(t, "github.com/malivvan/tempest/internal/raft/hclog.Stacktrace", lines[1])
+		assert.Equal(t, "github.com/malivvan/tempest/internal/raft.Stacktrace", lines[1])
 	})
 
 	t.Run("prefixes the name", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			// No name!
 			Output: &buf,
 		})
@@ -264,7 +264,7 @@ func TestLogger(t *testing.T) {
 
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			// No name!
 			Output:     &buf,
 			Level:      Trace,
@@ -292,7 +292,7 @@ func TestLogger(t *testing.T) {
 	t.Run("use a different time format", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			TimeFormat: time.Kitchen,
@@ -309,7 +309,7 @@ func TestLogger(t *testing.T) {
 	t.Run("use UTC time zone", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			TimeFormat: time.Kitchen,
@@ -327,7 +327,7 @@ func TestLogger(t *testing.T) {
 	t.Run("respects DisableTime", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:        "test",
 			Output:      &buf,
 			DisableTime: true,
@@ -343,7 +343,7 @@ func TestLogger(t *testing.T) {
 	t.Run("use with", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		rootLogger := New(&LoggerOptions{
+		rootLogger := NewLogger(&LoggerOptions{
 			Name:   "with_test",
 			Output: &buf,
 		})
@@ -373,7 +373,7 @@ func TestLogger(t *testing.T) {
 	t.Run("unpaired with", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		rootLogger := New(&LoggerOptions{
+		rootLogger := NewLogger(&LoggerOptions{
 			Name:   "with_test",
 			Output: &buf,
 		})
@@ -388,7 +388,7 @@ func TestLogger(t *testing.T) {
 	t.Run("use with and log", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		rootLogger := New(&LoggerOptions{
+		rootLogger := NewLogger(&LoggerOptions{
 			Name:   "with_test",
 			Output: &buf,
 		})
@@ -420,7 +420,7 @@ func TestLogger(t *testing.T) {
 	t.Run("use with and log and change levels", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		rootLogger := New(&LoggerOptions{
+		rootLogger := NewLogger(&LoggerOptions{
 			Name:   "with_test",
 			Output: &buf,
 			Level:  Warn,
@@ -466,7 +466,7 @@ func TestLogger(t *testing.T) {
 	t.Run("supports Printf style expansions when requested", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -483,7 +483,7 @@ func TestLogger(t *testing.T) {
 	t.Run("supports number formating", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -500,7 +500,7 @@ func TestLogger(t *testing.T) {
 	t.Run("supports quote formatting", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: &buf,
 		})
@@ -526,7 +526,7 @@ func TestLogger(t *testing.T) {
 	t.Run("supports resetting the output", func(t *testing.T) {
 		var first, second bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Output: &first,
 		})
 
@@ -559,7 +559,7 @@ func TestLogger(t *testing.T) {
 		var first bufferingBuffer
 		var second bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Output: &first,
 		})
 
@@ -588,7 +588,7 @@ func TestLogger(t *testing.T) {
 	t.Run("named logger with disabled parent", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			// No name!
 			Output:            &buf,
 			Level:             Off,
@@ -622,7 +622,7 @@ func TestLogger(t *testing.T) {
 	t.Run("sub-loggers levels don't bubble upward", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:            "root",
 			Output:          &buf,
 			SyncParentLevel: true,
@@ -669,7 +669,7 @@ func TestLogger(t *testing.T) {
 	t.Run("level sync example 1", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:            "root",
 			Output:          &buf,
 			SyncParentLevel: true,
@@ -706,7 +706,7 @@ func TestLogger(t *testing.T) {
 	t.Run("level sync example 2", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:            "root",
 			Output:          &buf,
 			SyncParentLevel: true,
@@ -740,7 +740,7 @@ func TestLogger(t *testing.T) {
 	t.Run("level sync example 3", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:            "root",
 			Output:          &buf,
 			SyncParentLevel: true,
@@ -778,7 +778,7 @@ func TestLogger_leveledWriter(t *testing.T) {
 		var stderr bytes.Buffer
 		var stdout bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: NewLeveledWriter(&stdout, map[Level]io.Writer{Error: &stderr}),
 		})
@@ -796,7 +796,7 @@ func TestLogger_leveledWriter(t *testing.T) {
 		var stderr bytes.Buffer
 		var stdout bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: NewLeveledWriter(&stdout, map[Level]io.Writer{Error: &stderr}),
 		})
@@ -814,7 +814,7 @@ func TestLogger_leveledWriter(t *testing.T) {
 		var stderr bytes.Buffer
 		var stdout bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:   "test",
 			Output: NewLeveledWriter(&stdout, map[Level]io.Writer{Error: &stderr}),
 		})
@@ -838,7 +838,7 @@ func TestLogger_leveledWriter(t *testing.T) {
 func TestLogger_JSON(t *testing.T) {
 	t.Run("json formatting", func(t *testing.T) {
 		var buf bytes.Buffer
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -861,7 +861,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("use a different time format", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -888,7 +888,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("use UTC time zone", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -915,7 +915,7 @@ func TestLogger_JSON(t *testing.T) {
 
 	t.Run("respects DisableTime", func(t *testing.T) {
 		var buf bytes.Buffer
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:        "test",
 			Output:      &buf,
 			JSONFormat:  true,
@@ -938,7 +938,7 @@ func TestLogger_JSON(t *testing.T) {
 
 	t.Run("json formatting with", func(t *testing.T) {
 		var buf bytes.Buffer
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -964,7 +964,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("json formatting error type", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -988,7 +988,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("json formatting custom error type json marshaler", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -1021,7 +1021,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("json formatting custom error type text marshaler", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -1051,7 +1051,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("supports Printf style expansions when requested", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -1073,7 +1073,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("ignores number formatting requests", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -1097,7 +1097,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("ignores quote formatting requests", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -1142,7 +1142,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("includes the caller location", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:            "test",
 			Output:          &buf,
 			JSONFormat:      true,
@@ -1171,7 +1171,7 @@ func TestLogger_JSON(t *testing.T) {
 			l.Info("this is test", "who", "programmer", "why", "testing is fun")
 		}
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:                     "test",
 			Output:                   &buf,
 			JSONFormat:               true,
@@ -1197,7 +1197,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("handles non-serializable entries", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:       "test",
 			Output:     &buf,
 			JSONFormat: true,
@@ -1221,7 +1221,7 @@ func TestLogger_JSON(t *testing.T) {
 		var buf bytes.Buffer
 		DefaultOutput = &buf
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name: "test",
 		})
 
@@ -1237,7 +1237,7 @@ func TestLogger_JSON(t *testing.T) {
 	t.Run("disable json escape when log special character", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:               "test",
 			Output:             &buf,
 			JSONFormat:         true,
@@ -1290,7 +1290,7 @@ func BenchmarkLogger(b *testing.B) {
 	b.Run("info with 10 pairs", func(b *testing.B) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:            "test",
 			Output:          &buf,
 			IncludeLocation: true,

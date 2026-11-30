@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-msgpack/v2/codec"
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 var userSnapshotErrorsOnNoData = true
@@ -193,7 +192,7 @@ func (a *testLoggerAdapter) Write(d []byte) (int, error) {
 	return len(d), nil
 }
 
-func newTestLogger(tb testing.TB) hclog.Logger {
+func newTestLogger(tb testing.TB) Logger {
 	return newTestLoggerWithPrefix(tb, "")
 }
 
@@ -209,12 +208,12 @@ func newTestLogger(tb testing.TB) hclog.Logger {
 // causes a panic. This is common if you use it for a NetworkTransport for
 // example and then close the transport at the end of the test because an error
 // is logged after the test is complete.
-func newTestLoggerWithPrefix(tb testing.TB, prefix string) hclog.Logger {
+func newTestLoggerWithPrefix(tb testing.TB, prefix string) Logger {
 	if testing.Verbose() {
-		return hclog.New(&hclog.LoggerOptions{Name: prefix, Level: hclog.Trace})
+		return NewLogger(&LoggerOptions{Name: prefix, Level: Trace})
 	}
 
-	return hclog.New(&hclog.LoggerOptions{
+	return NewLogger(&LoggerOptions{
 		Name:   prefix,
 		Output: &testLoggerAdapter{tb: tb, prefix: prefix},
 	})
@@ -232,7 +231,7 @@ type cluster struct {
 	conf             *Config
 	propagateTimeout time.Duration
 	longstopTimeout  time.Duration
-	logger           hclog.Logger
+	logger           Logger
 	startTime        time.Time
 
 	failedLock sync.Mutex

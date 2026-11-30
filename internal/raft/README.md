@@ -138,6 +138,145 @@ Gauges and samples are appended as points; counter updates are appended as
 deltas. Labels become part of the series name, and the prefix/hostname/service
 filters mirror the historical metrics configuration.
 
+## Logging
+
+The package carries its own key/value logger in `hclog*.go` (the `go-hclog`
+implementation that used to live in `internal/raft/hclog`). It provides logging levels that
+reduce output as the level rises, unlike the standard library `log` package, `Printf` style
+formatting through `Fmt`, a human readable output mode for development and a JSON mode for
+production. `Logger` is the interface `Config.Logger` asks for, and the package accepts any
+implementation of it.
+
+### Use the global logger
+
+```go
+DefaultLogger().Info("hello world")
+```
+
+```text
+2017-07-05T16:15:55.167-0700 [INFO ] hello world
+```
+
+The value behind `DefaultLogger` can be changed with `SetDefaultLogger`, or by editing
+`DefaultOptions` before the default logger is first built.
+
+### Create a new logger
+
+```go
+appLogger := NewLogger(&LoggerOptions{
+	Name:  "my-app",
+	Level: LevelFromString("DEBUG"),
+})
+```
+
+### Emit an Info level message with 2 key/value pairs
+
+```go
+input := "5.5"
+_, err := strconv.ParseInt(input, 10, 32)
+if err != nil {
+	appLogger.Info("Invalid input for ParseInt", "input", input, "error", err)
+}
+```
+
+```text
+... [INFO ] my-app: Invalid input for ParseInt: input=5.5 error="strconv.ParseInt: parsing "5.5": invalid syntax"
+```
+
+### Create a new Logger for a major subsystem
+
+```go
+subsystemLogger := appLogger.Named("transport")
+subsystemLogger.Info("we are transporting something")
+```
+
+```text
+... [INFO ] my-app.transport: we are transporting something
+```
+
+Notice that logs emitted by `subsystemLogger` contain `my-app.transport`, reflecting both the
+application and subsystem names.
+
+### Create a new Logger with fixed key/value pairs
+
+Using `With()` will include a specific key-value pair in all messages emitted by that logger.
+
+```go
+requestID := "5fb446b6-6eba-821d-df1b-cd7501b6a363"
+requestLogger := subsystemLogger.With("request", requestID)
+requestLogger.Info("we are transporting a request")
+```
+
+```text
+... [INFO ] my-app.transport: we are transporting a request: request=5fb446b6-6eba-821d-df1b-cd7501b6a363
+```
+
+This allows sub loggers to be context specific without having to thread that into all the
+callers.
+
+### Using `Fmt()`
+
+```go
+totalBandwidth := 200
+appLogger.Info("total bandwidth exceeded", "bandwidth", Fmt("%d GB/s", totalBandwidth))
+```
+
+```text
+... [INFO ] my-app: total bandwidth exceeded: bandwidth="200 GB/s"
+```
+
+### Use this with code that uses the standard library logger
+
+If you want to use the standard library's `log.Logger` interface you can wrap a `Logger` by
+calling the `StandardLogger()` method. This allows you to use it with the familiar `Println()`,
+`Printf()`, etc. For example:
+
+```go
+stdLogger := appLogger.StandardLogger(&StandardLoggerOptions{
+	InferLevels: true,
+})
+// Printf() is provided by stdlib log.Logger interface, not by the Logger interface
+stdLogger.Printf("[DEBUG] %+v", stdLogger)
+```
+
+```text
+... [DEBUG] my-app: &{mu:{state:0 sema:0} prefix: flag:0 out:0xc42000a0a0 buf:[]}
+```
+
+Alternatively, you may configure the system-wide logger:
+
+```go
+// log the standard logger from 'import "log"'
+log.SetOutput(appLogger.StandardWriter(&StandardLoggerOptions{InferLevels: true}))
+log.SetPrefix("")
+log.SetFlags(0)
+
+log.Printf("[DEBUG] %d", 42)
+```
+
+```text
+... [DEBUG] my-app: 42
+```
+
+Notice that if `appLogger` is initialized with the `INFO` log level, _and_ you specify
+`InferLevels: true`, you will not see any output here. You must change `appLogger` to `DEBUG` to
+see output. See the docs for more information.
+
+If the log lines start with a timestamp you can use the `InferLevelsWithTimestamp` option to try
+and ignore them. Please note that in order for `InferLevelsWithTimestamp` to be relevant,
+`InferLevels` must be set to `true`.
+
+### Other pieces
+
+`NewNullLogger` returns a logger that discards everything, which is what a caller who wants no
+output from raft should pass. `NewInterceptLogger` returns a logger that forwards every message
+to a set of registered sinks while still logging itself, which is what `cluster` uses to attach
+its own handler. `FromStandardLogger` adapts a `*log.Logger` the other way, `WithContext`/
+`FromContext` carry a logger on a `context.Context` (`FromContext` falls back to the default
+logger), `NewLeveledWriter`/`NewSinkAdapter` connect a `Logger` to an `io.Writer` or a sink, and
+`ExcludeByMessage`, `ExcludeByPrefix` and `ExcludeByRegexp` filter messages before they reach the
+output. `Stacktrace` and `CapturedStacktrace` format the current stack for an error path.
+
 ## Developer documentation
 
 This documentation provides a high level introduction to the raft implementation in

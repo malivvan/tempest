@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 // checkFuzzy skips a test unless fuzzy scenario testing is enabled. The fuzzy
@@ -36,29 +34,29 @@ type fuzzyCluster struct {
 	lastApplySuccess ApplyFuture
 	lastApplyFailure ApplyFuture
 	applied          []appliedItem
-	log              Logger
+	log              fuzzyLogger
 	transports       *transports
 	hooks            TransportHooks
 }
 
-// Logger is abstract type for debug log messages
-type Logger interface {
+// fuzzyLogger is abstract type for debug log messages
+type fuzzyLogger interface {
 	Log(v ...interface{})
 	Logf(s string, v ...interface{})
 }
 
-// LoggerAdapter allows a log.Logger to be used with the local Logger interface
-type LoggerAdapter struct {
-	log hclog.Logger
+// fuzzyLoggerAdapter allows a log.Logger to be used with the local fuzzyLogger interface
+type fuzzyLoggerAdapter struct {
+	log Logger
 }
 
 // Log a message to the contained debug log
-func (a *LoggerAdapter) Log(v ...interface{}) {
+func (a *fuzzyLoggerAdapter) Log(v ...interface{}) {
 	a.log.Info(fmt.Sprint(v...))
 }
 
 // Logf will record a formatted message to the contained debug log
-func (a *LoggerAdapter) Logf(s string, v ...interface{}) {
+func (a *fuzzyLoggerAdapter) Logf(s string, v ...interface{}) {
 	a.log.Info(fmt.Sprintf(s, v...))
 }
 
@@ -68,17 +66,17 @@ func newRaftCluster(t *testing.T, logWriter io.Writer, namePrefix string, n uint
 	for i := uint(0); i < n; i++ {
 		names = append(names, nodeName(namePrefix, i))
 	}
-	l := hclog.New(&hclog.LoggerOptions{
+	l := NewLogger(&LoggerOptions{
 		Output: logWriter,
-		Level:  hclog.DefaultLevel,
+		Level:  DefaultLevel,
 	})
 	transports := newTransports(l)
 	for _, i := range names {
 
-		r, err := newRaftNode(hclog.New(&hclog.LoggerOptions{
+		r, err := newRaftNode(NewLogger(&LoggerOptions{
 			Name:   i + ":",
 			Output: logWriter,
-			Level:  hclog.DefaultLevel,
+			Level:  DefaultLevel,
 		}), transports, transportHooks, names, i)
 		if err != nil {
 			t.Fatalf("Unable to create raftNode:%v : %v", i, err)
@@ -89,7 +87,7 @@ func newRaftCluster(t *testing.T, logWriter io.Writer, namePrefix string, n uint
 		nodes:        res,
 		removedNodes: make([]*raftNode, 0, n),
 		applied:      make([]appliedItem, 0, 1024),
-		log:          &LoggerAdapter{l},
+		log:          &fuzzyLoggerAdapter{l},
 		transports:   transports,
 		hooks:        transportHooks,
 	}
@@ -97,10 +95,10 @@ func newRaftCluster(t *testing.T, logWriter io.Writer, namePrefix string, n uint
 
 func (c *fuzzyCluster) CreateAndAddNode(t *testing.T, logWriter io.Writer, namePrefix string, nodeNum uint) error {
 	name := nodeName(namePrefix, nodeNum)
-	rn, err := newRaftNode(hclog.New(&hclog.LoggerOptions{
+	rn, err := newRaftNode(NewLogger(&LoggerOptions{
 		Name:   name + ":",
 		Output: logWriter,
-		Level:  hclog.DefaultLevel,
+		Level:  DefaultLevel,
 	}), c.transports, c.hooks, nil, name)
 	if err != nil {
 		t.Fatalf("Unable to create raftNode:%v : %v", name, err)

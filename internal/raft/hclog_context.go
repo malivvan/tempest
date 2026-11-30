@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"context"
@@ -22,13 +22,13 @@ func WithContext(ctx context.Context, logger Logger, args ...interface{}) contex
 	return context.WithValue(ctx, contextKey, logger)
 }
 
-// FromContext returns a logger from the context. This will return L()
+// FromContext returns a logger from the context. This will return DefaultLogger()
 // (the default logger) if no logger is found in the context. Therefore,
 // this will never return a nil value.
 func FromContext(ctx context.Context) Logger {
 	logger, _ := ctx.Value(contextKey).(Logger)
 	if logger == nil {
-		return L()
+		return DefaultLogger()
 	}
 
 	return logger

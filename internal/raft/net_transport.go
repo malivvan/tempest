@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-msgpack/v2/codec"
-	"github.com/malivvan/tempest/internal/raft/hclog"
 	metrics "github.com/malivvan/tempest/store/series"
 )
 
@@ -87,7 +86,7 @@ type NetworkTransport struct {
 	heartbeatFn     func(RPC)
 	heartbeatFnLock sync.Mutex
 
-	logger hclog.Logger
+	logger Logger
 
 	maxPool     int
 	maxInFlight int
@@ -117,7 +116,7 @@ type NetworkTransportConfig struct {
 	// ServerAddressProvider is used to override the target address when establishing a connection to invoke an RPC
 	ServerAddressProvider ServerAddressProvider
 
-	Logger hclog.Logger
+	Logger Logger
 
 	// Dialer
 	Stream StreamLayer
@@ -212,10 +211,10 @@ func NewNetworkTransportWithConfig(
 	config *NetworkTransportConfig,
 ) *NetworkTransport {
 	if config.Logger == nil {
-		config.Logger = hclog.New(&hclog.LoggerOptions{
+		config.Logger = NewLogger(&LoggerOptions{
 			Name:   "raft-net",
-			Output: hclog.DefaultOutput,
-			Level:  hclog.DefaultLevel,
+			Output: DefaultOutput,
+			Level:  DefaultLevel,
 		})
 	}
 	maxInFlight := config.MaxRPCsInFlight
@@ -257,10 +256,10 @@ func NewNetworkTransport(
 	if logOutput == nil {
 		logOutput = os.Stderr
 	}
-	logger := hclog.New(&hclog.LoggerOptions{
+	logger := NewLogger(&LoggerOptions{
 		Name:   "raft-net",
 		Output: logOutput,
-		Level:  hclog.DefaultLevel,
+		Level:  DefaultLevel,
 	})
 	config := &NetworkTransportConfig{Stream: stream, MaxPool: maxPool, Timeout: timeout, Logger: logger}
 	return NewNetworkTransportWithConfig(config)
@@ -274,7 +273,7 @@ func NewNetworkTransportWithLogger(
 	stream StreamLayer,
 	maxPool int,
 	timeout time.Duration,
-	logger hclog.Logger,
+	logger Logger,
 ) *NetworkTransport {
 	config := &NetworkTransportConfig{Stream: stream, MaxPool: maxPool, Timeout: timeout, Logger: logger}
 	return NewNetworkTransportWithConfig(config)

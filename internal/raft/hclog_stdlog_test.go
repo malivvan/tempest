@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"bytes"
@@ -199,7 +199,7 @@ func TestStdlogAdapter_ForceLevel(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var stderr bytes.Buffer
 
-			logger := New(&LoggerOptions{
+			logger := NewLogger(&LoggerOptions{
 				Name:   "test",
 				Output: &stderr,
 				Level:  Trace,
@@ -229,7 +229,7 @@ func TestFromStandardLogger(t *testing.T) {
 	sl := log.New(&buf, "test-stdlib-log ", log.Ltime)
 
 	hl := FromStandardLogger(sl, &LoggerOptions{
-		Name:            "hclog-inner",
+		Name:            "inner",
 		IncludeLocation: true,
 	})
 
@@ -239,7 +239,7 @@ func TestFromStandardLogger(t *testing.T) {
 
 	actual := buf.String()
 	suffix := fmt.Sprintf(
-		"[INFO]  hclog/%s:%d: hclog-inner: this is a test: name=tester count=1\n",
+		"[INFO]  raft/%s:%d: inner: this is a test: name=tester count=1\n",
 		filepath.Base(file), line-1)
 	require.Equal(t, suffix, actual[25:])
 
@@ -253,7 +253,7 @@ func TestFromStandardLogger_helper(t *testing.T) {
 	sl := log.New(&buf, "test-stdlib-log ", log.Ltime)
 
 	hl := FromStandardLogger(sl, &LoggerOptions{
-		Name:                     "hclog-inner",
+		Name:                     "inner",
 		IncludeLocation:          true,
 		AdditionalLocationOffset: 1,
 	})
@@ -268,7 +268,7 @@ func TestFromStandardLogger_helper(t *testing.T) {
 
 	actual := buf.String()
 	suffix := fmt.Sprintf(
-		"[INFO]  hclog/%s:%d: hclog-inner: this is a test: name=tester count=1\n",
+		"[INFO]  raft/%s:%d: inner: this is a test: name=tester count=1\n",
 		filepath.Base(file), line-1)
 	require.Equal(t, suffix, actual[25:])
 

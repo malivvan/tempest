@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"bytes"
@@ -21,7 +21,7 @@ func TestLoggerLoc(t *testing.T) {
 	t.Run("includes the caller location", func(t *testing.T) {
 		var buf bytes.Buffer
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:            "test",
 			Output:          &buf,
 			IncludeLocation: true,
@@ -37,7 +37,7 @@ func TestLoggerLoc(t *testing.T) {
 
 		assert.Equal(t,
 			fmt.Sprintf(
-				"[INFO]  hclog/logger_loc_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n",
+				"[INFO]  raft/hclog_loc_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n",
 				line+2),
 			rest)
 	})
@@ -49,7 +49,7 @@ func TestLoggerLoc(t *testing.T) {
 			l.Info("this is test", "who", "programmer", "why", "testing is fun")
 		}
 
-		logger := New(&LoggerOptions{
+		logger := NewLogger(&LoggerOptions{
 			Name:                     "test",
 			Output:                   &buf,
 			IncludeLocation:          true,
@@ -66,7 +66,7 @@ func TestLoggerLoc(t *testing.T) {
 
 		assert.Equal(t,
 			fmt.Sprintf(
-				"[INFO]  hclog/logger_loc_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n",
+				"[INFO]  raft/hclog_loc_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n",
 				line+2,
 			),
 			rest)

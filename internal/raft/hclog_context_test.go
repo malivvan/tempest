@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"bytes"
@@ -12,18 +12,18 @@ import (
 )
 
 func TestContext_simpleLogger(t *testing.T) {
-	l := L()
+	l := DefaultLogger()
 	ctx := WithContext(context.Background(), l)
 	require.Equal(t, l, FromContext(ctx))
 }
 
 func TestContext_empty(t *testing.T) {
-	require.Equal(t, L(), FromContext(context.Background()))
+	require.Equal(t, DefaultLogger(), FromContext(context.Background()))
 }
 
 func TestContext_fields(t *testing.T) {
 	var buf bytes.Buffer
-	l := New(&LoggerOptions{
+	l := NewLogger(&LoggerOptions{
 		Level:  Debug,
 		Output: &buf,
 	})

@@ -17,8 +17,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	hclog "github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 const (
@@ -34,7 +32,7 @@ const (
 type FileSnapshotStore struct {
 	path   string
 	retain int
-	logger hclog.Logger
+	logger Logger
 
 	// noSync, if true, skips crash-safe file fsync api calls.
 	// It's a private field, only used in testing
@@ -46,7 +44,7 @@ type snapMetaSlice []*fileSnapshotMeta
 // FileSnapshotSink implements SnapshotSink with a file.
 type FileSnapshotSink struct {
 	store     *FileSnapshotStore
-	logger    hclog.Logger
+	logger    Logger
 	dir       string
 	parentDir string
 	meta      fileSnapshotMeta
@@ -85,15 +83,15 @@ func (b *bufferedFile) Close() error {
 // NewFileSnapshotStoreWithLogger creates a new FileSnapshotStore based
 // on a base directory. The `retain` parameter controls how many
 // snapshots are retained. Must be at least 1.
-func NewFileSnapshotStoreWithLogger(base string, retain int, logger hclog.Logger) (*FileSnapshotStore, error) {
+func NewFileSnapshotStoreWithLogger(base string, retain int, logger Logger) (*FileSnapshotStore, error) {
 	if retain < 1 {
 		return nil, fmt.Errorf("must retain at least one snapshot")
 	}
 	if logger == nil {
-		logger = hclog.New(&hclog.LoggerOptions{
+		logger = NewLogger(&LoggerOptions{
 			Name:   "snapshot",
-			Output: hclog.DefaultOutput,
-			Level:  hclog.DefaultLevel,
+			Output: DefaultOutput,
+			Level:  DefaultLevel,
 		})
 	}
 
@@ -124,10 +122,10 @@ func NewFileSnapshotStore(base string, retain int, logOutput io.Writer) (*FileSn
 	if logOutput == nil {
 		logOutput = os.Stderr
 	}
-	return NewFileSnapshotStoreWithLogger(base, retain, hclog.New(&hclog.LoggerOptions{
+	return NewFileSnapshotStoreWithLogger(base, retain, NewLogger(&LoggerOptions{
 		Name:   "snapshot",
 		Output: logOutput,
-		Level:  hclog.DefaultLevel,
+		Level:  DefaultLevel,
 	}))
 }
 

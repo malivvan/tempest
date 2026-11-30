@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-msgpack/v2/codec"
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 var codecHandle codec.MsgpackHandle
@@ -32,10 +31,10 @@ type appendEntries struct {
 type transports struct {
 	sync.RWMutex
 	nodes map[string]*transport
-	log   hclog.Logger
+	log   Logger
 }
 
-func newTransports(log hclog.Logger) *transports {
+func newTransports(log Logger) *transports {
 	return &transports{
 		nodes: make(map[string]*transport),
 		log:   log,
@@ -65,7 +64,7 @@ type TransportHooks interface {
 }
 
 type transport struct {
-	log        hclog.Logger
+	log        Logger
 	transports *transports
 	node       string
 	ae         []appendEntries
@@ -138,7 +137,7 @@ func (t *transport) sendRPC(target string, req interface{}, resp interface{}) er
 		}
 		rpc.Command = &appEnt
 	default:
-		t.log.Warn("unexpected request type", "type", hclog.Fmt("%T", req), "request", req)
+		t.log.Warn("unexpected request type", "type", Fmt("%T", req), "request", req)
 	}
 	var result *RPCResponse
 	if t.hooks != nil {

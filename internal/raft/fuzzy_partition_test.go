@@ -62,7 +62,7 @@ func NewPartitioner() *Partitioner {
 
 // PartitionOff creates a partition where the supplied nodes can only communicate with each other
 // returns the partition group, which can be used later with Heal to heal this specific partition
-func (p *Partitioner) PartitionOff(l Logger, nodes []*raftNode) int {
+func (p *Partitioner) PartitionOff(l fuzzyLogger, nodes []*raftNode) int {
 	nn := make([]string, 0, len(nodes))
 	p.lock.Lock()
 	defer p.lock.Unlock()
@@ -76,7 +76,7 @@ func (p *Partitioner) PartitionOff(l Logger, nodes []*raftNode) int {
 	return pGroup
 }
 
-func (p *Partitioner) Heal(l Logger, pGroup int) {
+func (p *Partitioner) Heal(l fuzzyLogger, pGroup int) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	for k, v := range p.partitioned {
@@ -112,7 +112,7 @@ func (p *Partitioner) String() string {
 	return b.String()
 }
 
-func (p *Partitioner) HealAll(l Logger) {
+func (p *Partitioner) HealAll(l fuzzyLogger) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	p.partitioned = make(map[string]int)

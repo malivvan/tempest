@@ -5,11 +5,9 @@ package raft
 
 import (
 	"fmt"
+	metrics "github.com/malivvan/tempest/store/series"
 	"io"
 	"time"
-
-	hclog "github.com/malivvan/tempest/internal/raft/hclog"
-	metrics "github.com/malivvan/tempest/store/series"
 )
 
 // FSM is implemented by clients to make use of the replicated log.
@@ -266,7 +264,7 @@ func (r *Raft) runFSM() {
 // fsmRestoreAndMeasure wraps the Restore call on an FSM to consistently measure
 // and report timing metrics. The caller is still responsible for calling Close
 // on the source in all cases.
-func fsmRestoreAndMeasure(logger hclog.Logger, fsm FSM, source io.ReadCloser, snapshotSize int64) error {
+func fsmRestoreAndMeasure(logger Logger, fsm FSM, source io.ReadCloser, snapshotSize int64) error {
 	start := time.Now()
 
 	crc := newCountingReadCloser(source)

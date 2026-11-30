@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"bytes"
@@ -122,7 +122,7 @@ type intLogger struct {
 }
 
 // New returns a configured logger.
-func New(opts *LoggerOptions) Logger {
+func NewLogger(opts *LoggerOptions) Logger {
 	return newLogger(opts)
 }
 
@@ -964,7 +964,7 @@ func (l *intLogger) StandardWriter(opts *StandardLoggerOptions) io.Writer {
 	newLog := *l
 	if l.callerOffset > 0 {
 		// the stack is
-		// logger.printf() -> l.Output() ->l.out.writer(hclog:stdlogAdaptor.write) -> hclog:stdlogAdaptor.dispatch()
+		// logger.printf() -> l.Output() ->l.out.writer(stdlogAdaptor.write) -> stdlogAdaptor.dispatch()
 		// So plus 4.
 		newLog.callerOffset = l.callerOffset + 4
 	}

@@ -13,8 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/malivvan/tempest/internal/raft/hclog"
-
 	metrics "github.com/malivvan/tempest/store/series"
 )
 
@@ -1212,7 +1210,7 @@ func (r *Raft) appendConfigurationEntry(future *configurationChangeFuture) {
 		"command", future.req.command,
 		"server-id", future.req.serverID,
 		"server-addr", future.req.serverAddress,
-		"servers", hclog.Fmt("%+v", configuration.Servers))
+		"servers", Fmt("%+v", configuration.Servers))
 
 	// In pre-ID compatibility mode we translate all configuration changes
 	// in to an old remove peer message, which can handle all supported
@@ -1424,7 +1422,7 @@ func (r *Raft) processRPC(rpc RPC) {
 		r.timeoutNow(rpc, cmd)
 	default:
 		r.logger.Error("got unexpected command",
-			"command", hclog.Fmt("%#v", rpc.Command))
+			"command", Fmt("%#v", rpc.Command))
 
 		rpc.Respond(nil, errors.New(rpcUnexpectedCommandError))
 	}
@@ -1448,7 +1446,7 @@ func (r *Raft) processHeartbeat(rpc RPC) {
 	case *AppendEntriesRequest:
 		r.appendEntries(rpc, cmd)
 	default:
-		r.logger.Error("expected heartbeat, got", "command", hclog.Fmt("%#v", rpc.Command))
+		r.logger.Error("expected heartbeat, got", "command", Fmt("%#v", rpc.Command))
 		rpc.Respond(nil, fmt.Errorf("unexpected command"))
 	}
 }
@@ -1919,7 +1917,7 @@ func (r *Raft) installSnapshot(rpc RPC, req *InstallSnapshotRequest) {
 	if n != req.Size {
 		_ = sink.Cancel()
 		r.logger.Error("failed to receive whole snapshot",
-			"received", hclog.Fmt("%d / %d", n, req.Size))
+			"received", Fmt("%d / %d", n, req.Size))
 		rpcErr = fmt.Errorf("short read")
 		return
 	}

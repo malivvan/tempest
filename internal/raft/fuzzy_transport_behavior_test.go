@@ -5,13 +5,11 @@ package raft
 
 import (
 	"testing"
-
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 func TestTransportRequestPreVote(t *testing.T) {
 	checkFuzzy(t)
-	transports := newTransports(hclog.NewNullLogger())
+	transports := newTransports(NewNullLogger())
 	source := transports.AddNode("source", nil)
 	target := transports.AddNode("target", nil)
 

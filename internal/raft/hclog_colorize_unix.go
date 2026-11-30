@@ -4,7 +4,7 @@
 //go:build !windows
 // +build !windows
 
-package hclog
+package raft
 
 import (
 	"github.com/mattn/go-isatty"

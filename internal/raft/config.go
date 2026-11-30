@@ -8,8 +8,6 @@ import (
 	"io"
 	"os"
 	"time"
-
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 // ProtocolVersion is the version of the protocol (which includes RPC messages
@@ -219,12 +217,12 @@ type Config struct {
 	LogOutput io.Writer
 
 	// LogLevel represents a log level. If the value does not match a known
-	// logging level hclog.NoLevel is used.
+	// logging level NoLevel is used.
 	LogLevel string
 
 	// Logger is a user-provided logger. If nil, a logger writing to
 	// LogOutput with LogLevel is used.
-	Logger hclog.Logger
+	Logger Logger
 
 	// LoggerName names the logger getOrCreateLogger builds when Logger is nil.
 	// An empty value selects "raft"; callers that embed raft can keep their own
@@ -262,7 +260,7 @@ type Config struct {
 	skipStartup bool
 }
 
-func (conf *Config) getOrCreateLogger() hclog.Logger {
+func (conf *Config) getOrCreateLogger() Logger {
 	if conf.Logger != nil {
 		return conf.Logger
 	}
@@ -274,9 +272,9 @@ func (conf *Config) getOrCreateLogger() hclog.Logger {
 	if name == "" {
 		name = "raft"
 	}
-	return hclog.New(&hclog.LoggerOptions{
+	return NewLogger(&LoggerOptions{
 		Name:   name,
-		Level:  hclog.LevelFromString(conf.LogLevel),
+		Level:  LevelFromString(conf.LogLevel),
 		Output: conf.LogOutput,
 	})
 }

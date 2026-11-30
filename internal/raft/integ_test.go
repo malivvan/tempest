@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/raft/hclog"
 	"github.com/stretchr/testify/require"
 )
 
@@ -36,7 +35,7 @@ type RaftEnv struct {
 	snapshot *FileSnapshotStore
 	trans    *NetworkTransport
 	raft     *Raft
-	logger   hclog.Logger
+	logger   Logger
 }
 
 // Release shuts down and cleans up any stored data, its not restartable after this
@@ -101,7 +100,7 @@ func MakeRaft(tb testing.TB, conf *Config, bootstrap bool) *RaftEnv {
 		tb.Fatalf("err: %v", err)
 	}
 
-	env.logger = hclog.New(&hclog.LoggerOptions{
+	env.logger = NewLogger(&LoggerOptions{
 		Name: string(trans.LocalAddr()) + " :",
 	})
 	env.trans = trans

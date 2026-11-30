@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"sync"
@@ -25,31 +25,26 @@ var (
 // Default returns a globally held logger. This can be a good starting
 // place, and then you can use .With() and .Named() to create sub-loggers
 // to be used in more specific contexts.
-// The value of the Default logger can be set via SetDefault() or by
+// The value of the Default logger can be set via SetDefaultLogger() or by
 // changing the options in DefaultOptions.
 //
 // This method is goroutine safe, returning a global from memory, but
-// care should be used if SetDefault() is called it random times
+// care should be used if SetDefaultLogger() is called it random times
 // in the program as that may result in race conditions and an unexpected
 // Logger being returned.
-func Default() Logger {
+func DefaultLogger() Logger {
 	protect.Do(func() {
-		// If SetDefault was used before Default() was called, we need to
+		// If SetDefault was used before DefaultLogger() was called, we need to
 		// detect that here.
 		if def == nil {
-			def = New(DefaultOptions)
+			def = NewLogger(DefaultOptions)
 		}
 	})
 
 	return def
 }
 
-// L is a short alias for Default().
-func L() Logger {
-	return Default()
-}
-
-// SetDefault changes the logger to be returned by Default()and L()
+// SetDefault changes the logger to be returned by DefaultLogger()and DefaultLogger()
 // to the one given. This allows packages to use the default logger
 // and have higher level packages change it to match the execution
 // environment. It returns any old default if there is one.
@@ -60,7 +55,7 @@ func L() Logger {
 // if it is called in goroutines, you may experience race conditions
 // with other goroutines retrieving the default logger. Basically,
 // don't do that.
-func SetDefault(log Logger) Logger {
+func SetDefaultLogger(log Logger) Logger {
 	old := def
 	def = log
 	return old

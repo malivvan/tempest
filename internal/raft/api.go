@@ -6,14 +6,12 @@ package raft
 import (
 	"errors"
 	"fmt"
+	metrics "github.com/malivvan/tempest/store/series"
 	"io"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	hclog "github.com/malivvan/tempest/internal/raft/hclog"
-	metrics "github.com/malivvan/tempest/store/series"
 )
 
 const (
@@ -147,7 +145,7 @@ type Raft struct {
 	localAddr ServerAddress
 
 	// Used for our logging
-	logger hclog.Logger
+	logger Logger
 
 	// LogStore provides durable storage for logs
 	logs LogStore
@@ -622,7 +620,7 @@ func NewRaft(conf *Config, fsm FSM, logs LogStore, stable StableStore, snaps Sna
 	}
 	r.logger.Info("initial configuration",
 		"index", r.configurations.latestIndex,
-		"servers", hclog.Fmt("%+v", r.configurations.latest.Servers))
+		"servers", Fmt("%+v", r.configurations.latest.Servers))
 
 	// Setup a heartbeat fast-path to avoid head-of-line
 	// blocking where possible. It MUST be safe for this

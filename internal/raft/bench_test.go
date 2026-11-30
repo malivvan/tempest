@@ -6,8 +6,6 @@ package raft
 import (
 	"testing"
 	"time"
-
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 func BenchmarkStoreLogInMem(b *testing.B) {
@@ -21,7 +19,7 @@ func BenchmarkStoreLogInMem(b *testing.B) {
 	conf.TrailingLogs = 10
 	conf.LogLevel = "OFF"
 	raft := MakeRaft(b, conf, true)
-	raft.logger.SetLevel(hclog.Off)
+	raft.logger.SetLevel(Off)
 
 	NoErr(WaitFor(raft, Leader), b)
 

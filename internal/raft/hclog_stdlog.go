@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"bytes"
@@ -109,5 +109,5 @@ func FromStandardLogger(l *log.Logger, opts *LoggerOptions) Logger {
 	dl.DisableTime = true
 	dl.Output = &logWriter{l}
 
-	return New(&dl)
+	return NewLogger(&dl)
 }

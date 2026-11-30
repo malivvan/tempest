@@ -6,21 +6,19 @@ package raft
 import (
 	"fmt"
 	"time"
-
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 type raftNode struct {
 	transport *transport
 	store     *InmemStore
 	raft      *Raft
-	log       hclog.Logger
+	log       Logger
 	fsm       *fuzzyFSM
 	name      string
 	dir       string
 }
 
-func newRaftNode(logger hclog.Logger, tc *transports, h TransportHooks, nodes []string, name string) (*raftNode, error) {
+func newRaftNode(logger Logger, tc *transports, h TransportHooks, nodes []string, name string) (*raftNode, error) {
 	var err error
 	var datadir string
 	datadir, err = resolveDirectory(fmt.Sprintf("data/%v", name), true)

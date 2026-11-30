@@ -8,8 +8,6 @@ import (
 	"io"
 	"sync"
 	"time"
-
-	hclog "github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 const (
@@ -17,7 +15,7 @@ const (
 )
 
 type snapshotRestoreMonitor struct {
-	logger          hclog.Logger
+	logger          Logger
 	cr              CountingReader
 	size            int64
 	networkTransfer bool
@@ -28,7 +26,7 @@ type snapshotRestoreMonitor struct {
 }
 
 func startSnapshotRestoreMonitor(
-	logger hclog.Logger,
+	logger Logger,
 	cr CountingReader,
 	size int64,
 	networkTransfer bool,
@@ -79,7 +77,7 @@ func (m *snapshotRestoreMonitor) runOnce() {
 
 	m.logger.Info(message,
 		"read-bytes", readBytes,
-		"percent-complete", hclog.Fmt("%0.2f%%", pct),
+		"percent-complete", Fmt("%0.2f%%", pct),
 	)
 }
 

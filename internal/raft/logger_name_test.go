@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 // TestGetOrCreateLoggerUsesConfiguredName covers the small internal extension
@@ -44,7 +42,7 @@ func TestGetOrCreateLoggerDefaultsName(t *testing.T) {
 // that no default output or name is applied over it.
 func TestGetOrCreateLoggerKeepsCustomLogger(t *testing.T) {
 	var buf bytes.Buffer
-	logger := hclog.NewNullLogger()
+	logger := NewNullLogger()
 	cfg := &Config{Logger: logger, LogOutput: &buf}
 
 	if got := cfg.getOrCreateLogger(); got != logger {

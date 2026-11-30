@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/raft/hclog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1356,10 +1355,10 @@ func TestRaft_SnapshotRestore_Progress(t *testing.T) {
 
 	// Intercept logs and look for specific log messages.
 	var logbuf lockedBytesBuffer
-	cfg.Logger = hclog.New(&hclog.LoggerOptions{
+	cfg.Logger = NewLogger(&LoggerOptions{
 		Name:       "test",
 		JSONFormat: true,
-		Level:      hclog.Info,
+		Level:      Info,
 		Output:     &logbuf,
 	})
 	r, err := NewRaft(&cfg, r.fsm, r.logs, r.stable, r.snapshots, trans2)
@@ -2666,7 +2665,7 @@ func TestRaft_LeadershipTransferWithOneNode(t *testing.T) {
 
 func TestRaft_LeadershipTransferWithWrites(t *testing.T) {
 	conf := inmemConfig(t)
-	conf.Logger = hclog.New(&hclog.LoggerOptions{Level: hclog.Trace})
+	conf.Logger = NewLogger(&LoggerOptions{Level: Trace})
 	c := MakeCluster(7, t, conf)
 	defer c.Close()
 
@@ -2891,7 +2890,7 @@ func TestRaft_LeadershipTransferIgnoresNonvoters(t *testing.T) {
 }
 
 func TestRaft_LeadershipTransferStopRightAway(t *testing.T) {
-	r := Raft{leaderState: leaderState{}, logger: hclog.New(nil)}
+	r := Raft{leaderState: leaderState{}, logger: NewLogger(nil)}
 	r.setupLeaderState()
 
 	stopCh := make(chan struct{})
@@ -3116,7 +3115,7 @@ func TestRaft_InstallSnapshot_InvalidPeers(t *testing.T) {
 	_, transport := NewInmemTransport("")
 	r := &Raft{
 		trans:  transport,
-		logger: hclog.New(nil),
+		logger: NewLogger(nil),
 	}
 
 	req := &InstallSnapshotRequest{

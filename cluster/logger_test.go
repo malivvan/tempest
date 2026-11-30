@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/malivvan/tempest/internal/raft"
-	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 func TestRaftConfigDefaultsToClusterLogger(t *testing.T) {
@@ -67,7 +66,7 @@ func TestRaftConfigDoesNotMutateCallerConfig(t *testing.T) {
 }
 
 func TestRaftConfigKeepsCallerLogger(t *testing.T) {
-	logger := hclog.NewNullLogger()
+	logger := raft.NewNullLogger()
 	supplied := raft.DefaultConfig()
 	supplied.Logger = logger
 	supplied.LogLevel = "DEBUG"

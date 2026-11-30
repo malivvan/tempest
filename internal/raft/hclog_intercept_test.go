@@ -1,7 +1,7 @@
 // Copyright (c) HashiCorp, Inc.
 // SPDX-License-Identifier: MIT
 
-package hclog
+package raft
 
 import (
 	"bytes"
@@ -196,7 +196,7 @@ func TestInterceptLogger(t *testing.T) {
 		dataIdx := strings.IndexByte(output, ' ')
 		rest := output[dataIdx+1:]
 
-		expected := fmt.Sprintf("[INFO]  hclog/interceptlogger_test.go:%d: this is a test: who=caller\n", line-1)
+		expected := fmt.Sprintf("[INFO]  raft/hclog_intercept_test.go:%d: this is a test: who=caller\n", line-1)
 		assert.Equal(t, expected, rest)
 
 		b := sbuf.Bytes()
@@ -298,7 +298,7 @@ func TestInterceptLogger(t *testing.T) {
 		dataIdx := strings.IndexByte(str, ' ')
 		rest := str[dataIdx+1:]
 
-		expected := fmt.Sprintf("[INFO]  hclog/interceptlogger_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n", line-1)
+		expected := fmt.Sprintf("[INFO]  raft/hclog_intercept_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n", line-1)
 		assert.Equal(t, expected, rest)
 
 		str = sbuf.String()

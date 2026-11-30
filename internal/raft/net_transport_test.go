@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/raft/hclog"
 	"github.com/stretchr/testify/require"
 )
 
@@ -880,10 +879,10 @@ func TestNetworkTransport_ListenBackoff(t *testing.T) {
 	var numAccepts int32
 	var numLogs int32
 	countingWriter := testCountingWriter{t, &numLogs}
-	countingLogger := hclog.New(&hclog.LoggerOptions{
+	countingLogger := NewLogger(&LoggerOptions{
 		Name:   "test",
 		Output: countingWriter,
-		Level:  hclog.DefaultLevel,
+		Level:  DefaultLevel,
 	})
 	transport := NetworkTransport{
 		logger:     countingLogger,
