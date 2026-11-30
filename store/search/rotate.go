@@ -28,7 +28,6 @@ func (s *Store) withKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	next.comp = cur.comp
 	return next, nil
 }
 
@@ -51,7 +50,7 @@ func (s *Store) withRotationKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &encState{kc: kc, siv: siv, sivInfo: cur.sivInfo, encValues: cur.encValues, encTokens: cur.encTokens, comp: cur.comp}, nil
+	return &encState{kc: kc, siv: siv, sivInfo: cur.sivInfo, encValues: cur.encValues, encTokens: cur.encTokens}, nil
 }
 
 // adoptEnc installs next as the encryption state of the store.

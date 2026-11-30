@@ -21,7 +21,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -145,18 +144,6 @@ type Config struct {
 	// Ledger, when non-nil, receives one entry per committed index write.
 	Ledger ledger.Sink
 
-	// Compress Zstd-compresses documents, posting lists and index metadata on
-	// the plaintext side of encryption. Term keys are never compressed. It is a
-	// write-time preference: reads auto-detect the envelope, so an index written
-	// compressed stays readable with Compress disabled.
-	Compress bool
-
-	// CompressLevel selects the Zstandard level (0 selects the default).
-	CompressLevel int
-
-	// MinCompress skips compressing values smaller than this many bytes.
-	MinCompress int
-
 	// Metrics, when non-nil, receives operation counters.
 	Metrics metrics.Observer
 }
@@ -196,11 +183,10 @@ type encState struct {
 	sivInfo   string
 	encValues bool
 	encTokens bool
-	comp      *compress.Codec
 }
 
-// encrypted reports whether a real cipher is configured. A state can exist for
-// compression alone, with no keychain.
+// encrypted reports whether a real cipher is configured. A state exists only
+// when one is, so a nil state means the store is plaintext.
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
 
 // Open creates a Store over an already-open bbolt database. The caller owns db
@@ -237,17 +223,10 @@ func Open(ctx context.Context, bdb *bolt.DB, cfg Config) (*Store, error) {
 
 // resolveEnc builds the encryption state.
 func resolveEnc(cfg Config) (*encState, error) {
-	if !cfg.EncryptValues && !cfg.EncryptTokens && !cfg.Compress {
+	if !cfg.EncryptValues && !cfg.EncryptTokens {
 		return nil, nil
 	}
 	state := &encState{}
-	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
-		if err != nil {
-			return nil, err
-		}
-		state.comp = codec
-	}
 	if !cfg.EncryptValues && !cfg.EncryptTokens {
 		return state, nil
 	}
@@ -468,34 +447,22 @@ func (s *Store) createIndexBucket(tx *bolt.Tx, name string) (*bolt.Bucket, error
 	return tx.CreateBucketIfNotExists([]byte(name))
 }
 
-// seal compresses plain when compression is enabled, then seals it when value
-// encryption is enabled.
+// seal seals plain when value encryption is enabled.
 func (s *Store) seal(plain []byte) ([]byte, error) {
 	enc := s.encState()
-	if enc != nil && enc.comp != nil {
-		var err error
-		if plain, err = enc.comp.Encode(nil, plain); err != nil {
-			return nil, err
-		}
-	}
 	if enc == nil || !enc.encValues || !enc.encrypted() {
 		return plain, nil
 	}
 	return enc.kc.Seal(plain)
 }
 
-// openValue opens raw when value encryption is enabled and always decodes a
-// compressed envelope.
+// openValue opens raw when value encryption is enabled.
 func (s *Store) openValue(raw []byte) ([]byte, error) {
 	enc := s.encState()
 	if enc == nil || !enc.encValues || !enc.encrypted() {
-		return compress.Decode(nil, raw)
+		return raw, nil
 	}
-	plain, err := enc.kc.Open(raw)
-	if err != nil {
-		return nil, err
-	}
-	return compress.Decode(nil, plain)
+	return enc.kc.Open(raw)
 }
 
 // SetLedgerSink replaces the sink that receives committed-write entries and

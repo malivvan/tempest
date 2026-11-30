@@ -327,19 +327,6 @@ func wipeSecret(b []byte) {
 	}
 }
 
-// Compression selects Zstd compression across the sub-stores. It is a write-time
-// preference: reads always auto-detect the envelope, so a store written
-// compressed stays readable with compression disabled, and existing stores are
-// unaffected. Compression is applied on the plaintext side of encryption.
-type Compression struct {
-	// Enable compresses new values in every sub-store.
-	Enable bool
-	// Level is the Zstandard level; 0 selects the default.
-	Level int
-	// MinSize skips values smaller than this many bytes. Zero tries every value.
-	MinSize int
-}
-
 // Dedup selects content-addressed deduplication for the stores that support it.
 type Dedup struct {
 	// FSTree deduplicates fstree chunks by content hash. It implies chunked
@@ -436,10 +423,6 @@ type Options struct {
 	// filter the reserved keys they own. A scoped store fails closed without a
 	// context scope (see record.WithScope).
 	Scope ScopeOptions
-
-	// Compression selects Zstd compression for the sub-stores' values. Zero
-	// disables it.
-	Compression Compression
 
 	// Dedup selects content-addressed deduplication for the file and object
 	// stores. Zero disables it. A dedup store records its layout and must be
@@ -1050,9 +1033,6 @@ func (s *Store) openRecord(ctx context.Context, key []byte) (*record.Store, erro
 		EncryptKeys:     system.HasFlag(s.flags, EncryptRecordKeys),
 		EncryptValues:   system.HasFlag(s.flags, EncryptRecordValues),
 		EncryptMetadata: system.HasFlag(s.flags, EncryptRecordMetadata),
-		Compress:        s.opts.Compression.Enable,
-		CompressLevel:   s.opts.Compression.Level,
-		MinCompress:     s.opts.Compression.MinSize,
 		Expiry:          s.opts.Expiry,
 		Tombstone:       s.opts.Tombstone,
 		History:         s.opts.History,
@@ -1070,9 +1050,6 @@ func (s *Store) openFstree(ctx context.Context, key []byte) (*fstree.Store, erro
 		EncryptMetadata: system.HasFlag(s.flags, EncryptFSTreeMetadata),
 		EncryptContent:  system.HasFlag(s.flags, EncryptFSTreeContent),
 		Dedup:           s.opts.Dedup.FSTree,
-		Compress:        s.opts.Compression.Enable,
-		CompressLevel:   s.opts.Compression.Level,
-		MinCompress:     s.opts.Compression.MinSize,
 		Ledger:          s.ledgerSink()(LedgerFSTree),
 		Metrics:         s.opts.Metrics,
 	})
@@ -1084,9 +1061,6 @@ func (s *Store) openSeries(ctx context.Context, key []byte) (*series.Store, erro
 		Secret:             key,
 		EncryptValues:      system.HasFlag(s.flags, EncryptSeriesValues),
 		EncryptSeriesNames: system.HasFlag(s.flags, EncryptSeriesNames),
-		Compress:           s.opts.Compression.Enable,
-		CompressLevel:      s.opts.Compression.Level,
-		MinCompress:        s.opts.Compression.MinSize,
 		Ledger:             s.ledgerSink()(LedgerSeries),
 		Metrics:            s.opts.Metrics,
 	})
@@ -1098,9 +1072,6 @@ func (s *Store) openSearch(ctx context.Context, key []byte) (*search.Store, erro
 		Scope:         s.opts.Scope.Search,
 		Secret:        key,
 		EncryptValues: system.HasFlag(s.flags, EncryptRecordValues),
-		Compress:      s.opts.Compression.Enable,
-		CompressLevel: s.opts.Compression.Level,
-		MinCompress:   s.opts.Compression.MinSize,
 		Ledger:        s.ledgerSink()(LedgerSearch),
 		Metrics:       s.opts.Metrics,
 	})
@@ -1111,9 +1082,6 @@ func (s *Store) openGraphs(ctx context.Context, key []byte) (*graphs.Store, erro
 		Root:          namedRoot(internal.GRAPHS),
 		Secret:        key,
 		EncryptValues: system.HasFlag(s.flags, EncryptGraphValues),
-		Compress:      s.opts.Compression.Enable,
-		CompressLevel: s.opts.Compression.Level,
-		MinCompress:   s.opts.Compression.MinSize,
 		Ledger:        s.ledgerSink()(LedgerGraphs),
 		Metrics:       s.opts.Metrics,
 	})
@@ -1126,9 +1094,6 @@ func (s *Store) openObject(ctx context.Context, key []byte) (*object.Store, erro
 		Secret:        key,
 		EncryptValues: system.HasFlag(s.flags, EncryptObjectValues),
 		Dedup:         s.opts.Dedup.Objects,
-		Compress:      s.opts.Compression.Enable,
-		CompressLevel: s.opts.Compression.Level,
-		MinCompress:   s.opts.Compression.MinSize,
 		Ledger:        s.ledgerSink()(LedgerObject),
 		Metrics:       s.opts.Metrics,
 	})
@@ -1144,9 +1109,6 @@ func (s *Store) openVector(ctx context.Context, key []byte) (*vector.Store, erro
 		EncryptPoints:          system.HasFlag(s.flags, EncryptVectorPoints),
 		EncryptPointIDs:        system.HasFlag(s.flags, EncryptVectorPointIDs),
 		EncryptCollectionNames: system.HasFlag(s.flags, EncryptVectorCollectionNames),
-		Compress:               s.opts.Compression.Enable,
-		CompressLevel:          s.opts.Compression.Level,
-		MinCompress:            s.opts.Compression.MinSize,
 		Ledger:                 s.ledgerSink()(LedgerVector),
 		Metrics:                s.opts.Metrics,
 		SharedDB:               true,
@@ -1158,9 +1120,6 @@ func (s *Store) openEvents(ctx context.Context, key []byte) (*eventstore.Store, 
 		Root:          namedRoot(internal.EVENTS),
 		Secret:        key,
 		EncryptValues: system.HasFlag(s.flags, EncryptEventsValues),
-		Compress:      s.opts.Compression.Enable,
-		CompressLevel: s.opts.Compression.Level,
-		MinCompress:   s.opts.Compression.MinSize,
 		Metrics:       s.opts.Metrics,
 	})
 }
@@ -1170,9 +1129,6 @@ func (s *Store) openQueues(ctx context.Context, key []byte) (*queuestore.Store, 
 		Root:          namedRoot(internal.QUEUES),
 		Secret:        key,
 		EncryptValues: system.HasFlag(s.flags, EncryptQueuesValues),
-		Compress:      s.opts.Compression.Enable,
-		CompressLevel: s.opts.Compression.Level,
-		MinCompress:   s.opts.Compression.MinSize,
 		Metrics:       s.opts.Metrics,
 	})
 }

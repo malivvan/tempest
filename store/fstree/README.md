@@ -321,13 +321,7 @@ content should go to S3.
 never holds plaintext in that mode. External content is stored as one sealed
 blob per file; chunking applies only to the bbolt `data`/`chunks` buckets.
 
-## Compression and deduplication
-
-`Config.Compress` Zstd-compresses file content and symlink targets before
-sealing, in whole-blob and chunked modes alike; `CompressLevel` and `MinCompress`
-tune it. Inode metadata is not compressed. Reads auto-detect the envelope, so
-compression can be toggled between opens, and `RotateAll` re-seals content
-without losing it.
+## Deduplication
 
 `Config.Dedup` stores chunks by the SHA-256 of their plaintext and
 reference-counts them, so identical chunks (within a file, across files, across

@@ -30,7 +30,6 @@ func (s *Store) withRotationKey(newKey []byte) (*Store, error) {
 		kc:        kc,
 		encValues: cur.encValues,
 		blockDur:  cur.blockDur,
-		comp:      cur.comp,
 	})
 	next.now.Store(s.now.Load())
 	return next, nil
@@ -62,7 +61,6 @@ func (s *Store) withKey(newKey []byte) (*Store, error) {
 		encValues: cur.encValues,
 		encNames:  cur.encNames,
 		blockDur:  cur.blockDur,
-		comp:      cur.comp,
 		sivInfo:   cur.sivInfo,
 	}
 	if cur.encNames {

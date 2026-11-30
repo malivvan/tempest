@@ -39,7 +39,6 @@ func (s *Store) withKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	next.comp = cur.comp
 	return next, nil
 }
 

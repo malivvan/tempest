@@ -1454,39 +1454,16 @@ For the key-derivation pipeline, canary design, ciphertext format and
 store-specific encryption internals, see
 [AGENTS.md](AGENTS.md#encryption-internals).
 
-## Compression and deduplication
+## Deduplication
 
-Every sub-store can compress the values it writes with **Zstandard**. The
-option is write-time only: compressed values carry a self-describing envelope,
-and reads always detect and decode it, so a store written with compression on
-stays readable with compression off (and the reverse).
+**Deduplication** is opt-in and content-addressed (SHA-256 of the plaintext):
 
 ```go
 store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
 	Password: "correct horse battery staple",
-	Compression: tempest.Compression{
-		Enable:  true,
-		Level:   3,   // Zstandard level; 0 selects the default
-		MinSize: 512, // skip tiny values (CPU bound only)
-	},
-	Dedup: tempest.Dedup{FSTree: true, Objects: true},
+	Dedup:    tempest.Dedup{FSTree: true, Objects: true},
 })
 ```
-
-- **What is compressed:** record values and key/value values, file content and
-  symlink targets, series points/block payloads/metadata, vector point blobs and
-  collection metadata, search documents/posting lists/metadata, graph records,
-  and object records. Keys, deterministic SIV names, auto-increment counters and
-  encryption markers/canaries are never compressed.
-- **No growth:** a value is only stored compressed when the envelope is strictly
-  smaller; small or incompressible values stay raw byte-for-byte.
-- **Order:** compression happens on the plaintext side of encryption
-  (`marshal → compress → seal`), so rotation, `VerifyAll`, canaries and backup
-  verification are unaffected.
-- Each sub-store opened directly exposes `Config.Compress`,
-  `Config.CompressLevel` and `Config.MinCompress`.
-
-**Deduplication** is opt-in and content-addressed (SHA-256 of the plaintext):
 
 - `Dedup.FSTree` stores file chunks once by content hash and reference-counts
   them, so identical chunks within a file, across files and across file systems
@@ -1501,6 +1478,10 @@ store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
 - There is no dedup for records, series, vectors, search or graphs: their values
   are small and heterogeneous, and reference counting would cost more than it
   saves.
+
+Value compression (the former `Compression` option, Zstandard) has been removed.
+A store written with it holds `ZCMP` envelopes this build does not decode, so
+export it with a build that still has compression before upgrading.
 
 ## Ledger
 
@@ -1701,8 +1682,8 @@ for entry := range sub {                       // closes when ctx is cancelled
   concurrent appends are ordered and a rolled-back transaction leaves neither an
   entry nor a hole. `WithTransaction(tx)` binds the stream to a caller-owned
   transaction, which is the outbox pattern: the entry commits with the data.
-- Frames carry a CRC, timestamp, kind, key and payload, and are compressed and
-  sealed like any other tempest value. A wrong password or encryption mode fails
+- Frames carry a CRC, timestamp, kind, key and payload, and are sealed like any
+  other tempest value. A wrong password or encryption mode fails
   the open instead of returning undecryptable frames.
 - `Trim` drops a prefix and moves the watermark; reading below it returns
   `events.ErrTrimmed`. `Subscribe` resumes from an acknowledged sequence, so a
@@ -1963,10 +1944,8 @@ The defaults favor portability and safety. For throughput-sensitive workloads:
 - For encrypted time series, set `series.Config.BlockDuration` so blocks are sealed
   and opened once instead of once per point.
 - Use `fstree.Config.ChunkSize` for large files so writes and truncations touch only
-  the affected chunks, and `Compression` to shrink repetitive content at the
-  cost of CPU on write and read. Compression is skipped for values below
-  `MinSize`; `Dedup` trades some hashing on write for much smaller storage when
-  content repeats.
+  the affected chunks, and `Dedup` to trade some hashing on write for much
+  smaller storage when content repeats.
 
 The repository ships benchmarks for the hot paths:
 

@@ -25,7 +25,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	bolt "go.etcd.io/bbolt"
@@ -105,11 +104,6 @@ type Config struct {
 
 	// EncryptValues seals the job records and the canary.
 	EncryptValues bool
-
-	// Compress Zstd-compresses records on the plaintext side of encryption.
-	Compress      bool
-	CompressLevel int
-	MinCompress   int
 
 	// Now overrides the clock; nil means time.Now.
 	Now func() time.Time
@@ -191,54 +185,28 @@ type JobResult struct {
 	Err error
 }
 
-// encState is the immutable value codec and keychain of the registry.
+// encState is the immutable keychain of the registry.
 type encState struct {
-	kc   *crypto.Keychain
-	comp *compress.Codec
+	kc *crypto.Keychain
 }
 
 // encrypted reports whether a real cipher is configured.
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
 
-// seal compresses then encrypts a record.
+// seal encrypts a record.
 func (e *encState) seal(plain []byte) ([]byte, error) {
-	if e == nil {
+	if e == nil || e.kc == nil {
 		return plain, nil
 	}
-	if e.comp != nil {
-		encoded, err := e.comp.Encode(nil, plain)
-		if err != nil {
-			return nil, err
-		}
-		plain = encoded
-	}
-	if e.kc != nil {
-		return e.kc.Seal(plain)
-	}
-	return plain, nil
+	return e.kc.Seal(plain)
 }
 
-// open decrypts then decompresses a record.
+// open decrypts a record.
 func (e *encState) open(raw []byte) ([]byte, error) {
-	if e == nil {
+	if e == nil || e.kc == nil {
 		return raw, nil
 	}
-	plain := raw
-	if e.kc != nil {
-		opened, err := e.kc.Open(raw)
-		if err != nil {
-			return nil, err
-		}
-		plain = opened
-	}
-	if e.comp != nil {
-		decoded, err := e.comp.Decode(nil, plain)
-		if err != nil {
-			return nil, err
-		}
-		plain = decoded
-	}
-	return plain, nil
+	return e.kc.Open(raw)
 }
 
 // Open creates a job registry over an already-open database. The caller owns the
@@ -291,21 +259,10 @@ func newEncState(cfg Config) (*encState, error) {
 			return nil, err
 		}
 	}
-	var comp *compress.Codec
-	if cfg.Compress {
-		var err error
-		comp, err = compress.NewCodec(compress.Config{
-			Level:   cfg.CompressLevel,
-			MinSize: cfg.MinCompress,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidConfig, err)
-		}
-	}
-	if kc == nil && comp == nil {
+	if kc == nil {
 		return nil, nil
 	}
-	return &encState{kc: kc, comp: comp}, nil
+	return &encState{kc: kc}, nil
 }
 
 // newOwner returns a random worker identity so two stores in one process contend
@@ -884,7 +841,7 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 	if err != nil {
 		return err
 	}
-	next := &encState{kc: kc, comp: s.enc.comp}
+	next := &encState{kc: kc}
 
 	err = s.update(ctx, func(tx *bolt.Tx) error {
 		b, err := s.rootBucket(tx, false)

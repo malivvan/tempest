@@ -29,9 +29,8 @@ separate `docs/` tree.
 | `.../store/queues` | Durable job and lease registry: named periodic jobs whose schedule, last run and next due instant persist, and an exclusive lease so exactly one worker runs a due job. The store holds state only; handlers are bound per process by `Register`. |
 | `.../store/object` | Independent flat object store with buckets, path containment and atomic `Put`; works without the fstree store and migrates file-backed blobs explicitly. |
 | `.../backup` | Content-addressed incremental snapshots, restore, retention and scheduling over an `ObjectStore`; manifests are hashed and verified before restore, and snapshot ids are time-sortable ULIDs generated in the package. The scheduler can be queue-backed (`Scheduler.Queue`), which makes the schedule durable and lets several processes run each interval exactly once. |
-| `.../internal/compress` | The Zstandard value codec: pooled encoder/decoder and the self-describing `ZCMP` envelope. Not public API. |
 | `.../fsutil` | The whole-object file-system abstraction behind fstree, its snapshots/walk helpers and the remote content targets, including the optional-capability interfaces a backend may implement. Public on purpose, so a caller implementing a content backend builds against the same types. |
-| `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, the Zstandard codec (`zstd`), shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, the SLIP-0010/0021 derivations and CPU feature detection. Not public API. |
+| `.../internal/...` | The module-private core: the root bucket registry, the ownership scope, shared bbolt helpers, AEAD primitives, Argon2id/BLAKE2b, the SLIP-0010/0021 derivations and CPU feature detection. Not public API. |
 
 The stores are independent. The root package is a convenience composition,
 not a required layer: each store can be opened directly with a caller-owned
@@ -41,7 +40,7 @@ not a required layer: each store can be opened directly with a caller-owned
 is opened over the shared handle. Any other package goes flat at the repository
 root when it is part of the public API (`fsutil`
 for the file-system abstraction), or under `internal/` when it is not
-(`internal`, `internal/compress`, `internal/tpm` and `internal/crypto` with its
+(`internal`, `internal/tpm` and `internal/crypto` with its
 `slip10`, `slip21`, `bip39` and `blake2b` sub-packages). Do not nest a helper
 inside `store/` again.
 
@@ -466,7 +465,7 @@ Inside the configured root (`internal.EVENTS`), one bucket per named stream:
 - `Append` allocates the sequence inside the write transaction, so concurrent
   appends are gap-free and a rollback leaves neither an entry nor a hole.
   `WithTransaction` binds the store to a caller-owned transaction (outbox).
-- A frame is compressed then sealed like any other value; the CRC is computed on
+- A frame is sealed like any other value; the CRC is computed on
   the plaintext payload, so a plaintext store still detects a torn frame.
   `VerifyAll` re-reads every frame and `RotateAll` re-keys frames and canary.
 - `Read`/`Range` return `ErrTrimmed` below the watermark; `Trim` drops a prefix;
@@ -532,9 +531,9 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
   reader never mistakes a chunked object for an empty one.
 - Records are sealed when value encryption is enabled; keys stay readable.
 - Outsourced content is sealed before it reaches a target, in a self-describing
-  envelope `CENC | version(1) | nonce || ciphertext || tag`. Like `ZCMP`, the
-  marker is read per value, so content written before the store sealed its
-  content still reads as the bytes the target received and a rotation seals it.
+  envelope `CENC | version(1) | nonce || ciphertext || tag`. The marker is read
+  per value, so content written before the store sealed its content still reads
+  as the bytes the target received and a rotation seals it.
   An unknown envelope version fails with `ErrWrongMode`, and sealed content
   opened by a store without a key fails the same way. A plaintext store (no key)
   writes content verbatim.
@@ -648,8 +647,7 @@ serialization opportunities:
   the 8-byte raft index/stable-store values. Their byte order is the lookup or
   range contract, so replacing them with a schema codec would break ordering.
 - **Security framing.** `store/system/header.go`, the `DENC`/`FENC`/`TENC`/
-  `VENC` markers, the `CENC` content envelope and the `ZCMP` compression
-  envelope. These are versioned, authenticated layouts where every byte is
+  `VENC` markers and the `CENC` content envelope. These are versioned, authenticated layouts where every byte is
   checked by an existing invariant.
 - **Single fixed-width values.** A non-block series point is exactly one
   big-endian float64 under an ordered timestamp key; the fixed width is what
@@ -664,29 +662,7 @@ byte order matches their numeric order, and encodes `time.Time` as UnixNano, so
 `Range` keeps working whatever serializer a caller registers. A typed nil
 pointer encodes as an absent key.
 
-### Compression and deduplication
-
-Every sub-store can compress the values it writes. The codec lives in
-`internal/compress` and is shared by all stores.
-
-- **Envelope.** A compressed value is `ZCMP` magic, version 1, mode `0x01` (zstd),
-  two reserved bytes, the big-endian original length and a zstd frame, in a
-  16-byte header. Values that do not shrink are stored raw. `compress.Decode`
-  passes a value through unless the magic is present, so the read path never
-  depends on the reader's configuration. An unsupported version/mode or decoded
-  length mismatch fails with `compress.ErrUnsupportedVersion`/`ErrCorrupt`.
-- **Order.** Writers run `marshal → compress → seal`; readers run
-  `open → decompress → unmarshal`. Never compress ciphertext. Keys, index
-  values, deterministic SIV names, auto-increment counters, metadata markers and
-  the canaries are never compressed.
-- **Where the codec lives.** Each store's `encState` carries an immutable
-  `*compress.Codec` (nil when compression is off). A state may exist for
-  compression alone, so every `seal`/`open` helper checks `e.encrypted()`
-  (`kc != nil`) rather than `e != nil`; marker/canary logic uses the same
-  predicate. Rotation copies the codec into the next state.
-- **Config.** `Config.Compress`, `Config.CompressLevel` and `Config.MinCompress`
-  in every store; the root exposes `Options.Compression{Enable, Level, MinSize}`.
-  Compression is write-time only and may be toggled between opens.
+### Deduplication
 
 Deduplication is opt-in, content-addressed (SHA-256 of the plaintext) and gated
 by the store's marker:
@@ -708,8 +684,8 @@ by the store's marker:
 - `object` (`Config.Dedup`, root `Options.Dedup.Objects`) stores content under
   `__blobs__/<sha256>` with counts in `__blobs_refs__/<sha256>`; the record
   keeps only `{SHA256, Size}`. The mode byte records the layout.
-- Records, series, vectors, search and graphs get compression only: their values
-  are small and heterogeneous, and refcounting would cost more than it saves.
+- Records, series, vectors, search and graphs support neither: their values are
+  small and heterogeneous, and refcounting would cost more than it saves.
 
 ### Transactions and concurrency
 
@@ -849,9 +825,13 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
   not import directly. This is a deliberate break; do not reintroduce the old
   strings.
 - Encryption markers are versioned (`DENC`, `FENC`, `TENC`, `VENC`), and the
-  sealed canary binds the mode flags. Compression is self-describing and does
-  **not** bump any format or marker; dedup appends a flag to the existing
+  sealed canary binds the mode flags. Dedup appends a flag to the existing
   `FENC` marker and the object mode byte and must fail closed on mismatch.
+- Value compression was removed together with `internal/compress`. A value
+  written with `Config.Compress` carries a `ZCMP` envelope this build no longer
+  decodes, and compression never bumped a marker of its own, so nothing fails
+  closed for it: export such a store with a build that still has compression
+  before upgrading, or rewrite the data.
 - Vector schema fingerprints detect a reordered or otherwise incompatible
   point codec.
 - There is no plaintext ↔ encrypted in-place migration; use `Export`/`Import`

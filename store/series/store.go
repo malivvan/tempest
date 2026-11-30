@@ -227,7 +227,7 @@ func (s *Store) encryptsValues() bool {
 	if enc == nil {
 		return false
 	}
-	return (enc.encValues && enc.encrypted()) || enc.comp != nil
+	return enc.encValues && enc.encrypted()
 }
 
 // blockDuration returns the configured encryption time-block width, or zero

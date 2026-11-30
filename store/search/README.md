@@ -246,14 +246,6 @@ for _, hit := range hits {
 }
 ```
 
-## Compression
-
-`Config.Compress` Zstd-compresses documents, posting lists and index metadata
-before sealing; `CompressLevel` and `MinCompress` tune it. Term keys (plaintext
-or deterministic SIV) are never compressed. Reads auto-detect the envelope, so a
-compressed index stays readable with `Compress` disabled, and import/rotation
-preserve the setting.
-
 ## Errors and format
 
 - The on-disk format version is `search.FormatVersion` (1). Expiry, a

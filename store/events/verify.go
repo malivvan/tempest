@@ -67,7 +67,7 @@ func (s *Store) RotateAll(ctx context.Context, newKey []byte) error {
 	if err != nil {
 		return err
 	}
-	next := &encState{kc: keychain, comp: s.enc.comp}
+	next := &encState{kc: keychain}
 
 	if err := s.update(ctx, func(tx *bolt.Tx) error {
 		root := s.rootBucket(tx)

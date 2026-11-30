@@ -48,7 +48,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -99,18 +98,6 @@ type Config struct {
 	// EncryptValues seals node, edge and version records.
 	EncryptValues bool
 
-	// Compress Zstd-compresses node, edge and version records on the plaintext
-	// side of encryption. It is a write-time preference: reads auto-detect the
-	// envelope, so a store written compressed stays readable with Compress
-	// disabled. It does not require encryption.
-	Compress bool
-
-	// CompressLevel selects the Zstandard level (0 selects the default).
-	CompressLevel int
-
-	// MinCompress skips compressing values smaller than this many bytes.
-	MinCompress int
-
 	// Ledger, when non-nil, receives one entry per committed graph record write.
 	Ledger ledger.Sink
 
@@ -120,12 +107,11 @@ type Config struct {
 
 // encState holds the resolved encryption settings.
 type encState struct {
-	kc   *crypto.Keychain
-	comp *compress.Codec
+	kc *crypto.Keychain
 }
 
-// encrypted reports whether a real cipher is configured. A state can exist for
-// compression alone, with no keychain.
+// encrypted reports whether a real cipher is configured. A state exists only
+// when one is, so a nil state means the store is plaintext.
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
 
 // Store manages named graphs backed by a caller-owned bbolt database.
@@ -193,20 +179,10 @@ func open(ctx context.Context, bdb *bolt.DB, cfg Config, readOnly bool) (*Store,
 }
 
 func resolveEnc(cfg Config) (*encState, error) {
-	if !cfg.EncryptValues && !cfg.Compress {
+	if !cfg.EncryptValues {
 		return nil, nil
 	}
 	state := &encState{}
-	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
-		if err != nil {
-			return nil, err
-		}
-		state.comp = codec
-	}
-	if !cfg.EncryptValues {
-		return state, nil
-	}
 	key, err := crypto.ResolveKey(cfg.Secret)
 	if err != nil {
 		return nil, err
@@ -514,35 +490,23 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 	return nil
 }
 
-// seal compresses plain when compression is enabled, then seals it when value
-// encryption is enabled. The canary is sealed directly with the keychain and is
-// never compressed.
+// seal seals plain when value encryption is enabled. The canary is sealed
+// directly with the keychain.
 func (s *Store) seal(plain []byte) ([]byte, error) {
 	enc := s.encState()
-	if enc != nil && enc.comp != nil {
-		var err error
-		if plain, err = enc.comp.Encode(nil, plain); err != nil {
-			return nil, err
-		}
-	}
 	if !enc.encrypted() {
 		return plain, nil
 	}
 	return enc.kc.Seal(plain)
 }
 
-// openValue opens raw when value encryption is enabled and always decodes a
-// compressed envelope.
+// openValue opens raw when value encryption is enabled.
 func (s *Store) openValue(raw []byte) ([]byte, error) {
 	enc := s.encState()
 	if !enc.encrypted() {
-		return compress.Decode(nil, raw)
+		return raw, nil
 	}
-	plain, err := enc.kc.Open(raw)
-	if err != nil {
-		return nil, err
-	}
-	return compress.Decode(nil, plain)
+	return enc.kc.Open(raw)
 }
 
 // Open opens or creates the named graph and returns the graph API value.

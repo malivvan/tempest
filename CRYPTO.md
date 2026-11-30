@@ -28,7 +28,7 @@ through their `Config` values; they never derive keys themselves.
 12. [Ledger signing](#ledger-signing)
 13. [Rotation](#rotation)
 14. [Backups, restore and export](#backups-restore-and-export)
-15. [Compression and deduplication](#compression-and-deduplication)
+15. [Deduplication](#deduplication)
 16. [Key material lifecycle](#key-material-lifecycle)
 17. [Threat model](#threat-model)
 18. [Primitive inventory](#primitive-inventory)
@@ -47,7 +47,6 @@ through their `Config` values; they never derive keys themselves.
 | SIV key derivation | HKDF-SHA256 | 64-byte output | `internal/crypto.DeriveSIV` |
 | Signing | Ed25519 | 32-byte public key, 64-byte private key, 64-byte signature | ledger events |
 | Hashing | SHA-256 | 32-byte digest | chain, field key, KeyID, dedup |
-| Compression | Zstandard | self-describing `ZCMP` envelope | `internal/compress` |
 
 XChaCha20-Poly1305 comes from `golang.org/x/crypto/chacha20poly1305` (pure Go,
 CGO-free). Argon2id, BLAKE2b, SLIP-0010 and SLIP-0021 are vendored in
@@ -433,8 +432,6 @@ magic(4) | version(1) | cipher(1) | flags(1) | [extra(8, LE)] | sealed canary
   persisted mode matches. Flipping a flag or changing the mode invalidates the
   canary.
 
-Compression is self-describing and **does not** bump the marker or any format.
-
 ## Field-level policies
 
 `record.Config.Fields` applies a per-field policy at the serializer seam:
@@ -616,21 +613,7 @@ rotate through sub-stores opened with caller-managed keys.
   import with the destination's schema keys. The export container is
   `tempest-export` version 1 and carries checksums, not secrets.
 
-## Compression and deduplication
-
-Compression is applied on the **plaintext side of encryption**:
-
-```text
-write: marshal → compress → seal
-read:  open → decompress → unmarshal
-```
-
-A compressed value is a self-describing `ZCMP` envelope: magic `ZCMP`,
-version 1, mode `0x01` (zstd), two reserved bytes, an 8-byte original length and
-a zstd frame, in a 16-byte header. Values that do not shrink are stored raw.
-The read path always auto-detects the envelope, so compression can be toggled
-between opens without a format bump. Never compress ciphertext; keys, index
-values, deterministic names, counters and markers are never compressed.
+## Deduplication
 
 Deduplication is opt-in and content-addressed with **SHA-256 of the plaintext**:
 
@@ -723,4 +706,3 @@ new signing identity and keeps old events verifiable through
 | Ledger chain | SHA-256 | — | genesis `tempest/ledger/v1/genesis` |
 | Backup KeyID | SHA-256 | backup key | hex digest, never the key |
 | Content dedup | SHA-256 | — | plaintext content hash |
-| Compression | Zstandard | — | `ZCMP` envelope, not encryption |

@@ -3,7 +3,6 @@ package fstree
 import (
 	"fmt"
 
-	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -39,19 +38,6 @@ type Config struct {
 	// ChunkSize enables chunked content encryption with chunks of this many
 	// plaintext bytes. A positive value implies EncryptContent.
 	ChunkSize int
-
-	// Compress Zstd-compresses file content and symlink targets on the
-	// plaintext side of encryption. It is a write-time preference: reads
-	// auto-detect the envelope, so a filesystem written compressed stays
-	// readable with Compress disabled. It works with or without encryption and
-	// with whole-blob or chunked content.
-	Compress bool
-
-	// CompressLevel selects the Zstandard level (0 selects the default).
-	CompressLevel int
-
-	// MinCompress skips compressing content smaller than this many bytes.
-	MinCompress int
 
 	// Dedup stores chunk content by its plaintext SHA-256, so identical chunks
 	// (within a file, across files and across file systems of one store) are
@@ -104,13 +90,12 @@ type encState struct {
 	encContent  bool
 	encMetadata bool
 	chunkSize   int
-	comp        *compress.Codec
 	// dedup stores chunks content-addressed and reference-counted.
 	dedup bool
 }
 
-// encrypted reports whether a real cipher is configured. A state can exist for
-// compression alone, with no keychain.
+// encrypted reports whether a real cipher is configured. A state exists only
+// when one is, so a nil state means the store is plaintext.
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
 
 func (e *encState) enabled() bool {
@@ -146,12 +131,6 @@ func (e *encState) openMetadata(raw []byte) ([]byte, error) {
 }
 
 func (e *encState) sealContent(plain []byte) ([]byte, error) {
-	if e != nil && e.comp != nil {
-		var err error
-		if plain, err = e.comp.Encode(nil, plain); err != nil {
-			return nil, err
-		}
-	}
 	if e == nil || !e.encContent || !e.encrypted() {
 		return plain, nil
 	}
@@ -160,13 +139,9 @@ func (e *encState) sealContent(plain []byte) ([]byte, error) {
 
 func (e *encState) openContent(raw []byte) ([]byte, error) {
 	if e == nil || !e.encContent || !e.encrypted() {
-		return compress.Decode(nil, raw)
+		return raw, nil
 	}
-	plain, err := e.open(raw)
-	if err != nil {
-		return nil, err
-	}
-	return compress.Decode(nil, plain)
+	return e.open(raw)
 }
 
 // Marker constants. The marker lives (unencrypted) in each filesystem's state
@@ -275,23 +250,13 @@ func (e *encState) verifyCanary(canary []byte, m marker) error {
 const DefaultChunkSize = 64 * 1024
 
 func resolveConfig(cfg Config) (*encState, error) {
-	if !cfg.encryptionEnabled() && !cfg.Compress {
+	if !cfg.encryptionEnabled() {
 		return nil, nil
 	}
 	if cfg.ChunkSize < 0 {
 		return nil, fmt.Errorf("%w: chunk size cannot be negative", ErrInvalidConfig)
 	}
 	state := &encState{}
-	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
-		if err != nil {
-			return nil, err
-		}
-		state.comp = codec
-	}
-	if !cfg.encryptionEnabled() {
-		return state, nil
-	}
 	chunkSize := cfg.ChunkSize
 	if cfg.Dedup && chunkSize == 0 {
 		chunkSize = DefaultChunkSize

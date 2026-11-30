@@ -24,7 +24,7 @@ func (s *Store) withKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &encState{kc: kc, comp: cur.comp}, nil
+	return &encState{kc: kc}, nil
 }
 
 // withRotationKey keeps the previous key available for decryption, so the
@@ -41,7 +41,7 @@ func (s *Store) withRotationKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &encState{kc: kc, comp: cur.comp}, nil
+	return &encState{kc: kc}, nil
 }
 
 // adoptEnc installs next as the encryption state of the store.
@@ -274,7 +274,7 @@ func (r *rotation) bucket(tx *bolt.Tx, name string) error {
 			return nil
 		}
 		if content, ok := r.content[contentRecordKey{bucket: name, key: string(k)}]; ok {
-			plain, err = patchContent(plain, content, r.old)
+			plain, err = patchContent(plain, content)
 			if err != nil {
 				return fmt.Errorf("object: bucket %q: rewrite %q: %w", name, k, err)
 			}

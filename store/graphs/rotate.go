@@ -23,7 +23,7 @@ func (s *Store) withKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &encState{kc: kc, comp: cur.comp}, nil
+	return &encState{kc: kc}, nil
 }
 
 // withRotationKey keeps the previous key available for decryption, so the
@@ -40,7 +40,7 @@ func (s *Store) withRotationKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &encState{kc: kc, comp: cur.comp}, nil
+	return &encState{kc: kc}, nil
 }
 
 // adoptEnc installs next as the encryption state of the store.

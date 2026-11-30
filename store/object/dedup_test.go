@@ -177,7 +177,6 @@ func TestObjectDedupRotationAndVerification(t *testing.T) {
 		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        oldKey,
 		EncryptValues: true,
-		Compress:      true,
 		Dedup:         true,
 	})
 	require.NoError(t, err)

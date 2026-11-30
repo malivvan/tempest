@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/malivvan/tempest/internal/compress"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -195,25 +194,12 @@ func (s *Store) contentRewrite(rekeys []contentRekey) map[contentRecordKey]strin
 	return out
 }
 
-// patchContent rewrites the Content field of a record plaintext. The value is
-// passed through the store's compression envelope, so the rotation keeps the
-// on-disk shape of a compressed record.
-func patchContent(plain []byte, content string, old *encState) ([]byte, error) {
-	raw, err := compress.Decode(nil, plain)
-	if err != nil {
-		return nil, err
-	}
+// patchContent rewrites the Content field of a record plaintext.
+func patchContent(plain []byte, content string) ([]byte, error) {
 	var rec record
-	if err := decodeRecord(raw, &rec); err != nil {
+	if err := decodeRecord(plain, &rec); err != nil {
 		return nil, fmt.Errorf("%w: decode record: %v", ErrIncompatibleVersion, err)
 	}
 	rec.Content = content
-	patch, err := encodeRecord(rec)
-	if err != nil {
-		return nil, err
-	}
-	if old != nil && old.comp != nil {
-		return old.comp.Encode(nil, patch)
-	}
-	return patch, nil
+	return encodeRecord(rec)
 }

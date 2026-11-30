@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -56,18 +55,6 @@ type Config struct {
 	// indexes. A store without policies is byte-identical to one written before
 	// the option existed. See FieldPolicy and WithFieldPolicy.
 	Fields map[string]FieldPolicy
-
-	// Compress Zstd-compresses record values and key/value values on the
-	// plaintext side of encryption. It is a write-time preference: reads
-	// auto-detect the envelope, so a store written compressed stays readable
-	// with Compress disabled. It does not require encryption.
-	Compress bool
-
-	// CompressLevel selects the Zstandard level (0 selects the default).
-	CompressLevel int
-
-	// MinCompress skips compressing values smaller than this many bytes.
-	MinCompress int
 
 	// Expiry enables per-record expiry metadata and default read-time
 	// exclusion of expired records. Opening a store that already carries the
@@ -167,14 +154,10 @@ type encState struct {
 	// sivs holds the per-domain deterministic name ciphers, derived from the
 	// primary key. Read-only after construction.
 	sivs map[string]*crypto.SIVNameCipher
-
-	// comp compresses values before sealing and is nil when compression is off.
-	// It is immutable and shared across rotation states.
-	comp *compress.Codec
 }
 
-// encrypted reports whether a real cipher is configured. A state can exist for
-// compression alone, with no keychain.
+// encrypted reports whether a real cipher is configured. A state exists only
+// when one is, so a nil state means the store is plaintext.
 func (e *encState) encrypted() bool {
 	return e != nil && e.kc != nil
 }
@@ -195,32 +178,20 @@ func (e *encState) open(raw []byte) ([]byte, error) {
 	return e.kc.Open(raw)
 }
 
-// sealValues compresses a marshaled value when compression is enabled, then
-// seals it when EncryptValues is enabled.
+// sealValues seals a marshaled value when EncryptValues is enabled.
 func (e *encState) sealValues(plain []byte) ([]byte, error) {
-	if e != nil && e.comp != nil {
-		var err error
-		if plain, err = e.comp.Encode(nil, plain); err != nil {
-			return nil, err
-		}
-	}
 	if e == nil || !e.encValues || !e.encrypted() {
 		return plain, nil
 	}
 	return e.seal(plain)
 }
 
-// openValues reverses sealValues. The compressed envelope is detected and
-// decoded even when this store was opened with compression disabled.
+// openValues reverses sealValues.
 func (e *encState) openValues(raw []byte) ([]byte, error) {
 	if e == nil || !e.encValues || !e.encrypted() {
-		return compress.Decode(nil, raw)
+		return raw, nil
 	}
-	plain, err := e.open(raw)
-	if err != nil {
-		return nil, err
-	}
-	return compress.Decode(nil, plain)
+	return e.open(raw)
 }
 
 // sealMetadata seals a metadata blob when EncryptMetadata is enabled.
@@ -471,23 +442,11 @@ func (n *node) hasUserData(ctx context.Context) (bool, error) {
 // resolveConfig turns a Config into an encryption state. It returns nil for a
 // zero Config and for a Config that enables no encryption feature.
 func resolveConfig(cfg Config) (*encState, error) {
-	if !cfg.encryptionEnabled() && !cfg.Compress {
+	if !cfg.encryptionEnabled() {
 		return nil, nil
 	}
 
 	state := &encState{}
-
-	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
-		if err != nil {
-			return nil, err
-		}
-		state.comp = codec
-	}
-
-	if !cfg.encryptionEnabled() {
-		return state, nil
-	}
 
 	key, err := crypto.ResolveKey(cfg.Secret)
 	if err != nil {

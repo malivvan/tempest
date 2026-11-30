@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -44,18 +43,6 @@ type Config struct {
 	// EncryptSeriesNames encrypts series bucket and metadata names with
 	// deterministic AES-SIV.
 	EncryptSeriesNames bool
-
-	// Compress Zstd-compresses point values, block payloads and series metadata
-	// on the plaintext side of encryption. It is a write-time preference: reads
-	// auto-detect the envelope, so a store written compressed stays readable
-	// with Compress disabled. It does not require encryption.
-	Compress bool
-
-	// CompressLevel selects the Zstandard level (0 selects the default).
-	CompressLevel int
-
-	// MinCompress skips compressing values smaller than this many bytes.
-	MinCompress int
 
 	// BlockDuration groups points into encrypted time blocks of this width in
 	// nanoseconds. It must be non-negative; zero disables block mode.
@@ -129,59 +116,36 @@ type encState struct {
 	blockDur  int64
 	siv       *crypto.SIVNameCipher
 	sivInfo   string
-	comp      *compress.Codec
 }
 
-// encrypted reports whether a real cipher is configured. A state can exist for
-// compression alone, with no keychain.
+// encrypted reports whether a real cipher is configured. A state exists only
+// when one is, so a nil state means the store is plaintext.
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
 
-// seal compresses plain when compression is enabled, then encrypts it when a
-// cipher is configured.
+// seal encrypts plain when a cipher is configured.
 func (e *encState) seal(plain []byte) ([]byte, error) {
-	if e != nil && e.comp != nil {
-		var err error
-		if plain, err = e.comp.Encode(nil, plain); err != nil {
-			return nil, err
-		}
-	}
 	if !e.encrypted() {
 		return plain, nil
 	}
 	return e.kc.Seal(plain)
 }
 
-// open decrypts raw, trying the primary key and then any rotation fallbacks,
-// and decodes a compressed envelope when present.
+// open decrypts raw, trying the primary key and then any rotation fallbacks.
 func (e *encState) open(raw []byte) ([]byte, error) {
 	if !e.encrypted() {
-		return compress.Decode(nil, raw)
+		return raw, nil
 	}
-	plain, err := e.kc.Open(raw)
-	if err != nil {
-		return nil, err
-	}
-	return compress.Decode(nil, plain)
+	return e.kc.Open(raw)
 }
 
 func resolveConfig(cfg Config) (*encState, error) {
-	if !cfg.encryptionEnabled() && !cfg.Compress {
+	if !cfg.encryptionEnabled() {
 		return nil, nil
 	}
 	if cfg.BlockDuration < 0 {
 		return nil, fmt.Errorf("%w: block duration cannot be negative", ErrInvalidConfig)
 	}
 	state := &encState{}
-	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
-		if err != nil {
-			return nil, err
-		}
-		state.comp = codec
-	}
-	if !cfg.encryptionEnabled() {
-		return state, nil
-	}
 
 	key, err := crypto.ResolveKey(cfg.Secret)
 	if err != nil {

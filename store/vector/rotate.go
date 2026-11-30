@@ -29,7 +29,6 @@ func (s *Store) withRotationKey(newKey []byte) (*encState, error) {
 		encIDs:    cur.encIDs,
 		encNames:  cur.encNames,
 		sivs:      cur.sivs,
-		comp:      cur.comp,
 	}, nil
 }
 
@@ -53,7 +52,6 @@ func (s *Store) withKey(newKey []byte) (*encState, error) {
 	if err != nil {
 		return nil, err
 	}
-	next.comp = cur.comp
 	return next, nil
 }
 

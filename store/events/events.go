@@ -19,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	bolt "go.etcd.io/bbolt"
@@ -102,11 +101,6 @@ type Config struct {
 	// EncryptValues seals entry frames and the canary.
 	EncryptValues bool
 
-	// Compress Zstd-compresses frames on the plaintext side of encryption.
-	Compress      bool
-	CompressLevel int
-	MinCompress   int
-
 	// Ledger, when non-nil, receives one sink entry per appended frame.
 	Ledger LedgerSink
 
@@ -121,8 +115,7 @@ type LedgerSink interface {
 }
 
 type encState struct {
-	kc   *crypto.Keychain
-	comp *compress.Codec
+	kc *crypto.Keychain
 }
 
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
@@ -170,19 +163,12 @@ func Open(ctx context.Context, db *bolt.DB, cfg Config) (*Store, error) {
 	}, nil
 }
 
-// resolveEnc builds the encryption and compression state.
+// resolveEnc builds the encryption state.
 func resolveEnc(cfg Config) (*encState, error) {
-	if !cfg.EncryptValues && !cfg.Compress {
+	if !cfg.EncryptValues {
 		return nil, nil
 	}
 	state := &encState{}
-	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
-		if err != nil {
-			return nil, err
-		}
-		state.comp = codec
-	}
 	if cfg.EncryptValues {
 		keychain, err := crypto.NewKeychain(append([][]byte{cfg.Secret}, cfg.SecretFallbacks...))
 		if err != nil {
@@ -367,48 +353,23 @@ func validateName(name string) error {
 // seal compresses and encrypts a frame with the store's current state.
 func (s *Store) seal(plain []byte) ([]byte, error) { return s.enc.seal(plain) }
 
-// open decrypts and decompresses a frame with the store's current state.
+// open decrypts a frame with the store's current state.
 func (s *Store) open(raw []byte) ([]byte, error) { return s.enc.open(raw) }
 
-// seal compresses then encrypts with this state's codec and keychain.
+// seal encrypts with this state's keychain.
 func (e *encState) seal(plain []byte) ([]byte, error) {
-	if e == nil {
+	if e == nil || e.kc == nil {
 		return plain, nil
 	}
-	if e.comp != nil {
-		encoded, err := e.comp.Encode(nil, plain)
-		if err != nil {
-			return nil, err
-		}
-		plain = encoded
-	}
-	if e.kc != nil {
-		return e.kc.Seal(plain)
-	}
-	return plain, nil
+	return e.kc.Seal(plain)
 }
 
-// open decrypts then decompresses with this state's keychain and codec.
+// open decrypts with this state's keychain.
 func (e *encState) open(raw []byte) ([]byte, error) {
-	if e == nil {
+	if e == nil || e.kc == nil {
 		return raw, nil
 	}
-	plain := raw
-	if e.kc != nil {
-		opened, err := e.kc.Open(raw)
-		if err != nil {
-			return nil, err
-		}
-		plain = opened
-	}
-	if e.comp != nil {
-		decoded, err := e.comp.Decode(nil, plain)
-		if err != nil {
-			return nil, err
-		}
-		plain = decoded
-	}
-	return plain, nil
+	return e.kc.Open(raw)
 }
 
 // Stream is one named append-only event stream.

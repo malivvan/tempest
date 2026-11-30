@@ -3,7 +3,6 @@ package vector
 import (
 	"fmt"
 
-	"github.com/malivvan/tempest/internal/compress"
 	"github.com/malivvan/tempest/internal/crypto"
 	"github.com/malivvan/tempest/metrics"
 	"github.com/malivvan/tempest/store/ledger"
@@ -55,18 +54,6 @@ type Config struct {
 	// EncryptCollectionNames deterministically encrypts collection bucket and
 	// metadata names with AES-SIV. Listing still returns the original names.
 	EncryptCollectionNames bool
-
-	// Compress Zstd-compresses point blobs and collection metadata on the
-	// plaintext side of encryption. It is a write-time preference: reads
-	// auto-detect the envelope, so a store written compressed stays readable
-	// with Compress disabled. It does not require encryption.
-	Compress bool
-
-	// CompressLevel selects the Zstandard level (0 selects the default).
-	CompressLevel int
-
-	// MinCompress skips compressing values smaller than this many bytes.
-	MinCompress int
 
 	// Ledger, when non-nil, receives an entry for every committed write.
 	Ledger ledger.Sink
@@ -144,14 +131,10 @@ type encState struct {
 	// sivs holds the per-domain deterministic name ciphers derived from the
 	// primary key. Read-only after construction.
 	sivs map[string]*crypto.SIVNameCipher
-
-	// comp compresses point blobs and metadata before sealing; nil when
-	// compression is off. Immutable and shared across rotation states.
-	comp *compress.Codec
 }
 
-// encrypted reports whether a real cipher is configured. A state can exist for
-// compression alone, with no keychain.
+// encrypted reports whether a real cipher is configured. A state exists only
+// when one is, so a nil state means the store is plaintext.
 func (e *encState) encrypted() bool { return e != nil && e.kc != nil }
 
 // seal encrypts plain with the primary engine, prefixing a fresh random nonce.
@@ -170,31 +153,21 @@ func (e *encState) open(raw []byte) ([]byte, error) {
 	return e.kc.Open(raw)
 }
 
-// sealPoints compresses a point blob or collection metadata when compression
-// is enabled, then seals it when EncryptPoints is enabled.
+// sealPoints seals a point blob or collection metadata when EncryptPoints is
+// enabled.
 func (e *encState) sealPoints(plain []byte) ([]byte, error) {
-	if e != nil && e.comp != nil {
-		var err error
-		if plain, err = e.comp.Encode(nil, plain); err != nil {
-			return nil, err
-		}
-	}
 	if e == nil || !e.encPoints || !e.encrypted() {
 		return plain, nil
 	}
 	return e.seal(plain)
 }
 
-// openPoints reverses sealPoints and always decodes a compressed envelope.
+// openPoints reverses sealPoints.
 func (e *encState) openPoints(raw []byte) ([]byte, error) {
 	if e == nil || !e.encPoints || !e.encrypted() {
-		return compress.Decode(nil, raw)
+		return raw, nil
 	}
-	plain, err := e.open(raw)
-	if err != nil {
-		return nil, err
-	}
-	return compress.Decode(nil, plain)
+	return e.open(raw)
 }
 
 // sealName deterministically encrypts a point ID or collection name for the
@@ -437,21 +410,11 @@ func (s *Store) metaBucketForRead() ([]string, error) {
 // resolveConfig turns a Config into an encryption state. It returns nil for a
 // zero Config and for a Config that enables no encryption feature.
 func resolveConfig(cfg Config) (*encState, error) {
-	if !cfg.encryptionEnabled() && !cfg.Compress {
+	if !cfg.encryptionEnabled() {
 		return nil, nil
 	}
 
 	state := &encState{}
-	if cfg.Compress {
-		codec, err := compress.NewCodec(compress.Config{Level: cfg.CompressLevel, MinSize: cfg.MinCompress})
-		if err != nil {
-			return nil, err
-		}
-		state.comp = codec
-	}
-	if !cfg.encryptionEnabled() {
-		return state, nil
-	}
 
 	key, err := crypto.ResolveKey(cfg.Secret)
 	if err != nil {

@@ -168,12 +168,7 @@ store, err := object.Open(ctx, bdb, object.Config{
   Outsourcing is rejected together with dedup and with ownership scope for now,
   and a rotation re-keys the objects with the records.
 
-## Compression and deduplication
-
-`Config.Compress` Zstd-compresses the whole object record (content plus its
-size/ETag metadata) before sealing; `CompressLevel` and `MinCompress` tune it.
-Reads auto-detect the envelope, so the setting may change between opens, and
-rotation preserves the data.
+## Deduplication
 
 `Config.Dedup` stores content once by SHA-256 and reference-counts it: blobs live
 under `__blobs__`, counts under `__blobs_refs__`, and a record keeps only

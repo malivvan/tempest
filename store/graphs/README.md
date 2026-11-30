@@ -165,14 +165,6 @@ constructor:
   edges, not the closed bitemporal version history. Use `Copy` or
   `Copy` for in-process history migration.
 
-## Compression
-
-`Config.Compress` Zstd-compresses node, edge and version records before sealing;
-`CompressLevel` and `MinCompress` tune it. Keys and the canary are never
-compressed (the canary is sealed directly with the keychain). Reads auto-detect
-the envelope, so the setting may change between opens, and rotation carries the
-codec.
-
 ## Property indexes
 
 `FindNodesByProperty` and `RangeNodesByProperty` answer over the live records.
