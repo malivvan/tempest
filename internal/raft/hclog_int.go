@@ -19,7 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/malivvan/tempest/internal/termcolor"
+	"github.com/malivvan/tempest/internal/color"
 )
 
 // TimeFormat is the time format to use for plain (non-JSON) output.
@@ -42,16 +42,16 @@ var (
 		Error: "[ERROR]",
 	}
 
-	_levelToColor = map[Level]termcolor.Code{
-		Debug: termcolor.FgHiWhite,
-		Trace: termcolor.FgHiGreen,
-		Info:  termcolor.FgHiBlue,
-		Warn:  termcolor.FgHiYellow,
-		Error: termcolor.FgHiRed,
+	_levelToColor = map[Level]color.Code{
+		Debug: color.FgHiWhite,
+		Trace: color.FgHiGreen,
+		Info:  color.FgHiBlue,
+		Warn:  color.FgHiYellow,
+		Error: color.FgHiRed,
 	}
 
-	faintBoldColor                 = termcolor.Join(termcolor.Faint, termcolor.Bold)
-	faintColor                     = termcolor.Faint
+	faintBoldColor                 = color.Join(color.Faint, color.Bold)
+	faintColor                     = color.Faint
 	faintMultiLinePrefix           string
 	faintFieldSeparator            string
 	faintFieldSeparatorWithNewLine string

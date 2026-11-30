@@ -4,7 +4,7 @@
 //go:build windows
 // +build windows
 
-package termcolor
+package color
 
 import (
 	"io"
@@ -17,7 +17,7 @@ import (
 // them.
 //
 // This replaces github.com/mattn/go-colorable for the case the logger needs: a
-// Windows console understands the codes termcolor emits once
+// Windows console understands the codes color emits once
 // ENABLE_VIRTUAL_TERMINAL_PROCESSING is switched on, so the writer needs no
 // translating wrapper. A redirected handle, or a console too old to support
 // virtual terminal processing, reports false and the caller falls back to plain

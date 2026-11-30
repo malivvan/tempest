@@ -1,7 +1,7 @@
 // Copyright IBM Corp. 2013, 2025
 // SPDX-License-Identifier: MPL-2.0
 
-// Package termcolor renders log fields with ANSI SGR escape codes.
+// Package color renders log fields with ANSI SGR escape codes.
 //
 // It is the small slice of github.com/fatih/color that the logger in
 // internal/raft needs: a code, the styles the logger uses, and the three ways
@@ -9,7 +9,7 @@
 // writer). Deciding *whether* an output supports colour stays with the caller,
 // which owns the writer: this package never inspects the environment, so a
 // forced-colour logger and a detected terminal behave exactly as before.
-package termcolor
+package color
 
 import (
 	"fmt"

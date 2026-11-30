@@ -9,14 +9,14 @@ package raft
 import (
 	"os"
 
-	"github.com/malivvan/tempest/internal/termcolor"
+	"github.com/malivvan/tempest/internal/color"
 )
 
 // setColorization will mutate the values of this logger
 // to appropriately configure colorization options.
 //
 // A Windows console renders ANSI escape sequences once virtual terminal
-// processing is enabled, which termcolor.Enable does; the writer therefore needs
+// processing is enabled, which color.Enable does; the writer therefore needs
 // no translating wrapper. When the output is not a console, or one too old to
 // support virtual terminal processing, colour is turned off instead of writing
 // escape bytes into a file or pipe.
@@ -26,7 +26,7 @@ func (l *intLogger) setColorization(opts *LoggerOptions) {
 	}
 
 	fi, ok := l.writer.w.(*os.File)
-	if !ok || !termcolor.Enable(fi) {
+	if !ok || !color.Enable(fi) {
 		l.writer.color = ColorOff
 		l.headerColor = ColorOff
 	}

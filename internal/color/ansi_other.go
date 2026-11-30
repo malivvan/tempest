@@ -4,7 +4,7 @@
 //go:build !windows
 // +build !windows
 
-package termcolor
+package color
 
 import "io"
 
