@@ -1556,15 +1556,18 @@ func TestRaft_SnapshotRestore_PeerChange(t *testing.T) {
 	c2.fsms = append(c2.fsms, r.fsm.(*MockFSM))
 	c2.FullyConnect()
 
-	// Wait a while.
-	time.Sleep(c.propagateTimeout)
-
 	// Ensure we elect a leader, and that we replicate to our new followers.
 	c2.EnsureSame(t)
 
-	// We should have restored from the snapshot! Note that there's one
-	// index bump from the noop the leader tees up when it takes over.
-	if last := r.getLastApplied(); last != 103 {
+	// We should have restored from the snapshot, which sits at 102, and the noop
+	// the new leader tees up when it takes over should be applied on top of it.
+	// That noop only commits once a quorum has it, and the two fresh peers have to
+	// install the snapshot first, so wait for it instead of sampling the applied
+	// index once: EnsureSame is satisfied as soon as every FSM holds the restored
+	// state, which is true before the noop lands. Under emulation (the qemu matrix
+	// in CI) the two installs alone outlast the window this test used to sleep
+	// for, and the sample read the restored index of 102.
+	if last := waitForApplied(r, 103, c2.longstopTimeout); last < 103 {
 		t.Fatalf("bad last: %v", last)
 	}
 
@@ -3356,6 +3359,22 @@ func TestRaft_FollowerRemovalNoElection(t *testing.T) {
 	c.EnsureSame(t)
 	c.EnsureSamePeers(t)
 	n.Shutdown()
+}
+
+// waitForApplied waits until r reports at least index applied, and returns the
+// highest index it saw. Tests that need a particular applied index poll through
+// it rather than sleeping for a fixed window and sampling once: replication under
+// the CI's qemu matrix can take an order of magnitude longer than on the host, and
+// a sample taken too early reads the index the FSM was restored at.
+func waitForApplied(r *Raft, index uint64, timeout time.Duration) uint64 {
+	deadline := time.Now().Add(timeout)
+	for {
+		last := r.getLastApplied()
+		if last >= index || time.Now().After(deadline) {
+			return last
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func waitForState(follower *Raft, state RaftState) {
