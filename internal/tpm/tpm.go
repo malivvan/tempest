@@ -269,15 +269,23 @@ func sealTemplate(policy []byte) TPMTPublic {
 }
 
 // pcrPolicyDigest computes the policy digest the given selection produces for
-// the current PCR values, using a trial session so nothing is consumed. An empty
-// selection yields an empty policy, which seals with no PCR requirement.
+// the current PCR values. An empty selection yields an empty policy, which seals
+// with no PCR requirement.
 func pcrPolicyDigest(rw TPM, selection TPMLPCRSelection) ([]byte, error) {
 	if len(selection.PCRSelections) == 0 {
 		return nil, nil
 	}
-	session, closeSession, err := PolicySession(rw, TPMAlgSHA256, 16, Trial())
+	// This runs in a real policy session, not a trial one, and with an empty
+	// pcrDigest, so that the TPM itself computes the digest of the selected PCR
+	// values and folds it. A trial session would fold whatever pcrDigest the
+	// caller passed instead of computing one, so the policy it produced could
+	// not be satisfied by a real session extending the same registers: the
+	// seal would succeed and every unseal would then fail the policy check.
+	// Letting the TPM compute both sides is what makes them agree, and it keeps
+	// this package out of the business of reproducing the TPM's digest layout.
+	session, closeSession, err := PolicySession(rw, TPMAlgSHA256, 16)
 	if err != nil {
-		return nil, fmt.Errorf("tpm: open trial policy session: %w", err)
+		return nil, fmt.Errorf("tpm: open policy session: %w", err)
 	}
 	defer func() { _ = closeSession() }()
 	if _, err := (PolicyPCR{
