@@ -4,7 +4,7 @@
 package raft
 
 import (
-	"github.com/mattn/go-isatty"
+	"golang.org/x/sys/unix"
 )
 
 // hasFD is used to check if the writer has an Fd value to check
@@ -34,8 +34,13 @@ func (l *intLogger) setColorization(opts *LoggerOptions) {
 		return
 	}
 
-	if !isatty.IsTerminal(fi.Fd()) {
+	if !isTerminal(fi.Fd()) {
 		l.headerColor = ColorOff
 		l.writer.color = ColorOff
 	}
+}
+
+func isTerminal(fd uintptr) bool {
+	_, err := unix.IoctlGetWinsize(int(fd), unix.TIOCGWINSZ)
+	return err == nil
 }
