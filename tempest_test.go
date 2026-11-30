@@ -11,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/malivvan/tempest/store/events"
 	"github.com/malivvan/tempest/store/fstree"
 	"github.com/malivvan/tempest/store/graphs"
+	"github.com/malivvan/tempest/store/object"
+	"github.com/malivvan/tempest/store/queues"
 	"github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/search"
 	"github.com/stretchr/testify/require"
@@ -876,15 +879,26 @@ func TestAccessorPathsDoNotChangeDefaults(t *testing.T) {
 	require.NoError(t, reopened.Record().One(ctx, "ID", "d1", &row))
 }
 
-// TestBincoFormatVersions pins the format revisions of the stores migrated to
-// binco value serializers. The migration is a clean break: an older file fails
-// closed with the store's incompatible-version error.
-func TestBincoFormatVersions(t *testing.T) {
-	require.Equal(t, "2.0.0", record.Version)
-	require.Equal(t, uint64(3), fstree.FormatVersion)
-	require.Equal(t, uint64(3), series.FormatVersion)
-	require.Equal(t, uint32(3), vector.CollectionFormatVersion)
-	require.Equal(t, 2, ledger.FormatVersion)
+// TestFormatVersions pins the single on-disk format revision every store writes.
+// The project is pre-release, so there is one version and no compatibility
+// path: an unrecognised revision fails closed with the store's
+// incompatible-version error instead of being reinterpreted.
+func TestFormatVersions(t *testing.T) {
+	require.Equal(t, "1", record.Version)
+	for name, got := range map[string]uint64{
+		"fstree": fstree.FormatVersion,
+		"series": series.FormatVersion,
+		"search": search.FormatVersion,
+		"graphs": graphs.FormatVersion,
+		"object": object.FormatVersion,
+		"events": events.FormatVersion,
+		"queues": queues.FormatVersion,
+		"ledger": ledger.FormatVersion,
+	} {
+		require.Equal(t, uint64(1), got, "%s format version", name)
+	}
+	require.Equal(t, uint32(1), vector.CollectionFormatVersion)
+	require.Equal(t, uint32(1), vector.IndexFormatVersion)
 }
 
 // TestOptionsValidate covers the creation-time option checks exposed by

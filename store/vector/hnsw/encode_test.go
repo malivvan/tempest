@@ -55,7 +55,7 @@ func TestImportRejectsMalformedInput(t *testing.T) {
 func TestImportRejectsUnknownVersionAndDistance(t *testing.T) {
 	node := nodeWire[int]{Key: 1, Value: Vector{0, 0}}
 	base := graphWire[int]{
-		Version: 1, M: 4, Ml: 0.25, EfSearch: 20, Distance: "euclidean",
+		Version: exportVersion + 1, M: 4, Ml: 0.25, EfSearch: 20, Distance: "euclidean",
 		Layers: []layerWire[int]{{Nodes: []nodeWire[int]{node}}},
 	}
 	if err := NewGraph[int]().Import(bytes.NewReader(binco.Encode(graphSerializer[int](), base))); err == nil {

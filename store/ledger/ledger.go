@@ -40,7 +40,7 @@ const (
 	anchorKey    = "anchor"
 
 	// FormatVersion is the on-disk ledger format. Unknown versions fail closed.
-	FormatVersion = 2
+	FormatVersion = 1
 
 	// genesisDomain anchors the start of every chain.
 	genesisDomain = "tempest/ledger/v1/genesis"

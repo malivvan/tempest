@@ -26,7 +26,7 @@ import (
 const maxKeysPerNode = 1 << 20
 
 // exportVersion is the persisted graph layout revision.
-const exportVersion = 2
+const exportVersion = 1
 
 // graphWire is the persisted graph. Nodes and neighbors are sorted by their
 // encoded keys, so the same graph always exports to the same bytes.

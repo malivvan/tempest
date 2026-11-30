@@ -31,7 +31,7 @@ import (
 )
 
 // FormatVersion is the on-disk job-registry format this build writes and accepts.
-const FormatVersion uint64 = 2
+const FormatVersion uint64 = 1
 
 // Reserved keys. Metadata starts with a NUL byte and a job record with
 // recordPrefix, so a name can never collide with metadata.

@@ -35,7 +35,7 @@ import (
 // carries the record count and a SHA-256 checksum of the frame bytes.
 const (
 	exportFormat  = "tempest-export"
-	exportVersion = 2
+	exportVersion = 1
 
 	// exportBatch bounds how many time-series or vector points share one
 	// record, so lines and progress callbacks stay at a useful granularity.

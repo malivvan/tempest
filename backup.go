@@ -74,7 +74,7 @@ type backupManifest struct {
 }
 
 // backupManifestVersion is the sidecar revision this build writes.
-const backupManifestVersion = 2
+const backupManifestVersion = 1
 
 // manifestPath returns the sidecar path for a backup.
 func manifestPath(path string) string { return path + ".manifest.json" }

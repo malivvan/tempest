@@ -25,7 +25,7 @@ import (
 )
 
 // FormatVersion is the on-disk event-store format this build writes and accepts.
-const FormatVersion uint64 = 2
+const FormatVersion uint64 = 1
 
 // Reserved keys inside one stream. Every metadata key starts with a NUL byte and
 // every entry key with entryPrefix, so a cursor can tell them apart without

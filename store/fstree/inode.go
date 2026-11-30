@@ -75,7 +75,7 @@ func (n *iNode) SetMtime(t time.Time) { n.mtime = t }
 const (
 	// inodeRecordVersion is the persisted revision of the layout above. An
 	// unknown revision is refused rather than reinterpreted.
-	inodeRecordVersion = 2
+	inodeRecordVersion = 1
 )
 
 // inodeBinco serializes one inode record.

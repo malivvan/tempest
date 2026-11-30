@@ -22,7 +22,7 @@ const (
 	snapshotsBucketName = "snapshots"
 
 	// snapshotManifestVersion is the persisted manifest revision.
-	snapshotManifestVersion = 3
+	snapshotManifestVersion = 1
 
 	// snapshotMetaKey holds the encoded manifest inside a snapshot bucket.
 	snapshotMetaKey = "meta"

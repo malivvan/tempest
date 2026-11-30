@@ -1299,17 +1299,6 @@ and exports the rest under the same export id. `Export` (writer-based) omits the
 export id so it stays byte-deterministic. Import accepts version 1 and 2 and
 verifies every section before applying its records.
 
-### Application schema migrations
-
-`Store.Migrate` applies a `MigrationSchema` of ordered `Step`s inside one
-`WriteTransaction`; the application version lives in its own top-level
-`tempest.schema` bucket (8-byte big-endian), not in the system header, so
-existing stores keep opening. Steps must be contiguous, end at
-`MigrationSchema.Version`
-and be deterministic/idempotent. A newer stored version fails with
-`ErrSchemaTooNew`; malformed plans fail with `ErrInvalidSchema`. The version is
-re-read inside the transaction, so concurrent `Migrate` calls apply each step
-once.
 
 ### Backup and verification
 

@@ -38,7 +38,7 @@ import (
 
 // FormatVersion is the on-disk object-store format revision this build writes
 // and accepts.
-const FormatVersion uint64 = 2
+const FormatVersion uint64 = 1
 
 // DefaultChunkSize is the plaintext chunk size used by PutStream.
 const DefaultChunkSize = 1 << 20

@@ -509,4 +509,4 @@ func numberfromb(raw []byte) (int64, error) {
 }
 
 // Version is the database metadata marker written to newly initialized databases.
-const Version = "2.0.0"
+const Version = "1"
