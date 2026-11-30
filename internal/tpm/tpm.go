@@ -18,6 +18,7 @@
 package tpm
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -192,13 +193,15 @@ func unsealFrom(rw TPM, sealed []byte) ([]byte, error) {
 			PolicySession: session.Handle(),
 			PcrDigest:     TPM2BDigest{Buffer: b.Policy},
 			Pcrs:          selection,
-		}).Execute(rw, session); err != nil {
+		}).Execute(rw); err != nil {
 			return nil, fmt.Errorf("tpm: platform PCR policy not satisfied: %w", err)
 		}
 		sessions = append(sessions, session)
 	}
 
-	unsealed, err := UnsealCommand{ItemHandle: loaded.ObjectHandle}.Execute(rw, sessions...)
+	unsealed, err := UnsealCommand{
+		ItemHandle: NamedHandle{Handle: loaded.ObjectHandle, Name: nameOf(b.Public)},
+	}.Execute(rw, sessions...)
 	if err != nil {
 		return nil, fmt.Errorf("tpm: unseal platform secret: %w", err)
 	}
@@ -212,18 +215,25 @@ func unsealFrom(rw TPM, sealed []byte) ([]byte, error) {
 // createSRK creates the storage primary key and returns it with a flush
 // function. Every seal and unseal recreates it, so the sealed blob never
 // depends on a persisted handle.
-func createSRK(rw TPM) (TPMHandle, func(), error) {
+func createSRK(rw TPM) (NamedHandle, func(), error) {
 	primary, err := CreatePrimary{
 		PrimaryHandle: TPMRHOwner,
 		InPublic:      New2B(ECCSRKTemplate),
 	}.Execute(rw)
 	if err != nil {
-		return 0, nil, fmt.Errorf("tpm: create storage primary key: %w", err)
+		return NamedHandle{}, nil, fmt.Errorf("tpm: create storage primary key: %w", err)
 	}
 	flush := func() {
 		_, _ = FlushContext{FlushHandle: primary.ObjectHandle}.Execute(rw)
 	}
-	return primary.ObjectHandle, flush, nil
+	return NamedHandle{Handle: primary.ObjectHandle, Name: nameOf(primary.OutPublic.Bytes())}, flush, nil
+}
+
+// nameOf returns the TPM Name of an object: the nameAlg hash (SHA-256 for
+// every template this package builds) of its public area.
+func nameOf(public []byte) TPM2BName {
+	sum := sha256.Sum256(public)
+	return TPM2BName{Buffer: sum[:]}
 }
 
 // sealTemplate is the public area of the sealed object. A keyed-hash object
@@ -262,10 +272,10 @@ func pcrPolicyDigest(rw TPM, selection TPMLPCRSelection) ([]byte, error) {
 	if _, err := (PolicyPCR{
 		PolicySession: session.Handle(),
 		Pcrs:          selection,
-	}).Execute(rw, session); err != nil {
+	}).Execute(rw); err != nil {
 		return nil, fmt.Errorf("tpm: compute PCR policy: %w", err)
 	}
-	digest, err := PolicyGetDigest{PolicySession: session.Handle()}.Execute(rw, session)
+	digest, err := PolicyGetDigest{PolicySession: session.Handle()}.Execute(rw)
 	if err != nil {
 		return nil, fmt.Errorf("tpm: read PCR policy digest: %w", err)
 	}
