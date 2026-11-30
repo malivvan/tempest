@@ -1974,6 +1974,10 @@ The repository ships benchmarks for the hot paths:
 go test -run '^$' -bench . -benchmem ./vec ./ts
 ```
 
+For development, `go test ./...` runs representative Raft restore cases. Run
+`TEMPEST_EXTENDED_TESTS=1 go test ./...` or `make test-extended` for the full
+restore matrix; CI enables it for its test, race and coverage runs.
+
 ## Documentation
 
 - [CRYPTO.md](CRYPTO.md) — primitives, key hierarchy, the secret and password, signing, rotation,

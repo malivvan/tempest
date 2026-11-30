@@ -12,6 +12,7 @@ permissions:
 # race detector, which needs cgo (linux/amd64 only) and is enabled per step.
 env:
   CGO_ENABLED: "0"
+  TEMPEST_EXTENDED_TESTS: "1"
 
 jobs:
   test:

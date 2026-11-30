@@ -360,6 +360,7 @@ func TestNetworkTransport_AppendEntriesPipeline_CloseStreams(t *testing.T) {
 	resp := makeAppendRPCResponse()
 
 	shutdownCh := make(chan struct{})
+	receivedCh := make(chan struct{}, 1)
 	defer close(shutdownCh)
 
 	// Listen for a request
@@ -367,6 +368,10 @@ func TestNetworkTransport_AppendEntriesPipeline_CloseStreams(t *testing.T) {
 		for {
 			select {
 			case rpc := <-rpcCh:
+				select {
+				case receivedCh <- struct{}{}:
+				default:
+				}
 				// Verify the command
 				req := rpc.Command.(*AppendEntriesRequest)
 				if !reflect.DeepEqual(req, &args) {
@@ -397,6 +402,11 @@ func TestNetworkTransport_AppendEntriesPipeline_CloseStreams(t *testing.T) {
 		for i := 0; i < 100; i++ {
 			// On the last one, close the streams on the transport one.
 			if cancelStreams && i == 10 {
+				select {
+				case <-receivedCh:
+				case <-time.After(time.Second):
+					t.Fatal("timed out waiting for the stream to accept a request")
+				}
 				trans1.CloseStreams()
 				time.Sleep(10 * time.Millisecond)
 			}
@@ -861,6 +871,7 @@ func (sl testCountingStreamLayer) Dial(address ServerAddress, timeout time.Durat
 // do not result in a tight loop and spam the log. We verify this here by counting the number
 // of calls against Accept() and the logger
 func TestNetworkTransport_ListenBackoff(t *testing.T) {
+	parallelLocal(t)
 	// testTime is the amount of time we will allow NetworkTransport#listen() to run
 	// This needs to be long enough that to verify that maxDelay is in force,
 	// but not so long as to be obnoxious when running the test suite.

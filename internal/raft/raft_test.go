@@ -22,6 +22,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func parallelLocal(t *testing.T) {
+	t.Helper()
+	if os.Getenv("TEMPEST_EXTENDED_TESTS") != "1" {
+		t.Parallel()
+	}
+}
+
 func TestRaft_StartStop(t *testing.T) {
 	c := MakeCluster(1, t, nil)
 	c.Close()
@@ -149,6 +156,7 @@ func TestRaft_RecoverCluster_NoState(t *testing.T) {
 }
 
 func TestRaft_RecoverCluster(t *testing.T) {
+	parallelLocal(t)
 	snapshotThreshold := 5
 	runRecover := func(t *testing.T, applies int) {
 		var err error
@@ -356,6 +364,7 @@ func TestRaft_TripleNode(t *testing.T) {
 }
 
 func TestRaft_LeaderFail(t *testing.T) {
+	parallelLocal(t)
 	// Make the cluster
 	c := MakeCluster(3, t, nil)
 	defer c.Close()
@@ -731,6 +740,7 @@ func TestRaft_RemoveFollower(t *testing.T) {
 }
 
 func TestRaft_RemoveLeader(t *testing.T) {
+	parallelLocal(t)
 	// Make a cluster
 	c := MakeCluster(3, t, nil)
 	defer c.Close()
@@ -779,6 +789,7 @@ func TestRaft_RemoveLeader(t *testing.T) {
 }
 
 func TestRaft_RemoveLeader_NoShutdown(t *testing.T) {
+	parallelLocal(t)
 	// Make a cluster
 	conf := inmemConfig(t)
 	conf.ShutdownOnRemove = false
@@ -1691,6 +1702,7 @@ func snapshotAndRestore(t *testing.T, offset uint64, monotonicLogStore bool, res
 		} else {
 			c2 = MakeCluster(numPeers, t, conf)
 		}
+		defer c2.Close()
 		c = c2
 		leader = c.Leader()
 	}
@@ -1769,6 +1781,8 @@ func snapshotAndRestore(t *testing.T, offset uint64, monotonicLogStore bool, res
 }
 
 func TestRaft_UserRestore(t *testing.T) {
+	parallelLocal(t)
+	extended := os.Getenv("TEMPEST_EXTENDED_TESTS") == "1"
 	cases := []uint64{
 		0,
 		1,
@@ -1785,9 +1799,21 @@ func TestRaft_UserRestore(t *testing.T) {
 	for _, c := range cases {
 		for _, restoreNewCluster := range restoreToNewClusterCases {
 			t.Run(fmt.Sprintf("case %v | restored to new cluster: %t", c, restoreNewCluster), func(t *testing.T) {
+				if !extended && !((c == 0 && !restoreNewCluster) || (c == 10000 && restoreNewCluster)) {
+					t.Skip("set TEMPEST_EXTENDED_TESTS=1 to run the full restore matrix")
+				}
+				if !extended {
+					t.Parallel()
+				}
 				snapshotAndRestore(t, c, false, restoreNewCluster)
 			})
 			t.Run(fmt.Sprintf("monotonic case %v | restored to new cluster: %t", c, restoreNewCluster), func(t *testing.T) {
+				if !extended && !((c == 0 && !restoreNewCluster) || (c == 10000 && restoreNewCluster)) {
+					t.Skip("set TEMPEST_EXTENDED_TESTS=1 to run the full restore matrix")
+				}
+				if !extended {
+					t.Parallel()
+				}
 				snapshotAndRestore(t, c, true, restoreNewCluster)
 			})
 		}
@@ -1891,6 +1917,7 @@ func TestRaft_SendSnapshotAndLogsFollower(t *testing.T) {
 }
 
 func TestRaft_ReJoinFollower(t *testing.T) {
+	parallelLocal(t)
 	// Enable operation after a remove.
 	conf := inmemConfig(t)
 	conf.ShutdownOnRemove = false
@@ -1968,6 +1995,7 @@ func TestRaft_ReJoinFollower(t *testing.T) {
 }
 
 func TestRaft_LeaderLeaseExpire(t *testing.T) {
+	parallelLocal(t)
 	// Make a cluster
 	conf := inmemConfig(t)
 	c := MakeCluster(2, t, conf)
@@ -2063,6 +2091,7 @@ func TestRaft_Barrier(t *testing.T) {
 }
 
 func TestRaft_VerifyLeader(t *testing.T) {
+	parallelLocal(t)
 	// Make the cluster
 	c := MakeCluster(3, t, nil)
 	defer c.Close()
@@ -2265,6 +2294,7 @@ func TestRaft_AppendEntry(t *testing.T) {
 // Once the cluster is created, we force an election by partioning the leader
 // and verify that the cluster regain stability.
 func TestRaft_PreVoteMixedCluster(t *testing.T) {
+	parallelLocal(t)
 
 	tcs := []struct {
 		name         string
@@ -2280,6 +2310,9 @@ func TestRaft_PreVoteMixedCluster(t *testing.T) {
 	}
 	for _, tc := range tcs {
 		t.Run(tc.name, func(t *testing.T) {
+			if os.Getenv("TEMPEST_EXTENDED_TESTS") != "1" {
+				t.Parallel()
+			}
 
 			// Make majority cluster.
 			majority := tc.prevoteNum
@@ -2323,6 +2356,7 @@ func TestRaft_PreVoteMixedCluster(t *testing.T) {
 }
 
 func TestRaft_PreVoteAvoidElectionWithPartition(t *testing.T) {
+	parallelLocal(t)
 	// Make a prevote cluster.
 	conf := inmemConfig(t)
 	conf.PreVoteDisabled = false
@@ -2510,6 +2544,7 @@ func TestRaft_ProtocolVersion_Upgrade_2_3(t *testing.T) {
 }
 
 func TestRaft_LeaderID_Propagated(t *testing.T) {
+	parallelLocal(t)
 	// Make a cluster on protocol version 3.
 	conf := inmemConfig(t)
 	c := MakeCluster(3, t, conf)
@@ -3171,6 +3206,7 @@ func TestRaft_VoteNotGranted_WhenNodeNotInCluster(t *testing.T) {
 }
 
 func TestRaft_ClusterCanRegainStability_WhenNonVoterWithHigherTermJoin(t *testing.T) {
+	parallelLocal(t)
 	// Make a cluster
 	c := MakeCluster(3, t, nil)
 
@@ -3263,6 +3299,7 @@ func TestRaft_ClusterCanRegainStability_WhenNonVoterWithHigherTermJoin(t *testin
 // TestRaft_FollowerRemovalNoElection ensures that a leader election is not
 // started when a standby is shut down and restarted.
 func TestRaft_FollowerRemovalNoElection(t *testing.T) {
+	parallelLocal(t)
 	// Make a cluster
 	inmemConf := inmemConfig(t)
 	inmemConf.HeartbeatTimeout = 100 * time.Millisecond

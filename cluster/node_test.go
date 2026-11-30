@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -47,6 +48,13 @@ func testStoreOpts() *tempest.Options {
 
 func testConfig(id raft.ServerID, addr string, bootstrap bool, t *testing.T) Config {
 	dir := t.TempDir()
+	raftConfig := raft.DefaultConfig()
+	if os.Getenv("TEMPEST_EXTENDED_TESTS") != "1" {
+		raftConfig.HeartbeatTimeout = 250 * time.Millisecond
+		raftConfig.ElectionTimeout = 250 * time.Millisecond
+		raftConfig.LeaderLeaseTimeout = 250 * time.Millisecond
+		raftConfig.CommitTimeout = 10 * time.Millisecond
+	}
 	return Config{
 		NodeID:       id,
 		BindAddr:     addr,
@@ -56,6 +64,7 @@ func testConfig(id raft.ServerID, addr string, bootstrap bool, t *testing.T) Con
 		StoreMode:    0o600,
 		StoreOpts:    testStoreOpts(),
 		ApplyTimeout: 10 * time.Second,
+		RaftConfig:   raftConfig,
 	}
 }
 

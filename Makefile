@@ -1,4 +1,4 @@
-.PHONY: build build-cgo0 test test-cgo0 test-race vet lint coverage
+.PHONY: build build-cgo0 test test-extended test-cgo0 test-race vet lint coverage
 
 build:
 	go build ./...
@@ -8,6 +8,9 @@ build-cgo0:
 
 test:
 	go test ./...
+
+test-extended:
+	TEMPEST_EXTENDED_TESTS=1 go test ./...
 
 test-cgo0:
 	CGO_ENABLED=0 go test ./...
