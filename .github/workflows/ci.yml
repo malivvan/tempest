@@ -41,6 +41,11 @@ jobs:
                      ./store/fstree ./store/system ./cluster; do
             go run github.com/malivvan/binco/cmd@v1.1.0 -check "$pkg"
           done
+          # internal/raft is internal: the CLI's scratch generator must live
+          # inside the module for the internal import rule to allow it.
+          scratch="$(mktemp -d ./.binco-check.XXXXXX)"
+          trap 'rm -rf "$scratch"' EXIT
+          TMPDIR="$PWD/$scratch" go run github.com/malivvan/binco/cmd@v1.1.0 -check ./internal/raft
 
       - name: test (CGO disabled)
         run: go test -count=1 -timeout 300s ./...

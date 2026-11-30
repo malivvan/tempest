@@ -70,6 +70,12 @@ big-endian raft index and each entry is a binco-encoded `raft.Log`; the `conf`
 bucket holds the stable key/value pairs. A `raft.db` written by raft-boltdb is
 not readable: re-create the node or restore from a snapshot.
 
+The raft log also holds configuration entries, whose payload is encoded by the
+raft package itself. A build with raft protocol version 4 (the binco wire
+format) changed that encoding, so a `raft.db` written by an older build of this
+module cannot be replayed either: delete it and let the node re-join or
+re-bootstrap.
+
 ## Replicated writes
 
 Each store has a write facade; the local store remains available for reads via

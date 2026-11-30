@@ -122,6 +122,60 @@ In terms of performance, Raft is comparable to Paxos. Assuming stable leadership
 committing a log entry requires a single round trip to half of the cluster.
 Thus performance is bound by disk I/O and network latency.
 
+### Wire format
+
+The network transport and the payloads raft persists are encoded with binco
+serializers generated from `//binco:` directives in `binco.gen.go`; there is no
+msgpack dependency. One RPC frame is
+
+```text
+request  : [ rpcType: 1 byte ] [ payloadLen: 4 bytes big-endian ] [ payload ]
+response : [ payloadLen: 4 bytes big-endian ] [ payload ]
+```
+
+The request type byte comes first because the server reads it before the payload,
+to label metrics and pick a decoder. A request payload is the generated
+serializer output of the message itself, except `AppendEntriesRequest`, which
+travels as `WireAppendEntriesRequest` so that a log entry's `AppendedAt` can be
+carried as Unix nanoseconds with `0` meaning the zero time — the generated time
+codec encodes an instant and cannot round-trip `time.Time{}`. A response payload
+is a `WireResponse` envelope: the error text plus the response value, marshalled
+with its own serializer and tagged present or absent.
+
+Some properties are part of the contract:
+
+* A frame is rejected before allocation when it claims more than 512 MiB
+  (`maxRPCFrameBytes`); an `InstallSnapshot` body is not part of the frame and
+  follows it unframed, which is why the header frame ends exactly where the body
+  starts.
+* binco encodes a nil slice and an empty one identically, so a decoded message
+  carries an empty non-nil slice where the sender had nil. Everything in raft
+  compares lengths, so this is invisible to the library.
+* The layout is part of the protocol. Changing a directed field, its order or its
+  codec changes the bytes, so it needs a `ProtocolVersion` bump — protocol version
+  4 is where the binco format starts, and a version 3 peer cannot interoperate
+  with it.
+
+The serializers are generated per package, and `internal/raft` is internal, so
+the CLI's scratch generator has to live inside the module:
+
+```sh
+# regenerate
+mkdir -p .binco-tmp
+TMPDIR=$PWD/.binco-tmp go run github.com/malivvan/binco/cmd@v1.1.0 ./internal/raft
+rm -rf .binco-tmp
+
+# CI staleness gate
+scratch="$(mktemp -d ./.binco-check.XXXXXX)"
+TMPDIR="$PWD/$scratch" go run github.com/malivvan/binco/cmd@v1.1.0 -check ./internal/raft
+rm -rf "$scratch"
+```
+
+The generator registers types in file-name then declaration order, so a directed
+type must sort after the types its fields use: `config.go` and `configuration.go`
+and `log.go` define the small types, `messages.go` the RPC messages, and
+`wire.go` the wire mirror types.
+
 ## Metrics Emission
 
 This library emits metrics through tempest's series store. It imports

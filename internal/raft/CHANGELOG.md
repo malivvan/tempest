@@ -1,5 +1,15 @@
 # UNRELEASED
 
+CHANGES
+
+* The RPC wire format and the configuration payload no longer use
+  `github.com/hashicorp/go-msgpack`; they are binco serializers generated from
+  `//binco:` directives, framed with an explicit length prefix (see "Wire
+  format" in README.md). The protocol version is now 4: a version 3 peer cannot
+  interoperate, and a raft store written by a version 3 build cannot be replayed
+  because its configuration log entries use the old encoding.
+  `NetworkTransportConfig.MsgpackUseNewTimeFormat` is deprecated and ignored.
+
 IMPROVEMENETS
 
 * Added a flag to skip legacy duplicate telemetry. [GH-630](https://github.com/malivvan/tempest/internal/raft/pull/630)

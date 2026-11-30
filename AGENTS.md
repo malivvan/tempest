@@ -626,6 +626,13 @@ v1.1.0 (`pkg/values`, `pkg/varint`, `pkg/scalar`); generated code imports those
 paths. The root `github.com/malivvan/binco` package keeps `Serializer`, the
 error values and the encode/decode helpers.
 
+`internal/raft` follows the same scheme for its RPC wire types: the directives
+live in `config.go`, `log.go`, `configuration.go`, `messages.go` and `wire.go`,
+the framing in `wire.go`, and the generated `binco.gen.go` is checked with the
+module-internal `TMPDIR` recipe in the development workflow. The generator
+registers types in file-name then declaration order, so a directed type must sort
+after the types its fields use.
+
 The non-record stores still encode their persisted values with the generated
 serializers listed above; the graphs document interchange is binco too. JSON is
 not used as a persistence format anywhere. The only remaining JSON-shaped
@@ -1385,12 +1392,17 @@ TEMPEST_EXTENDED_TESTS=1 go test -count=1 -timeout 300s ./...
 CGO_ENABLED=0 GOARCH=386 go vet ./...
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -timeout 600s ./...
 
-# Generated binco serializers are current (run per directed package; the CLI
-# cannot target internal packages)
+# Generated binco serializers are current (run per directed package)
 for pkg in ./store/series ./store/vector ./store/search ./store/graphs \
            ./store/fstree ./store/system ./cluster; do
   go run github.com/malivvan/binco/cmd@v1.1.0 -check "$pkg"
 done
+# internal/raft is an internal package: the CLI renders its generator in a
+# scratch directory, and that directory has to sit inside the module for the
+# internal import rule to allow the package.
+scratch="$(mktemp -d ./.binco-check.XXXXXX)"
+TMPDIR="$PWD/$scratch" go run github.com/malivvan/binco/cmd@v1.1.0 -check ./internal/raft
+rm -rf "$scratch"
 
 # Static analysis
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...

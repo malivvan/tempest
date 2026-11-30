@@ -33,6 +33,13 @@ import (
 //     to 2.
 //  3. Similarly, make version N+2 of your app require version N+1 as a
 //     prerequisite. For version N+2 of your app, set ProtocolVersion to 3.
+//  4. Version 4 changed the bytes themselves: the RPC messages and the
+//     configuration payload now use binco serializers with length-prefixed
+//     frames (see wire.go and README.md). A version 3 peer cannot interoperate
+//     with a version 4 peer, and a raft store written by a version 3 build
+//     cannot be replayed, because the configuration log entries are encoded in
+//     the old format. Upgrade by stopping the cluster, upgrading every node and
+//     re-creating the raft store (delete raft.db and re-join or re-bootstrap).
 //
 // During this upgrade, older cluster members will still have Server IDs equal
 // to their network addresses. To upgrade an older member and give it an ID, it
@@ -102,7 +109,7 @@ const (
 	// ProtocolVersionMin is the minimum protocol version
 	ProtocolVersionMin ProtocolVersion = 0
 	// ProtocolVersionMax is the maximum protocol version
-	ProtocolVersionMax = 3
+	ProtocolVersionMax = 4
 )
 
 // SnapshotVersion is the version of snapshots that this server can understand.
