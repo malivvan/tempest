@@ -18,6 +18,7 @@
 package tpm
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -187,14 +188,24 @@ func unsealFrom(rw TPM, sealed []byte) ([]byte, error) {
 			return nil, fmt.Errorf("tpm: open policy session: %w", err)
 		}
 		defer func() { _ = closeSession() }()
-		// The expected digest is the policy the blob was sealed under. A change
-		// to the bound PCRs makes this command fail, which is the point.
+		// PolicyPCR takes the digest of the selected PCR values in PcrDigest, not
+		// the policy digest; the object's AuthPolicy is what binds the seal to
+		// that policy. Extending with the current values and then comparing the
+		// resulting policy against the one the blob was sealed under is what
+		// reports a changed PCR set here, rather than as an opaque unseal
+		// failure later.
 		if _, err := (PolicyPCR{
 			PolicySession: session.Handle(),
-			PcrDigest:     TPM2BDigest{Buffer: b.Policy},
 			Pcrs:          selection,
 		}).Execute(rw); err != nil {
 			return nil, fmt.Errorf("tpm: platform PCR policy not satisfied: %w", err)
+		}
+		digest, err := PolicyGetDigest{PolicySession: session.Handle()}.Execute(rw)
+		if err != nil {
+			return nil, fmt.Errorf("tpm: read PCR policy digest: %w", err)
+		}
+		if !bytes.Equal(digest.PolicyDigest.Buffer, b.Policy) {
+			return nil, fmt.Errorf("%w: platform PCRs changed since the secret was sealed", ErrCorruptBlob)
 		}
 		sessions = append(sessions, session)
 	}
