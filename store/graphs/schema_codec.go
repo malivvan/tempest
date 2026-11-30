@@ -2,7 +2,7 @@ package graphs
 
 import (
 	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/pkg/varint"
+	"github.com/malivvan/binco/pkg/byte/varint"
 
 	binco2 "github.com/malivvan/tempest/internal/binco"
 )

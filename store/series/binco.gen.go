@@ -5,24 +5,24 @@ package series
 import (
 	time "time"
 
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
 )
 
 var (
-	sliceT8ToyKoyDFL2aΔz95zyXUwΞΞ = values.NewSliceSerializer[LabelPair](LabelPairBinco, &values.SliceConfig[LabelPair]{})
+	sliceT8ToyKoyDFL2aΔz95zyXUwΞΞByte = bvalues.NewSliceSerializer[LabelPair](LabelPairByteCodec, &bvalues.SliceConfig[LabelPair]{})
 )
 
-var AggregateFuncBinco = aggregateFuncBinco{}
+var AggregateFuncByteCodec = aggregateFuncByteCodec{}
 
-type aggregateFuncBinco struct{}
+type aggregateFuncByteCodec struct{}
 
-func (s aggregateFuncBinco) Marshal(v AggregateFunc, bs []byte) (n int) {
-	return values.String.Marshal(string(v), bs)
+func (s aggregateFuncByteCodec) Marshal(v AggregateFunc, bs []byte) (n int) {
+	return bvalues.String.Marshal(string(v), bs)
 }
 
-func (s aggregateFuncBinco) Unmarshal(bs []byte) (v AggregateFunc, n int, err error) {
-	tmp, n, err := values.String.Unmarshal(bs)
+func (s aggregateFuncByteCodec) Unmarshal(bs []byte) (v AggregateFunc, n int, err error) {
+	tmp, n, err := bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -30,24 +30,24 @@ func (s aggregateFuncBinco) Unmarshal(bs []byte) (v AggregateFunc, n int, err er
 	return
 }
 
-func (s aggregateFuncBinco) Size(v AggregateFunc) (size int) {
-	return values.String.Size(string(v))
+func (s aggregateFuncByteCodec) Size(v AggregateFunc) (size int) {
+	return bvalues.String.Size(string(v))
 }
 
-func (s aggregateFuncBinco) Skip(bs []byte) (n int, err error) {
-	return values.String.Skip(bs)
+func (s aggregateFuncByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvalues.String.Skip(bs)
 }
 
-var DurationBinco = durationBinco{}
+var DurationByteCodec = durationByteCodec{}
 
-type durationBinco struct{}
+type durationByteCodec struct{}
 
-func (s durationBinco) Marshal(v time.Duration, bs []byte) (n int) {
-	return varint.Int64.Marshal(int64(v), bs)
+func (s durationByteCodec) Marshal(v time.Duration, bs []byte) (n int) {
+	return bvarint.Int64.Marshal(int64(v), bs)
 }
 
-func (s durationBinco) Unmarshal(bs []byte) (v time.Duration, n int, err error) {
-	tmp, n, err := varint.Int64.Unmarshal(bs)
+func (s durationByteCodec) Unmarshal(bs []byte) (v time.Duration, n int, err error) {
+	tmp, n, err := bvarint.Int64.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -55,210 +55,192 @@ func (s durationBinco) Unmarshal(bs []byte) (v time.Duration, n int, err error) 
 	return
 }
 
-func (s durationBinco) Size(v time.Duration) (size int) {
-	return varint.Int64.Size(int64(v))
+func (s durationByteCodec) Size(v time.Duration) (size int) {
+	return bvarint.Int64.Size(int64(v))
 }
 
-func (s durationBinco) Skip(bs []byte) (n int, err error) {
-	return varint.Int64.Skip(bs)
+func (s durationByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvarint.Int64.Skip(bs)
 }
 
-// RetentionSchemaFingerprint identifies the stream layout of Retention: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const RetentionSchemaFingerprint = "ccc4fa9ddff6fe32b75632bc3d328c0a61efa478765fec051a62f6b6e071c679"
+var RetentionByteCodec = retentionByteCodec{}
 
-var RetentionBinco = retentionBinco{}
+type retentionByteCodec struct{}
 
-type retentionBinco struct{}
-
-func (s retentionBinco) Marshal(v Retention, bs []byte) (n int) {
-	n = DurationBinco.Marshal(v.MaxAge, bs)
-	return n + varint.Int.Marshal(v.MaxPoints, bs[n:])
+func (s retentionByteCodec) Marshal(v Retention, bs []byte) (n int) {
+	n = DurationByteCodec.Marshal(v.MaxAge, bs)
+	return n + bvarint.Int.Marshal(v.MaxPoints, bs[n:])
 }
 
-func (s retentionBinco) Unmarshal(bs []byte) (v Retention, n int, err error) {
-	v.MaxAge, n, err = DurationBinco.Unmarshal(bs)
+func (s retentionByteCodec) Unmarshal(bs []byte) (v Retention, n int, err error) {
+	v.MaxAge, n, err = DurationByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.MaxPoints, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.MaxPoints, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s retentionBinco) Size(v Retention) (size int) {
-	size = DurationBinco.Size(v.MaxAge)
-	return size + varint.Int.Size(v.MaxPoints)
+func (s retentionByteCodec) Size(v Retention) (size int) {
+	size = DurationByteCodec.Size(v.MaxAge)
+	return size + bvarint.Int.Size(v.MaxPoints)
 }
 
-func (s retentionBinco) Skip(bs []byte) (n int, err error) {
-	n, err = DurationBinco.Skip(bs)
+func (s retentionByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = DurationByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// RollupSpecSchemaFingerprint identifies the stream layout of RollupSpec: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const RollupSpecSchemaFingerprint = "7680ee0491d0aacf6aa93d9de3c074a51721815342d1882224a8bba1750ae921"
+var RollupSpecByteCodec = rollupSpecByteCodec{}
 
-var RollupSpecBinco = rollupSpecBinco{}
+type rollupSpecByteCodec struct{}
 
-type rollupSpecBinco struct{}
-
-func (s rollupSpecBinco) Marshal(v RollupSpec, bs []byte) (n int) {
-	n = values.String.Marshal(v.Source, bs)
-	n += values.String.Marshal(v.Target, bs[n:])
-	n += varint.Int64.Marshal(v.Step, bs[n:])
-	n += AggregateFuncBinco.Marshal(v.Func, bs[n:])
-	n += values.Bool.Marshal(v.OnInsert, bs[n:])
-	n += RetentionBinco.Marshal(v.Retain, bs[n:])
-	return n + values.Bool.Marshal(v.SharedTarget, bs[n:])
+func (s rollupSpecByteCodec) Marshal(v RollupSpec, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.Source, bs)
+	n += bvalues.String.Marshal(v.Target, bs[n:])
+	n += bvarint.Int64.Marshal(v.Step, bs[n:])
+	n += AggregateFuncByteCodec.Marshal(v.Func, bs[n:])
+	n += bvalues.Bool.Marshal(v.OnInsert, bs[n:])
+	n += RetentionByteCodec.Marshal(v.Retain, bs[n:])
+	return n + bvalues.Bool.Marshal(v.SharedTarget, bs[n:])
 }
 
-func (s rollupSpecBinco) Unmarshal(bs []byte) (v RollupSpec, n int, err error) {
-	v.Source, n, err = values.String.Unmarshal(bs)
+func (s rollupSpecByteCodec) Unmarshal(bs []byte) (v RollupSpec, n int, err error) {
+	v.Source, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Target, n1, err = values.String.Unmarshal(bs[n:])
+	v.Target, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Step, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.Step, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Func, n1, err = AggregateFuncBinco.Unmarshal(bs[n:])
+	v.Func, n1, err = AggregateFuncByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.OnInsert, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.OnInsert, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Retain, n1, err = RetentionBinco.Unmarshal(bs[n:])
+	v.Retain, n1, err = RetentionByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.SharedTarget, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.SharedTarget, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s rollupSpecBinco) Size(v RollupSpec) (size int) {
-	size = values.String.Size(v.Source)
-	size += values.String.Size(v.Target)
-	size += varint.Int64.Size(v.Step)
-	size += AggregateFuncBinco.Size(v.Func)
-	size += values.Bool.Size(v.OnInsert)
-	size += RetentionBinco.Size(v.Retain)
-	return size + values.Bool.Size(v.SharedTarget)
+func (s rollupSpecByteCodec) Size(v RollupSpec) (size int) {
+	size = bvalues.String.Size(v.Source)
+	size += bvalues.String.Size(v.Target)
+	size += bvarint.Int64.Size(v.Step)
+	size += AggregateFuncByteCodec.Size(v.Func)
+	size += bvalues.Bool.Size(v.OnInsert)
+	size += RetentionByteCodec.Size(v.Retain)
+	return size + bvalues.Bool.Size(v.SharedTarget)
 }
 
-func (s rollupSpecBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s rollupSpecByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = AggregateFuncBinco.Skip(bs[n:])
+	n1, err = AggregateFuncByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = RetentionBinco.Skip(bs[n:])
+	n1, err = RetentionByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// LabelPairSchemaFingerprint identifies the stream layout of LabelPair: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const LabelPairSchemaFingerprint = "704167fdb0ac5e597313621acea677f5146615a83008a1a9d5a24d7a0de3af0e"
+var LabelPairByteCodec = labelPairByteCodec{}
 
-var LabelPairBinco = labelPairBinco{}
+type labelPairByteCodec struct{}
 
-type labelPairBinco struct{}
-
-func (s labelPairBinco) Marshal(v LabelPair, bs []byte) (n int) {
-	n = values.String.Marshal(v.Key, bs)
-	return n + values.String.Marshal(v.Value, bs[n:])
+func (s labelPairByteCodec) Marshal(v LabelPair, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.Key, bs)
+	return n + bvalues.String.Marshal(v.Value, bs[n:])
 }
 
-func (s labelPairBinco) Unmarshal(bs []byte) (v LabelPair, n int, err error) {
-	v.Key, n, err = values.String.Unmarshal(bs)
+func (s labelPairByteCodec) Unmarshal(bs []byte) (v LabelPair, n int, err error) {
+	v.Key, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Value, n1, err = values.String.Unmarshal(bs[n:])
+	v.Value, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s labelPairBinco) Size(v LabelPair) (size int) {
-	size = values.String.Size(v.Key)
-	return size + values.String.Size(v.Value)
+func (s labelPairByteCodec) Size(v LabelPair) (size int) {
+	size = bvalues.String.Size(v.Key)
+	return size + bvalues.String.Size(v.Value)
 }
 
-func (s labelPairBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s labelPairByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	return
 }
 
-var LabelPairsBinco = labelPairsBinco{}
+var LabelPairsByteCodec = labelPairsByteCodec{}
 
-type labelPairsBinco struct{}
+type labelPairsByteCodec struct{}
 
-func (s labelPairsBinco) Marshal(v LabelPairs, bs []byte) (n int) {
-	return sliceT8ToyKoyDFL2aΔz95zyXUwΞΞ.Marshal([]LabelPair(v), bs)
+func (s labelPairsByteCodec) Marshal(v LabelPairs, bs []byte) (n int) {
+	return sliceT8ToyKoyDFL2aΔz95zyXUwΞΞByte.Marshal([]LabelPair(v), bs)
 }
 
-func (s labelPairsBinco) Unmarshal(bs []byte) (v LabelPairs, n int, err error) {
-	tmp, n, err := sliceT8ToyKoyDFL2aΔz95zyXUwΞΞ.Unmarshal(bs)
+func (s labelPairsByteCodec) Unmarshal(bs []byte) (v LabelPairs, n int, err error) {
+	tmp, n, err := sliceT8ToyKoyDFL2aΔz95zyXUwΞΞByte.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -266,64 +248,58 @@ func (s labelPairsBinco) Unmarshal(bs []byte) (v LabelPairs, n int, err error) {
 	return
 }
 
-func (s labelPairsBinco) Size(v LabelPairs) (size int) {
-	return sliceT8ToyKoyDFL2aΔz95zyXUwΞΞ.Size([]LabelPair(v))
+func (s labelPairsByteCodec) Size(v LabelPairs) (size int) {
+	return sliceT8ToyKoyDFL2aΔz95zyXUwΞΞByte.Size([]LabelPair(v))
 }
 
-func (s labelPairsBinco) Skip(bs []byte) (n int, err error) {
-	return sliceT8ToyKoyDFL2aΔz95zyXUwΞΞ.Skip(bs)
+func (s labelPairsByteCodec) Skip(bs []byte) (n int, err error) {
+	return sliceT8ToyKoyDFL2aΔz95zyXUwΞΞByte.Skip(bs)
 }
 
-// SeriesMetaSchemaFingerprint identifies the stream layout of SeriesMeta: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const SeriesMetaSchemaFingerprint = "ee72596b946d8a52a6d734bd893e7b98eaaf7b21774395cac5727634bf36cd64"
+var SeriesMetaByteCodec = seriesMetaByteCodec{}
 
-var SeriesMetaBinco = seriesMetaBinco{}
+type seriesMetaByteCodec struct{}
 
-type seriesMetaBinco struct{}
-
-func (s seriesMetaBinco) Marshal(v SeriesMeta, bs []byte) (n int) {
-	n = LabelPairsBinco.Marshal(v.Labels, bs)
-	n += RetentionBinco.Marshal(v.Retention, bs[n:])
-	return n + varint.Int64.Marshal(v.Count, bs[n:])
+func (s seriesMetaByteCodec) Marshal(v SeriesMeta, bs []byte) (n int) {
+	n = LabelPairsByteCodec.Marshal(v.Labels, bs)
+	n += RetentionByteCodec.Marshal(v.Retention, bs[n:])
+	return n + bvarint.Int64.Marshal(v.Count, bs[n:])
 }
 
-func (s seriesMetaBinco) Unmarshal(bs []byte) (v SeriesMeta, n int, err error) {
-	v.Labels, n, err = LabelPairsBinco.Unmarshal(bs)
+func (s seriesMetaByteCodec) Unmarshal(bs []byte) (v SeriesMeta, n int, err error) {
+	v.Labels, n, err = LabelPairsByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Retention, n1, err = RetentionBinco.Unmarshal(bs[n:])
+	v.Retention, n1, err = RetentionByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Count, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.Count, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s seriesMetaBinco) Size(v SeriesMeta) (size int) {
-	size = LabelPairsBinco.Size(v.Labels)
-	size += RetentionBinco.Size(v.Retention)
-	return size + varint.Int64.Size(v.Count)
+func (s seriesMetaByteCodec) Size(v SeriesMeta) (size int) {
+	size = LabelPairsByteCodec.Size(v.Labels)
+	size += RetentionByteCodec.Size(v.Retention)
+	return size + bvarint.Int64.Size(v.Count)
 }
 
-func (s seriesMetaBinco) Skip(bs []byte) (n int, err error) {
-	n, err = LabelPairsBinco.Skip(bs)
+func (s seriesMetaByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = LabelPairsByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = RetentionBinco.Skip(bs[n:])
+	n1, err = RetentionByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	return
 }

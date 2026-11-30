@@ -13,9 +13,9 @@ import (
 	"sort"
 
 	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/pkg/scalar"
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	"github.com/malivvan/binco/pkg/byte/scalar"
+	"github.com/malivvan/binco/pkg/byte/values"
+	"github.com/malivvan/binco/pkg/byte/varint"
 
 	binco2 "github.com/malivvan/tempest/internal/binco"
 )

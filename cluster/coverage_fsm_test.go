@@ -47,7 +47,7 @@ func mustJSON(t *testing.T, v any) []byte {
 
 func mustCommandBytes(t *testing.T, c Command) []byte {
 	t.Helper()
-	raw, err := binco2.Encode(CommandBinco, c)
+	raw, err := binco2.Encode(CommandByteCodec, c)
 	require.NoError(t, err)
 	return raw
 }

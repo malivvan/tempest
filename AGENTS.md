@@ -594,11 +594,11 @@ is a standing design requirement, not an implementation detail:
 ### Encoding and codecs
 
 Every persisted value is encoded with a **binco** serializer
-(`github.com/malivvan/binco` v1.1.0). The generated files (`binco.gen.go`) are
+(`github.com/malivvan/binco` v1.2.0). The generated files (`binco.gen.go`) are
 committed; `binco.gen.go` is produced from `//binco:` directives with
 
 ```sh
-go run github.com/malivvan/binco/cmd@v1.1.0 ./store/series   # and the other directed packages
+go run github.com/malivvan/binco/cmd@v1.2.0 ./store/series   # and the other directed packages
 ```
 
 - The encoding is positional and schema-driven: a payload carries values only,
@@ -620,10 +620,13 @@ go run github.com/malivvan/binco/cmd@v1.1.0 ./store/series   # and the other dir
   codecs; the generated time codecs encode a Unix count and are used only where
   the zero time cannot occur.
 
-The codec subpackages live under `github.com/malivvan/binco/pkg/` since
-v1.1.0 (`pkg/values`, `pkg/varint`, `pkg/scalar`); generated code imports those
-paths. The root `github.com/malivvan/binco` package keeps `Serializer`, the
-error values and the encode/decode helpers.
+The codec subpackages live under `github.com/malivvan/binco/pkg/byte/` since
+v1.2.0 (`pkg/byte/values`, `pkg/byte/varint`, `pkg/byte/scalar`); generated code
+imports those paths. The same release renamed what a directive writes: a type
+marked `//binco:byte` gets `<Type>ByteCodec` and one marked `//binco:wire` gets
+`<Type>WireCodec`, where v1.1.0 wrote a single `<Type>Binco`. The root
+`github.com/malivvan/binco` package keeps `Serializer`, the error values and the
+encode/decode helpers.
 
 `internal/raft` follows the same scheme for its RPC wire types: the directives
 live in `config.go`, `log.go`, `configuration.go`, `messages.go` and `wire.go`,
@@ -1375,13 +1378,13 @@ CGO_ENABLED=0 GOARCH=386 go test -count=1 -timeout 600s ./...
 # Generated binco serializers are current (run per directed package)
 for pkg in ./store/series ./store/vector ./store/search ./store/graphs \
            ./store/fstree ./store/system ./cluster; do
-  go run github.com/malivvan/binco/cmd@v1.1.0 -check "$pkg"
+  go run github.com/malivvan/binco/cmd@v1.2.0 -check "$pkg"
 done
 # internal/raft is an internal package: the CLI renders its generator in a
 # scratch directory, and that directory has to sit inside the module for the
 # internal import rule to allow the package.
 scratch="$(mktemp -d ./.binco-check.XXXXXX)"
-TMPDIR="$PWD/$scratch" go run github.com/malivvan/binco/cmd@v1.1.0 -check ./internal/raft
+TMPDIR="$PWD/$scratch" go run github.com/malivvan/binco/cmd@v1.2.0 -check ./internal/raft
 rm -rf "$scratch"
 
 # Static analysis

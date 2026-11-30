@@ -191,7 +191,7 @@ func (c *wireCodec) writeResponse(resp RPCResponse) error {
 	if resp.Error != nil {
 		env.Error = resp.Error.Error()
 	}
-	frame, err := binco.Encode(WireResponseBinco, env)
+	frame, err := binco.Encode(WireResponseByteCodec, env)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func (c *wireCodec) readResponseValue(out any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	env, err := binco.Decode(WireResponseBinco, frame)
+	env, err := binco.Decode(WireResponseByteCodec, frame)
 	if err != nil {
 		return "", err
 	}
@@ -227,27 +227,27 @@ func marshalRPCRequestPayload(rpcType uint8, args any) ([]byte, error) {
 			return nil, fmt.Errorf("%w: %T sent as rpc type %d", errRPCTypeMismatch, args, rpcType)
 		}
 		w := toWireAppendEntriesRequest(req)
-		return binco.Encode(WireAppendEntriesRequestBinco, w)
+		return binco.Encode(WireAppendEntriesRequestByteCodec, w)
 	case *RequestVoteRequest:
 		if rpcType != rpcRequestVote {
 			return nil, fmt.Errorf("%w: %T sent as rpc type %d", errRPCTypeMismatch, args, rpcType)
 		}
-		return binco.Encode(RequestVoteRequestBinco, *req)
+		return binco.Encode(RequestVoteRequestByteCodec, *req)
 	case *RequestPreVoteRequest:
 		if rpcType != rpcRequestPreVote {
 			return nil, fmt.Errorf("%w: %T sent as rpc type %d", errRPCTypeMismatch, args, rpcType)
 		}
-		return binco.Encode(RequestPreVoteRequestBinco, *req)
+		return binco.Encode(RequestPreVoteRequestByteCodec, *req)
 	case *InstallSnapshotRequest:
 		if rpcType != rpcInstallSnapshot {
 			return nil, fmt.Errorf("%w: %T sent as rpc type %d", errRPCTypeMismatch, args, rpcType)
 		}
-		return binco.Encode(InstallSnapshotRequestBinco, *req)
+		return binco.Encode(InstallSnapshotRequestByteCodec, *req)
 	case *TimeoutNowRequest:
 		if rpcType != rpcTimeoutNow {
 			return nil, fmt.Errorf("%w: %T sent as rpc type %d", errRPCTypeMismatch, args, rpcType)
 		}
-		return binco.Encode(TimeoutNowRequestBinco, *req)
+		return binco.Encode(TimeoutNowRequestByteCodec, *req)
 	default:
 		return nil, fmt.Errorf("%w: %T", errRPCTypeMismatch, args)
 	}
@@ -258,31 +258,31 @@ func marshalRPCRequestPayload(rpcType uint8, args any) ([]byte, error) {
 func unmarshalRPCRequestPayload(rpcType uint8, payload []byte) (any, error) {
 	switch rpcType {
 	case rpcAppendEntries:
-		w, err := binco.Decode(WireAppendEntriesRequestBinco, payload)
+		w, err := binco.Decode(WireAppendEntriesRequestByteCodec, payload)
 		if err != nil {
 			return nil, err
 		}
 		return fromWireAppendEntriesRequest(&w), nil
 	case rpcRequestVote:
-		req, err := binco.Decode(RequestVoteRequestBinco, payload)
+		req, err := binco.Decode(RequestVoteRequestByteCodec, payload)
 		if err != nil {
 			return nil, err
 		}
 		return &req, nil
 	case rpcRequestPreVote:
-		req, err := binco.Decode(RequestPreVoteRequestBinco, payload)
+		req, err := binco.Decode(RequestPreVoteRequestByteCodec, payload)
 		if err != nil {
 			return nil, err
 		}
 		return &req, nil
 	case rpcInstallSnapshot:
-		req, err := binco.Decode(InstallSnapshotRequestBinco, payload)
+		req, err := binco.Decode(InstallSnapshotRequestByteCodec, payload)
 		if err != nil {
 			return nil, err
 		}
 		return &req, nil
 	case rpcTimeoutNow:
-		req, err := binco.Decode(TimeoutNowRequestBinco, payload)
+		req, err := binco.Decode(TimeoutNowRequestByteCodec, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -300,40 +300,40 @@ func marshalRPCResponseValue(resp any) (payload []byte, present bool, err error)
 	case nil:
 		return nil, false, nil
 	case AppendEntriesResponse:
-		payload, err = binco.Encode(AppendEntriesResponseBinco, r)
+		payload, err = binco.Encode(AppendEntriesResponseByteCodec, r)
 	case *AppendEntriesResponse:
 		if r == nil {
 			return nil, false, nil
 		}
-		payload, err = binco.Encode(AppendEntriesResponseBinco, *r)
+		payload, err = binco.Encode(AppendEntriesResponseByteCodec, *r)
 	case RequestVoteResponse:
-		payload, err = binco.Encode(RequestVoteResponseBinco, r)
+		payload, err = binco.Encode(RequestVoteResponseByteCodec, r)
 	case *RequestVoteResponse:
 		if r == nil {
 			return nil, false, nil
 		}
-		payload, err = binco.Encode(RequestVoteResponseBinco, *r)
+		payload, err = binco.Encode(RequestVoteResponseByteCodec, *r)
 	case RequestPreVoteResponse:
-		payload, err = binco.Encode(RequestPreVoteResponseBinco, r)
+		payload, err = binco.Encode(RequestPreVoteResponseByteCodec, r)
 	case *RequestPreVoteResponse:
 		if r == nil {
 			return nil, false, nil
 		}
-		payload, err = binco.Encode(RequestPreVoteResponseBinco, *r)
+		payload, err = binco.Encode(RequestPreVoteResponseByteCodec, *r)
 	case InstallSnapshotResponse:
-		payload, err = binco.Encode(InstallSnapshotResponseBinco, r)
+		payload, err = binco.Encode(InstallSnapshotResponseByteCodec, r)
 	case *InstallSnapshotResponse:
 		if r == nil {
 			return nil, false, nil
 		}
-		payload, err = binco.Encode(InstallSnapshotResponseBinco, *r)
+		payload, err = binco.Encode(InstallSnapshotResponseByteCodec, *r)
 	case TimeoutNowResponse:
-		payload, err = binco.Encode(TimeoutNowResponseBinco, r)
+		payload, err = binco.Encode(TimeoutNowResponseByteCodec, r)
 	case *TimeoutNowResponse:
 		if r == nil {
 			return nil, false, nil
 		}
-		payload, err = binco.Encode(TimeoutNowResponseBinco, *r)
+		payload, err = binco.Encode(TimeoutNowResponseByteCodec, *r)
 	default:
 		return nil, false, fmt.Errorf("%w: response %T", errRPCTypeMismatch, resp)
 	}
@@ -348,31 +348,31 @@ func marshalRPCResponseValue(resp any) (payload []byte, present bool, err error)
 func unmarshalRPCResponseValue(payload []byte, out any) error {
 	switch resp := out.(type) {
 	case *AppendEntriesResponse:
-		v, err := binco.Decode(AppendEntriesResponseBinco, payload)
+		v, err := binco.Decode(AppendEntriesResponseByteCodec, payload)
 		if err != nil {
 			return err
 		}
 		*resp = v
 	case *RequestVoteResponse:
-		v, err := binco.Decode(RequestVoteResponseBinco, payload)
+		v, err := binco.Decode(RequestVoteResponseByteCodec, payload)
 		if err != nil {
 			return err
 		}
 		*resp = v
 	case *RequestPreVoteResponse:
-		v, err := binco.Decode(RequestPreVoteResponseBinco, payload)
+		v, err := binco.Decode(RequestPreVoteResponseByteCodec, payload)
 		if err != nil {
 			return err
 		}
 		*resp = v
 	case *InstallSnapshotResponse:
-		v, err := binco.Decode(InstallSnapshotResponseBinco, payload)
+		v, err := binco.Decode(InstallSnapshotResponseByteCodec, payload)
 		if err != nil {
 			return err
 		}
 		*resp = v
 	case *TimeoutNowResponse:
-		v, err := binco.Decode(TimeoutNowResponseBinco, payload)
+		v, err := binco.Decode(TimeoutNowResponseByteCodec, payload)
 		if err != nil {
 			return err
 		}

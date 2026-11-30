@@ -1201,7 +1201,7 @@ func (s *Store) SaveCollectionMeta(name string, meta CollectionMeta) error {
 			return err
 		}
 
-		data, err := binco.Encode(CollectionMetaBinco, meta)
+		data, err := binco.Encode(CollectionMetaByteCodec, meta)
 		if err != nil {
 			return err
 		}
@@ -1220,7 +1220,7 @@ func (s *Store) SaveCollectionMeta(name string, meta CollectionMeta) error {
 	}); err != nil {
 		return err
 	}
-	raw, _ := binco.Encode(CollectionMetaBinco, meta)
+	raw, _ := binco.Encode(CollectionMetaByteCodec, meta)
 	return s.ledgerEntry("save_collection_meta", name, digestOf(raw))
 }
 
@@ -1255,7 +1255,7 @@ func (s *Store) LoadCollectionMeta(name string) (*CollectionMeta, error) {
 			return fmt.Errorf("failed to decrypt metadata for %s: %w", name, err)
 		}
 
-		if err := binco.DecodeInto(CollectionMetaBinco, plain, &meta); err != nil {
+		if err := binco.DecodeInto(CollectionMetaByteCodec, plain, &meta); err != nil {
 			return fmt.Errorf("%w: collection %q metadata: %v", ErrInvalidConfig, name, err)
 		}
 		if meta.FormatVersion > CollectionFormatVersion {
@@ -1297,7 +1297,7 @@ func (s *Store) ListCollectionMetas() ([]CollectionMeta, error) {
 			}
 
 			var meta CollectionMeta
-			if err := binco.DecodeInto(CollectionMetaBinco, plain, &meta); err != nil {
+			if err := binco.DecodeInto(CollectionMetaByteCodec, plain, &meta); err != nil {
 				return fmt.Errorf("%w: collection metadata %q: %v", ErrInvalidConfig, k, err)
 			}
 			metas = append(metas, meta)

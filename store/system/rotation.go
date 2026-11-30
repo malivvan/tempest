@@ -46,7 +46,7 @@ func WritePendingRotation(bdb *bolt.DB, p PendingRotation, oldSeed, newSeed []by
 	}
 	p.OldSeedSeal = oldSeal
 	p.NewSeedSeal = newSeal
-	raw, err := binco.Encode(PendingRotationBinco, p)
+	raw, err := binco.Encode(PendingRotationByteCodec, p)
 	if err != nil {
 		return fmt.Errorf("tempest: encode pending rotation: %w", err)
 	}
@@ -78,7 +78,7 @@ func ReadPendingRotation(bdb *bolt.DB) (PendingRotation, bool, error) {
 		return PendingRotation{}, false, nil
 	}
 	var p PendingRotation
-	if err := binco.DecodeInto(PendingRotationBinco, raw, &p); err != nil {
+	if err := binco.DecodeInto(PendingRotationByteCodec, raw, &p); err != nil {
 		return PendingRotation{}, false, fmt.Errorf("%w: decode pending rotation: %v", ErrCorruptStore, err)
 	}
 	if err := p.Header.Validate(); err != nil {

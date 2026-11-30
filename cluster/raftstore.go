@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	"github.com/malivvan/binco/pkg/byte/values"
+	"github.com/malivvan/binco/pkg/byte/varint"
 	"github.com/malivvan/tempest/internal/raft"
 	bolt "go.etcd.io/bbolt"
 

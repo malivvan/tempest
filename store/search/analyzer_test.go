@@ -271,7 +271,7 @@ func TestDefaultWordsByteIdentical(t *testing.T) {
 		t.Fatalf("Search(hello) = %v, %v", hits, err)
 	}
 
-	want, err := binco.Encode(IndexMetaRecordBinco, IndexMetaRecord{
+	want, err := binco.Encode(IndexMetaRecordByteCodec, IndexMetaRecord{
 		DocCount:  1,
 		TotalLen:  2,
 		K1:        DefaultK1,

@@ -95,7 +95,7 @@ func (s *Store) CreateRollup(ctx context.Context, spec RollupSpec) error {
 	if err := spec.validate(); err != nil {
 		return err
 	}
-	raw, err := binco.Encode(RollupSpecBinco, spec)
+	raw, err := binco.Encode(RollupSpecByteCodec, spec)
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func (s *Store) DropRollup(ctx context.Context, target string) error {
 				return err
 			}
 		}
-		if err := binco.DecodeInto(RollupSpecBinco, plain, &spec); err != nil {
+		if err := binco.DecodeInto(RollupSpecByteCodec, plain, &spec); err != nil {
 			return err
 		}
 		found = true
@@ -197,7 +197,7 @@ func (s *Store) Rollups(ctx context.Context) ([]RollupSpec, error) {
 				}
 			}
 			var spec RollupSpec
-			if err := binco.DecodeInto(RollupSpecBinco, plain, &spec); err != nil {
+			if err := binco.DecodeInto(RollupSpecByteCodec, plain, &spec); err != nil {
 				return err
 			}
 			out = append(out, spec)
@@ -308,7 +308,7 @@ func (s *Store) applyRollups(ctx context.Context, tx *bolt.Tx, source string, po
 			}
 		}
 		var spec RollupSpec
-		if err := binco.DecodeInto(RollupSpecBinco, plain, &spec); err != nil {
+		if err := binco.DecodeInto(RollupSpecByteCodec, plain, &spec); err != nil {
 			return err
 		}
 		if spec.Source == source && spec.OnInsert {

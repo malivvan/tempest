@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	"github.com/malivvan/binco/pkg/byte/values"
+	"github.com/malivvan/binco/pkg/byte/varint"
 	bolt "go.etcd.io/bbolt"
 
 	binco2 "github.com/malivvan/tempest/internal/binco"

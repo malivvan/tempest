@@ -9,6 +9,8 @@
 // writer). Deciding *whether* an output supports colour stays with the caller,
 // which owns the writer: this package never inspects the environment, so a
 // forced-colour logger and a detected terminal behave exactly as before.
+//
+//binco:hash
 package raft
 
 import (

@@ -5,24 +5,24 @@ package fstree
 import (
 	fs "io/fs"
 
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
 )
 
 var (
-	sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞ = values.NewSliceSerializer[ContentTarget](ContentTargetBinco, &values.SliceConfig[ContentTarget]{})
+	sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞByte = bvalues.NewSliceSerializer[ContentTarget](ContentTargetByteCodec, &bvalues.SliceConfig[ContentTarget]{})
 )
 
-var ContentKindBinco = contentKindBinco{}
+var ContentKindByteCodec = contentKindByteCodec{}
 
-type contentKindBinco struct{}
+type contentKindByteCodec struct{}
 
-func (s contentKindBinco) Marshal(v ContentKind, bs []byte) (n int) {
-	return values.String.Marshal(string(v), bs)
+func (s contentKindByteCodec) Marshal(v ContentKind, bs []byte) (n int) {
+	return bvalues.String.Marshal(string(v), bs)
 }
 
-func (s contentKindBinco) Unmarshal(bs []byte) (v ContentKind, n int, err error) {
-	tmp, n, err := values.String.Unmarshal(bs)
+func (s contentKindByteCodec) Unmarshal(bs []byte) (v ContentKind, n int, err error) {
+	tmp, n, err := bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -30,24 +30,24 @@ func (s contentKindBinco) Unmarshal(bs []byte) (v ContentKind, n int, err error)
 	return
 }
 
-func (s contentKindBinco) Size(v ContentKind) (size int) {
-	return values.String.Size(string(v))
+func (s contentKindByteCodec) Size(v ContentKind) (size int) {
+	return bvalues.String.Size(string(v))
 }
 
-func (s contentKindBinco) Skip(bs []byte) (n int, err error) {
-	return values.String.Skip(bs)
+func (s contentKindByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvalues.String.Skip(bs)
 }
 
-var FileModeBinco = fileModeBinco{}
+var FileModeByteCodec = fileModeByteCodec{}
 
-type fileModeBinco struct{}
+type fileModeByteCodec struct{}
 
-func (s fileModeBinco) Marshal(v fs.FileMode, bs []byte) (n int) {
-	return varint.Uint32.Marshal(uint32(v), bs)
+func (s fileModeByteCodec) Marshal(v fs.FileMode, bs []byte) (n int) {
+	return bvarint.Uint32.Marshal(uint32(v), bs)
 }
 
-func (s fileModeBinco) Unmarshal(bs []byte) (v fs.FileMode, n int, err error) {
-	tmp, n, err := varint.Uint32.Unmarshal(bs)
+func (s fileModeByteCodec) Unmarshal(bs []byte) (v fs.FileMode, n int, err error) {
+	tmp, n, err := bvarint.Uint32.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -55,164 +55,152 @@ func (s fileModeBinco) Unmarshal(bs []byte) (v fs.FileMode, n int, err error) {
 	return
 }
 
-func (s fileModeBinco) Size(v fs.FileMode) (size int) {
-	return varint.Uint32.Size(uint32(v))
+func (s fileModeByteCodec) Size(v fs.FileMode) (size int) {
+	return bvarint.Uint32.Size(uint32(v))
 }
 
-func (s fileModeBinco) Skip(bs []byte) (n int, err error) {
-	return varint.Uint32.Skip(bs)
+func (s fileModeByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvarint.Uint32.Skip(bs)
 }
 
-// ContentTargetSchemaFingerprint identifies the stream layout of ContentTarget: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const ContentTargetSchemaFingerprint = "969498d59bfe09d10dd22b0cb800ed595cd154fe584f7177ad9f58b004505081"
+var ContentTargetByteCodec = contentTargetByteCodec{}
 
-var ContentTargetBinco = contentTargetBinco{}
+type contentTargetByteCodec struct{}
 
-type contentTargetBinco struct{}
-
-func (s contentTargetBinco) Marshal(v ContentTarget, bs []byte) (n int) {
-	n = ContentKindBinco.Marshal(v.Kind, bs)
-	n += values.String.Marshal(v.Root, bs[n:])
-	n += FileModeBinco.Marshal(v.Perm, bs[n:])
-	n += values.String.Marshal(v.BaseURL, bs[n:])
-	n += values.String.Marshal(v.Bucket, bs[n:])
-	n += values.String.Marshal(v.Region, bs[n:])
-	n += values.String.Marshal(v.Endpoint, bs[n:])
-	n += values.String.Marshal(v.Prefix, bs[n:])
-	return n + values.Bool.Marshal(v.UsePathStyle, bs[n:])
+func (s contentTargetByteCodec) Marshal(v ContentTarget, bs []byte) (n int) {
+	n = ContentKindByteCodec.Marshal(v.Kind, bs)
+	n += bvalues.String.Marshal(v.Root, bs[n:])
+	n += FileModeByteCodec.Marshal(v.Perm, bs[n:])
+	n += bvalues.String.Marshal(v.BaseURL, bs[n:])
+	n += bvalues.String.Marshal(v.Bucket, bs[n:])
+	n += bvalues.String.Marshal(v.Region, bs[n:])
+	n += bvalues.String.Marshal(v.Endpoint, bs[n:])
+	n += bvalues.String.Marshal(v.Prefix, bs[n:])
+	return n + bvalues.Bool.Marshal(v.UsePathStyle, bs[n:])
 }
 
-func (s contentTargetBinco) Unmarshal(bs []byte) (v ContentTarget, n int, err error) {
-	v.Kind, n, err = ContentKindBinco.Unmarshal(bs)
+func (s contentTargetByteCodec) Unmarshal(bs []byte) (v ContentTarget, n int, err error) {
+	v.Kind, n, err = ContentKindByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Root, n1, err = values.String.Unmarshal(bs[n:])
+	v.Root, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Perm, n1, err = FileModeBinco.Unmarshal(bs[n:])
+	v.Perm, n1, err = FileModeByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.BaseURL, n1, err = values.String.Unmarshal(bs[n:])
+	v.BaseURL, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Bucket, n1, err = values.String.Unmarshal(bs[n:])
+	v.Bucket, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Region, n1, err = values.String.Unmarshal(bs[n:])
+	v.Region, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Endpoint, n1, err = values.String.Unmarshal(bs[n:])
+	v.Endpoint, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Prefix, n1, err = values.String.Unmarshal(bs[n:])
+	v.Prefix, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.UsePathStyle, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.UsePathStyle, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s contentTargetBinco) Size(v ContentTarget) (size int) {
-	size = ContentKindBinco.Size(v.Kind)
-	size += values.String.Size(v.Root)
-	size += FileModeBinco.Size(v.Perm)
-	size += values.String.Size(v.BaseURL)
-	size += values.String.Size(v.Bucket)
-	size += values.String.Size(v.Region)
-	size += values.String.Size(v.Endpoint)
-	size += values.String.Size(v.Prefix)
-	return size + values.Bool.Size(v.UsePathStyle)
+func (s contentTargetByteCodec) Size(v ContentTarget) (size int) {
+	size = ContentKindByteCodec.Size(v.Kind)
+	size += bvalues.String.Size(v.Root)
+	size += FileModeByteCodec.Size(v.Perm)
+	size += bvalues.String.Size(v.BaseURL)
+	size += bvalues.String.Size(v.Bucket)
+	size += bvalues.String.Size(v.Region)
+	size += bvalues.String.Size(v.Endpoint)
+	size += bvalues.String.Size(v.Prefix)
+	return size + bvalues.Bool.Size(v.UsePathStyle)
 }
 
-func (s contentTargetBinco) Skip(bs []byte) (n int, err error) {
-	n, err = ContentKindBinco.Skip(bs)
+func (s contentTargetByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = ContentKindByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = FileModeBinco.Skip(bs[n:])
+	n1, err = FileModeByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// ContentConfigSchemaFingerprint identifies the stream layout of ContentConfig: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const ContentConfigSchemaFingerprint = "840b510195a1c2a39e5ee0218c3cc4d106723e3d9a9433b1a245898e61168550"
+var ContentConfigByteCodec = contentConfigByteCodec{}
 
-var ContentConfigBinco = contentConfigBinco{}
+type contentConfigByteCodec struct{}
 
-type contentConfigBinco struct{}
-
-func (s contentConfigBinco) Marshal(v ContentConfig, bs []byte) (n int) {
-	return sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞ.Marshal(v.Targets, bs)
+func (s contentConfigByteCodec) Marshal(v ContentConfig, bs []byte) (n int) {
+	return sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞByte.Marshal(v.Targets, bs)
 }
 
-func (s contentConfigBinco) Unmarshal(bs []byte) (v ContentConfig, n int, err error) {
-	v.Targets, n, err = sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞ.Unmarshal(bs)
+func (s contentConfigByteCodec) Unmarshal(bs []byte) (v ContentConfig, n int, err error) {
+	v.Targets, n, err = sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞByte.Unmarshal(bs)
 	return
 }
 
-func (s contentConfigBinco) Size(v ContentConfig) (size int) {
-	return sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞ.Size(v.Targets)
+func (s contentConfigByteCodec) Size(v ContentConfig) (size int) {
+	return sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞByte.Size(v.Targets)
 }
 
-func (s contentConfigBinco) Skip(bs []byte) (n int, err error) {
-	n, err = sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞ.Skip(bs)
+func (s contentConfigByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = sliceΔjmlZQNFxk9LVDZTeO5EjgΞΞByte.Skip(bs)
 	return
 }

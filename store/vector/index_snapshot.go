@@ -100,7 +100,7 @@ func pointSetDigest(points map[string]*PointStruct) string {
 // saveIndexSnapshot writes the snapshot metadata and graph in one transaction, so
 // a crash leaves either the previous snapshot or the new one, never a mixture.
 func (s *Store) saveIndexSnapshot(colName string, meta IndexSnapshotMeta, graph []byte) error {
-	metaRaw, err := binco.Encode(IndexSnapshotMetaBinco, meta)
+	metaRaw, err := binco.Encode(IndexSnapshotMetaByteCodec, meta)
 	if err != nil {
 		return fmt.Errorf("encode index snapshot metadata: %w", err)
 	}
@@ -158,7 +158,7 @@ func (s *Store) loadIndexSnapshot(colName string) (IndexSnapshotMeta, []byte, bo
 		if err != nil {
 			return nil
 		}
-		if err := binco.DecodeInto(IndexSnapshotMetaBinco, plainMeta, &meta); err != nil {
+		if err := binco.DecodeInto(IndexSnapshotMetaByteCodec, plainMeta, &meta); err != nil {
 			return nil
 		}
 		plainGraph, err := s.openBytes(rawGraph)

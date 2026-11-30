@@ -12,7 +12,7 @@ import (
 	"sort"
 
 	bin "github.com/malivvan/binco"
-	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/byte/values"
 )
 
 // Encode is the marshal step of the tempest value pipeline (before
@@ -48,7 +48,10 @@ func DecodeInto[T any](s bin.Serializer[T], b []byte, dst *T) error {
 // integral/floating distinction so an encoded value round-trips to the same Go
 // type it was written from.
 //
-//binco:interface;register;impls=AnyNull,AnyBool,AnyInt,AnyFloat,AnyString,AnyBytes,AnyArray,AnyObject
+// The union has no generated codec: binco v1.2 no longer accepts the
+// interface;register;impls= directive this package used to carry, and the
+// recursive shape would not be generated anyway. AnyBinco in any.go is the
+// hand-written serializer for it.
 type Any interface{ bincoAny() }
 
 // AnyNull is the nil value.

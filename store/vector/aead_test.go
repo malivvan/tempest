@@ -108,7 +108,7 @@ func TestAEADOptionalityKeepsPlaintextFormat(t *testing.T) {
 	meta := CollectionMeta{Name: "docs", VectorLen: 3, Metric: Cosine}
 	require.NoError(t, store.SaveCollectionMeta("docs", meta))
 
-	wantMeta, err := binco.Encode(CollectionMetaBinco, meta)
+	wantMeta, err := binco.Encode(CollectionMetaByteCodec, meta)
 	require.NoError(t, err)
 	rawMeta := aeadRawEntries(t, bdb, collectionsMetaBucket)
 	require.Equal(t, wantMeta, rawMeta["docs"])

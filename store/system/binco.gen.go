@@ -3,217 +3,205 @@
 package system
 
 import (
-	"github.com/malivvan/binco/pkg/scalar"
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
 )
 
 var (
-	arrayΔMyyyYuymWNNSdMaW0npTQΞΞ = values.NewArraySerializer[[32]uint8](scalar.Uint8, &values.ArrayConfig[uint8]{})
-	slice0lYqte5IHDdH5uvΣlIeΔCwΞΞ = values.NewSliceSerializer[[]uint8](values.ByteSlice, &values.SliceConfig[[]uint8]{})
-	slice1kq39L4q3nj49zdFΣy6vIgΞΞ = values.NewSliceSerializer[int](varint.Int, &values.SliceConfig[int]{})
+	arrayΔMyyyYuymWNNSdMaW0npTQΞΞByte = bvalues.NewArraySerializer[[32]uint8](bscalar.Uint8, &bvalues.ArrayConfig[uint8]{})
+	slice0lYqte5IHDdH5uvΣlIeΔCwΞΞByte = bvalues.NewSliceSerializer[[]uint8](bvalues.ByteSlice, &bvalues.SliceConfig[[]uint8]{})
+	slice1kq39L4q3nj49zdFΣy6vIgΞΞByte = bvalues.NewSliceSerializer[int](bvarint.Int, &bvalues.SliceConfig[int]{})
 )
 
-// HeaderSchemaFingerprint identifies the stream layout of Header: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const HeaderSchemaFingerprint = "eb590508215fc2617e34803ddc9a02ba0eb6efdbd82209f769dfa75aae75909d"
+var HeaderByteCodec = headerByteCodec{}
 
-var HeaderBinco = headerBinco{}
+type headerByteCodec struct{}
 
-type headerBinco struct{}
-
-func (s headerBinco) Marshal(v Header, bs []byte) (n int) {
-	n = arrayΔMyyyYuymWNNSdMaW0npTQΞΞ.Marshal(v.Secret, bs)
-	n += values.Bool.Marshal(v.Password, bs[n:])
-	n += values.ByteSlice.Marshal(v.Salt, bs[n:])
-	n += varint.Uint32.Marshal(v.KDFTime, bs[n:])
-	n += varint.Uint32.Marshal(v.KDFMemory, bs[n:])
-	n += scalar.Uint8.Marshal(v.KDFThreads, bs[n:])
-	n += values.Bool.Marshal(v.Platform, bs[n:])
-	n += values.ByteSlice.Marshal(v.PlatformSealed, bs[n:])
-	n += slice1kq39L4q3nj49zdFΣy6vIgΞΞ.Marshal(v.PlatformPCRs, bs[n:])
-	n += values.ByteSlice.Marshal(v.Canary, bs[n:])
-	return n + slice0lYqte5IHDdH5uvΣlIeΔCwΞΞ.Marshal(v.PreviousIdentities, bs[n:])
+func (s headerByteCodec) Marshal(v Header, bs []byte) (n int) {
+	n = arrayΔMyyyYuymWNNSdMaW0npTQΞΞByte.Marshal(v.Secret, bs)
+	n += bvalues.Bool.Marshal(v.Password, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Salt, bs[n:])
+	n += bvarint.Uint32.Marshal(v.KDFTime, bs[n:])
+	n += bvarint.Uint32.Marshal(v.KDFMemory, bs[n:])
+	n += bscalar.Uint8.Marshal(v.KDFThreads, bs[n:])
+	n += bvalues.Bool.Marshal(v.Platform, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.PlatformSealed, bs[n:])
+	n += slice1kq39L4q3nj49zdFΣy6vIgΞΞByte.Marshal(v.PlatformPCRs, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Canary, bs[n:])
+	return n + slice0lYqte5IHDdH5uvΣlIeΔCwΞΞByte.Marshal(v.PreviousIdentities, bs[n:])
 }
 
-func (s headerBinco) Unmarshal(bs []byte) (v Header, n int, err error) {
-	v.Secret, n, err = arrayΔMyyyYuymWNNSdMaW0npTQΞΞ.Unmarshal(bs)
+func (s headerByteCodec) Unmarshal(bs []byte) (v Header, n int, err error) {
+	v.Secret, n, err = arrayΔMyyyYuymWNNSdMaW0npTQΞΞByte.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Password, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Password, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Salt, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Salt, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.KDFTime, n1, err = varint.Uint32.Unmarshal(bs[n:])
+	v.KDFTime, n1, err = bvarint.Uint32.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.KDFMemory, n1, err = varint.Uint32.Unmarshal(bs[n:])
+	v.KDFMemory, n1, err = bvarint.Uint32.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.KDFThreads, n1, err = scalar.Uint8.Unmarshal(bs[n:])
+	v.KDFThreads, n1, err = bscalar.Uint8.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Platform, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Platform, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.PlatformSealed, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.PlatformSealed, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.PlatformPCRs, n1, err = slice1kq39L4q3nj49zdFΣy6vIgΞΞ.Unmarshal(bs[n:])
+	v.PlatformPCRs, n1, err = slice1kq39L4q3nj49zdFΣy6vIgΞΞByte.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Canary, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Canary, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.PreviousIdentities, n1, err = slice0lYqte5IHDdH5uvΣlIeΔCwΞΞ.Unmarshal(bs[n:])
+	v.PreviousIdentities, n1, err = slice0lYqte5IHDdH5uvΣlIeΔCwΞΞByte.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s headerBinco) Size(v Header) (size int) {
-	size = arrayΔMyyyYuymWNNSdMaW0npTQΞΞ.Size(v.Secret)
-	size += values.Bool.Size(v.Password)
-	size += values.ByteSlice.Size(v.Salt)
-	size += varint.Uint32.Size(v.KDFTime)
-	size += varint.Uint32.Size(v.KDFMemory)
-	size += scalar.Uint8.Size(v.KDFThreads)
-	size += values.Bool.Size(v.Platform)
-	size += values.ByteSlice.Size(v.PlatformSealed)
-	size += slice1kq39L4q3nj49zdFΣy6vIgΞΞ.Size(v.PlatformPCRs)
-	size += values.ByteSlice.Size(v.Canary)
-	return size + slice0lYqte5IHDdH5uvΣlIeΔCwΞΞ.Size(v.PreviousIdentities)
+func (s headerByteCodec) Size(v Header) (size int) {
+	size = arrayΔMyyyYuymWNNSdMaW0npTQΞΞByte.Size(v.Secret)
+	size += bvalues.Bool.Size(v.Password)
+	size += bvalues.ByteSlice.Size(v.Salt)
+	size += bvarint.Uint32.Size(v.KDFTime)
+	size += bvarint.Uint32.Size(v.KDFMemory)
+	size += bscalar.Uint8.Size(v.KDFThreads)
+	size += bvalues.Bool.Size(v.Platform)
+	size += bvalues.ByteSlice.Size(v.PlatformSealed)
+	size += slice1kq39L4q3nj49zdFΣy6vIgΞΞByte.Size(v.PlatformPCRs)
+	size += bvalues.ByteSlice.Size(v.Canary)
+	return size + slice0lYqte5IHDdH5uvΣlIeΔCwΞΞByte.Size(v.PreviousIdentities)
 }
 
-func (s headerBinco) Skip(bs []byte) (n int, err error) {
-	n, err = arrayΔMyyyYuymWNNSdMaW0npTQΞΞ.Skip(bs)
+func (s headerByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = arrayΔMyyyYuymWNNSdMaW0npTQΞΞByte.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint32.Skip(bs[n:])
+	n1, err = bvarint.Uint32.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint32.Skip(bs[n:])
+	n1, err = bvarint.Uint32.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = scalar.Uint8.Skip(bs[n:])
+	n1, err = bscalar.Uint8.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = slice1kq39L4q3nj49zdFΣy6vIgΞΞ.Skip(bs[n:])
+	n1, err = slice1kq39L4q3nj49zdFΣy6vIgΞΞByte.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = slice0lYqte5IHDdH5uvΣlIeΔCwΞΞ.Skip(bs[n:])
+	n1, err = slice0lYqte5IHDdH5uvΣlIeΔCwΞΞByte.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// PendingRotationSchemaFingerprint identifies the stream layout of PendingRotation: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const PendingRotationSchemaFingerprint = "05dd765b51d6820fa6425fe9958ebde3bcec15b06058f1900d23d7349d573c1d"
+var PendingRotationByteCodec = pendingRotationByteCodec{}
 
-var PendingRotationBinco = pendingRotationBinco{}
+type pendingRotationByteCodec struct{}
 
-type pendingRotationBinco struct{}
-
-func (s pendingRotationBinco) Marshal(v PendingRotation, bs []byte) (n int) {
-	n = HeaderBinco.Marshal(v.Header, bs)
-	n += values.ByteSlice.Marshal(v.OldSeedSeal, bs[n:])
-	return n + values.ByteSlice.Marshal(v.NewSeedSeal, bs[n:])
+func (s pendingRotationByteCodec) Marshal(v PendingRotation, bs []byte) (n int) {
+	n = HeaderByteCodec.Marshal(v.Header, bs)
+	n += bvalues.ByteSlice.Marshal(v.OldSeedSeal, bs[n:])
+	return n + bvalues.ByteSlice.Marshal(v.NewSeedSeal, bs[n:])
 }
 
-func (s pendingRotationBinco) Unmarshal(bs []byte) (v PendingRotation, n int, err error) {
-	v.Header, n, err = HeaderBinco.Unmarshal(bs)
+func (s pendingRotationByteCodec) Unmarshal(bs []byte) (v PendingRotation, n int, err error) {
+	v.Header, n, err = HeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.OldSeedSeal, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.OldSeedSeal, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.NewSeedSeal, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.NewSeedSeal, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s pendingRotationBinco) Size(v PendingRotation) (size int) {
-	size = HeaderBinco.Size(v.Header)
-	size += values.ByteSlice.Size(v.OldSeedSeal)
-	return size + values.ByteSlice.Size(v.NewSeedSeal)
+func (s pendingRotationByteCodec) Size(v PendingRotation) (size int) {
+	size = HeaderByteCodec.Size(v.Header)
+	size += bvalues.ByteSlice.Size(v.OldSeedSeal)
+	return size + bvalues.ByteSlice.Size(v.NewSeedSeal)
 }
 
-func (s pendingRotationBinco) Skip(bs []byte) (n int, err error) {
-	n, err = HeaderBinco.Skip(bs)
+func (s pendingRotationByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = HeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	return
 }

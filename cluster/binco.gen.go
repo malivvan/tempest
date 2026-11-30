@@ -3,60 +3,54 @@
 package cluster
 
 import (
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
 )
 
-// CommandSchemaFingerprint identifies the stream layout of Command: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const CommandSchemaFingerprint = "88c3b779adfff9568276400c0ece5f0e03e7de4c7ce85afb49d01c2390f894b7"
+var CommandByteCodec = commandByteCodec{}
 
-var CommandBinco = commandBinco{}
+type commandByteCodec struct{}
 
-type commandBinco struct{}
-
-func (s commandBinco) Marshal(v Command, bs []byte) (n int) {
-	n = values.String.Marshal(v.Op, bs)
-	n += values.ByteSlice.Marshal(v.Arg, bs[n:])
-	return n + varint.Int64.Marshal(v.At, bs[n:])
+func (s commandByteCodec) Marshal(v Command, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.Op, bs)
+	n += bvalues.ByteSlice.Marshal(v.Arg, bs[n:])
+	return n + bvarint.Int64.Marshal(v.At, bs[n:])
 }
 
-func (s commandBinco) Unmarshal(bs []byte) (v Command, n int, err error) {
-	v.Op, n, err = values.String.Unmarshal(bs)
+func (s commandByteCodec) Unmarshal(bs []byte) (v Command, n int, err error) {
+	v.Op, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Arg, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Arg, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.At, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.At, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s commandBinco) Size(v Command) (size int) {
-	size = values.String.Size(v.Op)
-	size += values.ByteSlice.Size(v.Arg)
-	return size + varint.Int64.Size(v.At)
+func (s commandByteCodec) Size(v Command) (size int) {
+	size = bvalues.String.Size(v.Op)
+	size += bvalues.ByteSlice.Size(v.Arg)
+	return size + bvarint.Int64.Size(v.At)
 }
 
-func (s commandBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s commandByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	return
 }

@@ -98,11 +98,11 @@ func encodeCommand(op string, at int64, arg any) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cluster: encode %s argument: %w", op, err)
 	}
-	return binco2.Encode(CommandBinco, Command{Op: op, Arg: raw, At: at})
+	return binco2.Encode(CommandByteCodec, Command{Op: op, Arg: raw, At: at})
 }
 
 func decodeCommand(data []byte) (Command, error) {
-	c, err := binco2.Decode(CommandBinco, data)
+	c, err := binco2.Decode(CommandByteCodec, data)
 	if err != nil {
 		return Command{}, fmt.Errorf("cluster: decode command: %w", err)
 	}

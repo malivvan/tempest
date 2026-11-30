@@ -6,7 +6,7 @@ package raft
 import (
 	"fmt"
 
-	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/byte/values"
 
 	binco "github.com/malivvan/tempest/internal/binco"
 )
@@ -373,7 +373,7 @@ func decodePeers(buf []byte, trans Transport) (Configuration, error) {
 // are therefore part of the on-disk format, and changing the directed field list
 // of Configuration changes them.
 func EncodeConfiguration(configuration Configuration) []byte {
-	buf, err := binco.Encode(ConfigurationBinco, configuration)
+	buf, err := binco.Encode(ConfigurationByteCodec, configuration)
 	if err != nil {
 		panic(fmt.Errorf("failed to encode configuration: %v", err))
 	}
@@ -383,7 +383,7 @@ func EncodeConfiguration(configuration Configuration) []byte {
 // DecodeConfiguration deserializes a Configuration with its generated binco
 // serializer, or panics on errors. Trailing bytes are refused.
 func DecodeConfiguration(buf []byte) Configuration {
-	configuration, err := binco.Decode(ConfigurationBinco, buf)
+	configuration, err := binco.Decode(ConfigurationByteCodec, buf)
 	if err != nil {
 		panic(fmt.Errorf("failed to decode configuration: %v", err))
 	}

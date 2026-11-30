@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/byte/values"
 
 	binco "github.com/malivvan/tempest/internal/binco"
 )

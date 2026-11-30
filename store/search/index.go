@@ -417,7 +417,7 @@ func (s *Store) loadMeta(b *bolt.Bucket) (IndexMetaRecord, bool, error) {
 	if err != nil {
 		return meta, false, err
 	}
-	if err := binco.DecodeInto(IndexMetaRecordBinco, plain, &meta); err != nil {
+	if err := binco.DecodeInto(IndexMetaRecordByteCodec, plain, &meta); err != nil {
 		return meta, false, fmt.Errorf("search: decode metadata: %w", err)
 	}
 	return meta, true, nil
@@ -425,7 +425,7 @@ func (s *Store) loadMeta(b *bolt.Bucket) (IndexMetaRecord, bool, error) {
 
 // saveMeta writes the index metadata.
 func (s *Store) saveMeta(b *bolt.Bucket, meta IndexMetaRecord) error {
-	raw, err := binco.Encode(IndexMetaRecordBinco, meta)
+	raw, err := binco.Encode(IndexMetaRecordByteCodec, meta)
 	if err != nil {
 		return fmt.Errorf("search: encode metadata: %w", err)
 	}
@@ -465,7 +465,7 @@ func (idx *Index) loadDoc(docs *bolt.Bucket, id string) (docRecord, bool, error)
 		return doc, false, err
 	}
 	var wire DocRecordWire
-	if err := binco.DecodeInto(DocRecordWireBinco, plain, &wire); err != nil {
+	if err := binco.DecodeInto(DocRecordWireByteCodec, plain, &wire); err != nil {
 		return doc, false, fmt.Errorf("search: decode document %q: %w", id, err)
 	}
 	doc = wire.fromWire()
@@ -477,7 +477,7 @@ func (idx *Index) loadDoc(docs *bolt.Bucket, id string) (docRecord, bool, error)
 
 // saveDoc writes a document record.
 func (idx *Index) saveDoc(docs *bolt.Bucket, id string, doc docRecord) error {
-	raw, err := binco.Encode(DocRecordWireBinco, doc.toWire())
+	raw, err := binco.Encode(DocRecordWireByteCodec, doc.toWire())
 	if err != nil {
 		return fmt.Errorf("search: encode document %q: %w", id, err)
 	}
@@ -503,7 +503,7 @@ func (idx *Index) loadTerm(terms *bolt.Bucket, term string) (TermRecord, bool, e
 	if err != nil {
 		return rec, false, err
 	}
-	if err := binco.DecodeInto(TermRecordBinco, plain, &rec); err != nil {
+	if err := binco.DecodeInto(TermRecordByteCodec, plain, &rec); err != nil {
 		return rec, false, fmt.Errorf("search: decode posting list: %w", err)
 	}
 	return rec, true, nil
@@ -519,7 +519,7 @@ func (idx *Index) saveTerm(terms *bolt.Bucket, term string, rec TermRecord) erro
 		return terms.Delete(key)
 	}
 	sort.Strings(rec.Docs)
-	raw, err := binco.Encode(TermRecordBinco, rec)
+	raw, err := binco.Encode(TermRecordByteCodec, rec)
 	if err != nil {
 		return fmt.Errorf("search: encode posting list: %w", err)
 	}

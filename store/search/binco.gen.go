@@ -3,492 +3,456 @@
 package search
 
 import (
-	"github.com/malivvan/binco/pkg/scalar"
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
 )
 
 var (
-	slice1kq39L4q3nj49zdFΣy6vIgΞΞ = values.NewSliceSerializer[int](varint.Int, &values.SliceConfig[int]{})
-	sliceMir3DN9VY3JΣPKSXMmaWlAΞΞ = values.NewSliceSerializer[TermPositions](TermPositionsBinco, &values.SliceConfig[TermPositions]{})
-	slicel4UWMtiPHnwTb1J03YqRagΞΞ = values.NewSliceSerializer[TermCount](TermCountBinco, &values.SliceConfig[TermCount]{})
-	slicemOC4mW8jTWVxC8nBOLB2eQΞΞ = values.NewSliceSerializer[string](values.String, &values.SliceConfig[string]{})
+	slice1kq39L4q3nj49zdFΣy6vIgΞΞByte = bvalues.NewSliceSerializer[int](bvarint.Int, &bvalues.SliceConfig[int]{})
+	sliceMir3DN9VY3JΣPKSXMmaWlAΞΞByte = bvalues.NewSliceSerializer[TermPositions](TermPositionsByteCodec, &bvalues.SliceConfig[TermPositions]{})
+	slicel4UWMtiPHnwTb1J03YqRagΞΞByte = bvalues.NewSliceSerializer[TermCount](TermCountByteCodec, &bvalues.SliceConfig[TermCount]{})
+	slicemOC4mW8jTWVxC8nBOLB2eQΞΞByte = bvalues.NewSliceSerializer[string](bvalues.String, &bvalues.SliceConfig[string]{})
 )
 
-// IndexMetaRecordSchemaFingerprint identifies the stream layout of IndexMetaRecord: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const IndexMetaRecordSchemaFingerprint = "697749956f59ec185c03d2d8ff35de290d83fe329e1eb6eb4275ae12bae478d7"
+var IndexMetaRecordByteCodec = indexMetaRecordByteCodec{}
 
-var IndexMetaRecordBinco = indexMetaRecordBinco{}
+type indexMetaRecordByteCodec struct{}
 
-type indexMetaRecordBinco struct{}
-
-func (s indexMetaRecordBinco) Marshal(v IndexMetaRecord, bs []byte) (n int) {
-	n = varint.Int64.Marshal(v.DocCount, bs)
-	n += varint.Int64.Marshal(v.TotalLen, bs[n:])
-	n += scalar.Float64.Marshal(v.K1, bs[n:])
-	n += scalar.Float64.Marshal(v.B, bs[n:])
-	n += values.String.Marshal(v.Tokenizer, bs[n:])
-	n += values.String.Marshal(v.Analyzer, bs[n:])
-	n += values.Bool.Marshal(v.StoreText, bs[n:])
-	n += values.Bool.Marshal(v.Positions, bs[n:])
-	return n + values.Bool.Marshal(v.Scope, bs[n:])
+func (s indexMetaRecordByteCodec) Marshal(v IndexMetaRecord, bs []byte) (n int) {
+	n = bvarint.Int64.Marshal(v.DocCount, bs)
+	n += bvarint.Int64.Marshal(v.TotalLen, bs[n:])
+	n += bscalar.Float64.Marshal(v.K1, bs[n:])
+	n += bscalar.Float64.Marshal(v.B, bs[n:])
+	n += bvalues.String.Marshal(v.Tokenizer, bs[n:])
+	n += bvalues.String.Marshal(v.Analyzer, bs[n:])
+	n += bvalues.Bool.Marshal(v.StoreText, bs[n:])
+	n += bvalues.Bool.Marshal(v.Positions, bs[n:])
+	return n + bvalues.Bool.Marshal(v.Scope, bs[n:])
 }
 
-func (s indexMetaRecordBinco) Unmarshal(bs []byte) (v IndexMetaRecord, n int, err error) {
-	v.DocCount, n, err = varint.Int64.Unmarshal(bs)
+func (s indexMetaRecordByteCodec) Unmarshal(bs []byte) (v IndexMetaRecord, n int, err error) {
+	v.DocCount, n, err = bvarint.Int64.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.TotalLen, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.TotalLen, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.K1, n1, err = scalar.Float64.Unmarshal(bs[n:])
+	v.K1, n1, err = bscalar.Float64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.B, n1, err = scalar.Float64.Unmarshal(bs[n:])
+	v.B, n1, err = bscalar.Float64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Tokenizer, n1, err = values.String.Unmarshal(bs[n:])
+	v.Tokenizer, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Analyzer, n1, err = values.String.Unmarshal(bs[n:])
+	v.Analyzer, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.StoreText, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.StoreText, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Positions, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Positions, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Scope, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Scope, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s indexMetaRecordBinco) Size(v IndexMetaRecord) (size int) {
-	size = varint.Int64.Size(v.DocCount)
-	size += varint.Int64.Size(v.TotalLen)
-	size += scalar.Float64.Size(v.K1)
-	size += scalar.Float64.Size(v.B)
-	size += values.String.Size(v.Tokenizer)
-	size += values.String.Size(v.Analyzer)
-	size += values.Bool.Size(v.StoreText)
-	size += values.Bool.Size(v.Positions)
-	return size + values.Bool.Size(v.Scope)
+func (s indexMetaRecordByteCodec) Size(v IndexMetaRecord) (size int) {
+	size = bvarint.Int64.Size(v.DocCount)
+	size += bvarint.Int64.Size(v.TotalLen)
+	size += bscalar.Float64.Size(v.K1)
+	size += bscalar.Float64.Size(v.B)
+	size += bvalues.String.Size(v.Tokenizer)
+	size += bvalues.String.Size(v.Analyzer)
+	size += bvalues.Bool.Size(v.StoreText)
+	size += bvalues.Bool.Size(v.Positions)
+	return size + bvalues.Bool.Size(v.Scope)
 }
 
-func (s indexMetaRecordBinco) Skip(bs []byte) (n int, err error) {
-	n, err = varint.Int64.Skip(bs)
+func (s indexMetaRecordByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvarint.Int64.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = scalar.Float64.Skip(bs[n:])
+	n1, err = bscalar.Float64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = scalar.Float64.Skip(bs[n:])
+	n1, err = bscalar.Float64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// TermCountSchemaFingerprint identifies the stream layout of TermCount: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const TermCountSchemaFingerprint = "377c0d4076290ff1fc88be82e0a513e2a0ea46aa1c985bd49d236be4b36e251e"
+var TermCountByteCodec = termCountByteCodec{}
 
-var TermCountBinco = termCountBinco{}
+type termCountByteCodec struct{}
 
-type termCountBinco struct{}
-
-func (s termCountBinco) Marshal(v TermCount, bs []byte) (n int) {
-	n = values.String.Marshal(v.Term, bs)
-	return n + varint.Int.Marshal(v.Count, bs[n:])
+func (s termCountByteCodec) Marshal(v TermCount, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.Term, bs)
+	return n + bvarint.Int.Marshal(v.Count, bs[n:])
 }
 
-func (s termCountBinco) Unmarshal(bs []byte) (v TermCount, n int, err error) {
-	v.Term, n, err = values.String.Unmarshal(bs)
+func (s termCountByteCodec) Unmarshal(bs []byte) (v TermCount, n int, err error) {
+	v.Term, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Count, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.Count, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s termCountBinco) Size(v TermCount) (size int) {
-	size = values.String.Size(v.Term)
-	return size + varint.Int.Size(v.Count)
+func (s termCountByteCodec) Size(v TermCount) (size int) {
+	size = bvalues.String.Size(v.Term)
+	return size + bvarint.Int.Size(v.Count)
 }
 
-func (s termCountBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s termCountByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// TermPositionsSchemaFingerprint identifies the stream layout of TermPositions: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const TermPositionsSchemaFingerprint = "c1dca1c04f28d7177aa0eb0b7f81aa40ef7cb500638536cf03fb0dc0db6bd73d"
+var TermPositionsByteCodec = termPositionsByteCodec{}
 
-var TermPositionsBinco = termPositionsBinco{}
+type termPositionsByteCodec struct{}
 
-type termPositionsBinco struct{}
-
-func (s termPositionsBinco) Marshal(v TermPositions, bs []byte) (n int) {
-	n = values.String.Marshal(v.Term, bs)
-	return n + slice1kq39L4q3nj49zdFΣy6vIgΞΞ.Marshal(v.Pos, bs[n:])
+func (s termPositionsByteCodec) Marshal(v TermPositions, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.Term, bs)
+	return n + slice1kq39L4q3nj49zdFΣy6vIgΞΞByte.Marshal(v.Pos, bs[n:])
 }
 
-func (s termPositionsBinco) Unmarshal(bs []byte) (v TermPositions, n int, err error) {
-	v.Term, n, err = values.String.Unmarshal(bs)
+func (s termPositionsByteCodec) Unmarshal(bs []byte) (v TermPositions, n int, err error) {
+	v.Term, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Pos, n1, err = slice1kq39L4q3nj49zdFΣy6vIgΞΞ.Unmarshal(bs[n:])
+	v.Pos, n1, err = slice1kq39L4q3nj49zdFΣy6vIgΞΞByte.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s termPositionsBinco) Size(v TermPositions) (size int) {
-	size = values.String.Size(v.Term)
-	return size + slice1kq39L4q3nj49zdFΣy6vIgΞΞ.Size(v.Pos)
+func (s termPositionsByteCodec) Size(v TermPositions) (size int) {
+	size = bvalues.String.Size(v.Term)
+	return size + slice1kq39L4q3nj49zdFΣy6vIgΞΞByte.Size(v.Pos)
 }
 
-func (s termPositionsBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s termPositionsByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = slice1kq39L4q3nj49zdFΣy6vIgΞΞ.Skip(bs[n:])
+	n1, err = slice1kq39L4q3nj49zdFΣy6vIgΞΞByte.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// DocRecordWireSchemaFingerprint identifies the stream layout of DocRecordWire: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const DocRecordWireSchemaFingerprint = "8441c46cc621f96c7746a2082e6fefa28b1d4cae7b1bfb20747aff2d061ed197"
+var DocRecordWireByteCodec = docRecordWireByteCodec{}
 
-var DocRecordWireBinco = docRecordWireBinco{}
+type docRecordWireByteCodec struct{}
 
-type docRecordWireBinco struct{}
-
-func (s docRecordWireBinco) Marshal(v DocRecordWire, bs []byte) (n int) {
-	n = varint.Int.Marshal(v.Length, bs)
-	n += slicel4UWMtiPHnwTb1J03YqRagΞΞ.Marshal(v.TF, bs[n:])
-	n += sliceMir3DN9VY3JΣPKSXMmaWlAΞΞ.Marshal(v.Pos, bs[n:])
-	n += values.String.Marshal(v.Text, bs[n:])
-	n += values.String.Marshal(v.Tenant, bs[n:])
-	n += values.String.Marshal(v.Subject, bs[n:])
-	n += values.String.Marshal(v.Visible, bs[n:])
-	return n + varint.Int64.Marshal(v.ExpiresAt, bs[n:])
+func (s docRecordWireByteCodec) Marshal(v DocRecordWire, bs []byte) (n int) {
+	n = bvarint.Int.Marshal(v.Length, bs)
+	n += slicel4UWMtiPHnwTb1J03YqRagΞΞByte.Marshal(v.TF, bs[n:])
+	n += sliceMir3DN9VY3JΣPKSXMmaWlAΞΞByte.Marshal(v.Pos, bs[n:])
+	n += bvalues.String.Marshal(v.Text, bs[n:])
+	n += bvalues.String.Marshal(v.Tenant, bs[n:])
+	n += bvalues.String.Marshal(v.Subject, bs[n:])
+	n += bvalues.String.Marshal(v.Visible, bs[n:])
+	return n + bvarint.Int64.Marshal(v.ExpiresAt, bs[n:])
 }
 
-func (s docRecordWireBinco) Unmarshal(bs []byte) (v DocRecordWire, n int, err error) {
-	v.Length, n, err = varint.Int.Unmarshal(bs)
+func (s docRecordWireByteCodec) Unmarshal(bs []byte) (v DocRecordWire, n int, err error) {
+	v.Length, n, err = bvarint.Int.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.TF, n1, err = slicel4UWMtiPHnwTb1J03YqRagΞΞ.Unmarshal(bs[n:])
+	v.TF, n1, err = slicel4UWMtiPHnwTb1J03YqRagΞΞByte.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Pos, n1, err = sliceMir3DN9VY3JΣPKSXMmaWlAΞΞ.Unmarshal(bs[n:])
+	v.Pos, n1, err = sliceMir3DN9VY3JΣPKSXMmaWlAΞΞByte.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Text, n1, err = values.String.Unmarshal(bs[n:])
+	v.Text, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Tenant, n1, err = values.String.Unmarshal(bs[n:])
+	v.Tenant, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Subject, n1, err = values.String.Unmarshal(bs[n:])
+	v.Subject, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Visible, n1, err = values.String.Unmarshal(bs[n:])
+	v.Visible, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.ExpiresAt, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.ExpiresAt, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s docRecordWireBinco) Size(v DocRecordWire) (size int) {
-	size = varint.Int.Size(v.Length)
-	size += slicel4UWMtiPHnwTb1J03YqRagΞΞ.Size(v.TF)
-	size += sliceMir3DN9VY3JΣPKSXMmaWlAΞΞ.Size(v.Pos)
-	size += values.String.Size(v.Text)
-	size += values.String.Size(v.Tenant)
-	size += values.String.Size(v.Subject)
-	size += values.String.Size(v.Visible)
-	return size + varint.Int64.Size(v.ExpiresAt)
+func (s docRecordWireByteCodec) Size(v DocRecordWire) (size int) {
+	size = bvarint.Int.Size(v.Length)
+	size += slicel4UWMtiPHnwTb1J03YqRagΞΞByte.Size(v.TF)
+	size += sliceMir3DN9VY3JΣPKSXMmaWlAΞΞByte.Size(v.Pos)
+	size += bvalues.String.Size(v.Text)
+	size += bvalues.String.Size(v.Tenant)
+	size += bvalues.String.Size(v.Subject)
+	size += bvalues.String.Size(v.Visible)
+	return size + bvarint.Int64.Size(v.ExpiresAt)
 }
 
-func (s docRecordWireBinco) Skip(bs []byte) (n int, err error) {
-	n, err = varint.Int.Skip(bs)
+func (s docRecordWireByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvarint.Int.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = slicel4UWMtiPHnwTb1J03YqRagΞΞ.Skip(bs[n:])
+	n1, err = slicel4UWMtiPHnwTb1J03YqRagΞΞByte.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = sliceMir3DN9VY3JΣPKSXMmaWlAΞΞ.Skip(bs[n:])
+	n1, err = sliceMir3DN9VY3JΣPKSXMmaWlAΞΞByte.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// TermRecordSchemaFingerprint identifies the stream layout of TermRecord: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const TermRecordSchemaFingerprint = "4b1e66339301747a33e040c5c1753e70ae312055a2fc378d9a62cc692bf2ec58"
+var TermRecordByteCodec = termRecordByteCodec{}
 
-var TermRecordBinco = termRecordBinco{}
+type termRecordByteCodec struct{}
 
-type termRecordBinco struct{}
-
-func (s termRecordBinco) Marshal(v TermRecord, bs []byte) (n int) {
-	return slicemOC4mW8jTWVxC8nBOLB2eQΞΞ.Marshal(v.Docs, bs)
+func (s termRecordByteCodec) Marshal(v TermRecord, bs []byte) (n int) {
+	return slicemOC4mW8jTWVxC8nBOLB2eQΞΞByte.Marshal(v.Docs, bs)
 }
 
-func (s termRecordBinco) Unmarshal(bs []byte) (v TermRecord, n int, err error) {
-	v.Docs, n, err = slicemOC4mW8jTWVxC8nBOLB2eQΞΞ.Unmarshal(bs)
+func (s termRecordByteCodec) Unmarshal(bs []byte) (v TermRecord, n int, err error) {
+	v.Docs, n, err = slicemOC4mW8jTWVxC8nBOLB2eQΞΞByte.Unmarshal(bs)
 	return
 }
 
-func (s termRecordBinco) Size(v TermRecord) (size int) {
-	return slicemOC4mW8jTWVxC8nBOLB2eQΞΞ.Size(v.Docs)
+func (s termRecordByteCodec) Size(v TermRecord) (size int) {
+	return slicemOC4mW8jTWVxC8nBOLB2eQΞΞByte.Size(v.Docs)
 }
 
-func (s termRecordBinco) Skip(bs []byte) (n int, err error) {
-	n, err = slicemOC4mW8jTWVxC8nBOLB2eQΞΞ.Skip(bs)
+func (s termRecordByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = slicemOC4mW8jTWVxC8nBOLB2eQΞΞByte.Skip(bs)
 	return
 }
 
-// IndexMetaSchemaFingerprint identifies the stream layout of IndexMeta: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const IndexMetaSchemaFingerprint = "7671ae5b26d0ece785a5bc4f8174c85c753c01e1c5c9d5d576e9194d817ec4c5"
+var IndexMetaByteCodec = indexMetaByteCodec{}
 
-var IndexMetaBinco = indexMetaBinco{}
+type indexMetaByteCodec struct{}
 
-type indexMetaBinco struct{}
-
-func (s indexMetaBinco) Marshal(v IndexMeta, bs []byte) (n int) {
-	n = scalar.Float64.Marshal(v.K1, bs)
-	n += scalar.Float64.Marshal(v.B, bs[n:])
-	n += values.String.Marshal(v.Tokenizer, bs[n:])
-	n += values.String.Marshal(v.Analyzer, bs[n:])
-	n += varint.Int64.Marshal(v.DocCount, bs[n:])
-	n += varint.Int64.Marshal(v.TotalLen, bs[n:])
-	n += values.Bool.Marshal(v.StoreText, bs[n:])
-	n += values.Bool.Marshal(v.Positions, bs[n:])
-	return n + values.Bool.Marshal(v.Scope, bs[n:])
+func (s indexMetaByteCodec) Marshal(v IndexMeta, bs []byte) (n int) {
+	n = bscalar.Float64.Marshal(v.K1, bs)
+	n += bscalar.Float64.Marshal(v.B, bs[n:])
+	n += bvalues.String.Marshal(v.Tokenizer, bs[n:])
+	n += bvalues.String.Marshal(v.Analyzer, bs[n:])
+	n += bvarint.Int64.Marshal(v.DocCount, bs[n:])
+	n += bvarint.Int64.Marshal(v.TotalLen, bs[n:])
+	n += bvalues.Bool.Marshal(v.StoreText, bs[n:])
+	n += bvalues.Bool.Marshal(v.Positions, bs[n:])
+	return n + bvalues.Bool.Marshal(v.Scope, bs[n:])
 }
 
-func (s indexMetaBinco) Unmarshal(bs []byte) (v IndexMeta, n int, err error) {
-	v.K1, n, err = scalar.Float64.Unmarshal(bs)
+func (s indexMetaByteCodec) Unmarshal(bs []byte) (v IndexMeta, n int, err error) {
+	v.K1, n, err = bscalar.Float64.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.B, n1, err = scalar.Float64.Unmarshal(bs[n:])
+	v.B, n1, err = bscalar.Float64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Tokenizer, n1, err = values.String.Unmarshal(bs[n:])
+	v.Tokenizer, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Analyzer, n1, err = values.String.Unmarshal(bs[n:])
+	v.Analyzer, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.DocCount, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.DocCount, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.TotalLen, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.TotalLen, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.StoreText, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.StoreText, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Positions, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Positions, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Scope, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Scope, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s indexMetaBinco) Size(v IndexMeta) (size int) {
-	size = scalar.Float64.Size(v.K1)
-	size += scalar.Float64.Size(v.B)
-	size += values.String.Size(v.Tokenizer)
-	size += values.String.Size(v.Analyzer)
-	size += varint.Int64.Size(v.DocCount)
-	size += varint.Int64.Size(v.TotalLen)
-	size += values.Bool.Size(v.StoreText)
-	size += values.Bool.Size(v.Positions)
-	return size + values.Bool.Size(v.Scope)
+func (s indexMetaByteCodec) Size(v IndexMeta) (size int) {
+	size = bscalar.Float64.Size(v.K1)
+	size += bscalar.Float64.Size(v.B)
+	size += bvalues.String.Size(v.Tokenizer)
+	size += bvalues.String.Size(v.Analyzer)
+	size += bvarint.Int64.Size(v.DocCount)
+	size += bvarint.Int64.Size(v.TotalLen)
+	size += bvalues.Bool.Size(v.StoreText)
+	size += bvalues.Bool.Size(v.Positions)
+	return size + bvalues.Bool.Size(v.Scope)
 }
 
-func (s indexMetaBinco) Skip(bs []byte) (n int, err error) {
-	n, err = scalar.Float64.Skip(bs)
+func (s indexMetaByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bscalar.Float64.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = scalar.Float64.Skip(bs[n:])
+	n1, err = bscalar.Float64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }

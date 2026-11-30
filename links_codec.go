@@ -2,7 +2,7 @@ package tempest
 
 import (
 	"github.com/malivvan/binco"
-	"github.com/malivvan/binco/pkg/values"
+	"github.com/malivvan/binco/pkg/byte/values"
 )
 
 // persistedLinkBinco serializes one registered forget link. The record is

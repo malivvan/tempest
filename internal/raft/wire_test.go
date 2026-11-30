@@ -352,12 +352,13 @@ func TestWireFrameGolden(t *testing.T) {
 		t.Fatalf("payload = %#v, want %#v", payload, want)
 	}
 
-	// The schema fingerprints are a second tripwire: a field added without
+	// The generated schema hashes are a second tripwire: they cover the field
+	// names, which a byte comparison above cannot see, so a rename without
 	// thinking raises a diff here too.
-	if AppendEntriesResponseSchemaFingerprint == "" ||
-		RequestVoteRequestSchemaFingerprint == "" ||
-		WireAppendEntriesRequestSchemaFingerprint == "" ||
-		WireResponseSchemaFingerprint == "" {
-		t.Fatalf("generated schema fingerprints must not be empty")
+	if AppendEntriesResponseHash == "" ||
+		RequestVoteRequestHash == "" ||
+		WireAppendEntriesRequestHash == "" ||
+		WireResponseHash == "" {
+		t.Fatalf("generated schema hashes must not be empty")
 	}
 }

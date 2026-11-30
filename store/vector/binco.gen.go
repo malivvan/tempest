@@ -3,86 +3,80 @@
 package vector
 
 import (
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
 )
 
-// HNSWParamsSchemaFingerprint identifies the stream layout of HNSWParams: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const HNSWParamsSchemaFingerprint = "feab9384af36c4e492e6807cef3409b639922a91e8fc8266a5e9e45c7db9c5c8"
+var HNSWParamsByteCodec = hNSWParamsByteCodec{}
 
-var HNSWParamsBinco = hNSWParamsBinco{}
+type hNSWParamsByteCodec struct{}
 
-type hNSWParamsBinco struct{}
-
-func (s hNSWParamsBinco) Marshal(v HNSWParams, bs []byte) (n int) {
-	n = varint.Int.Marshal(v.M, bs)
-	n += varint.Int.Marshal(v.EfConstruction, bs[n:])
-	n += varint.Int.Marshal(v.EfSearch, bs[n:])
-	return n + varint.Int.Marshal(v.K, bs[n:])
+func (s hNSWParamsByteCodec) Marshal(v HNSWParams, bs []byte) (n int) {
+	n = bvarint.Int.Marshal(v.M, bs)
+	n += bvarint.Int.Marshal(v.EfConstruction, bs[n:])
+	n += bvarint.Int.Marshal(v.EfSearch, bs[n:])
+	return n + bvarint.Int.Marshal(v.K, bs[n:])
 }
 
-func (s hNSWParamsBinco) Unmarshal(bs []byte) (v HNSWParams, n int, err error) {
-	v.M, n, err = varint.Int.Unmarshal(bs)
+func (s hNSWParamsByteCodec) Unmarshal(bs []byte) (v HNSWParams, n int, err error) {
+	v.M, n, err = bvarint.Int.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.EfConstruction, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.EfConstruction, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.EfSearch, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.EfSearch, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.K, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.K, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s hNSWParamsBinco) Size(v HNSWParams) (size int) {
-	size = varint.Int.Size(v.M)
-	size += varint.Int.Size(v.EfConstruction)
-	size += varint.Int.Size(v.EfSearch)
-	return size + varint.Int.Size(v.K)
+func (s hNSWParamsByteCodec) Size(v HNSWParams) (size int) {
+	size = bvarint.Int.Size(v.M)
+	size += bvarint.Int.Size(v.EfConstruction)
+	size += bvarint.Int.Size(v.EfSearch)
+	return size + bvarint.Int.Size(v.K)
 }
 
-func (s hNSWParamsBinco) Skip(bs []byte) (n int, err error) {
-	n, err = varint.Int.Skip(bs)
+func (s hNSWParamsByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvarint.Int.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	return
 }
 
-var DistanceBinco = distanceBinco{}
+var DistanceByteCodec = distanceByteCodec{}
 
-type distanceBinco struct{}
+type distanceByteCodec struct{}
 
-func (s distanceBinco) Marshal(v Distance, bs []byte) (n int) {
-	return values.String.Marshal(string(v), bs)
+func (s distanceByteCodec) Marshal(v Distance, bs []byte) (n int) {
+	return bvalues.String.Marshal(string(v), bs)
 }
 
-func (s distanceBinco) Unmarshal(bs []byte) (v Distance, n int, err error) {
-	tmp, n, err := values.String.Unmarshal(bs)
+func (s distanceByteCodec) Unmarshal(bs []byte) (v Distance, n int, err error) {
+	tmp, n, err := bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -90,400 +84,382 @@ func (s distanceBinco) Unmarshal(bs []byte) (v Distance, n int, err error) {
 	return
 }
 
-func (s distanceBinco) Size(v Distance) (size int) {
-	return values.String.Size(string(v))
+func (s distanceByteCodec) Size(v Distance) (size int) {
+	return bvalues.String.Size(string(v))
 }
 
-func (s distanceBinco) Skip(bs []byte) (n int, err error) {
-	return values.String.Skip(bs)
+func (s distanceByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvalues.String.Skip(bs)
 }
 
-// EmbeddingModelSchemaFingerprint identifies the stream layout of EmbeddingModel: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const EmbeddingModelSchemaFingerprint = "fc798f6cdfad6f0ea6fc41cbe2b2702856819e40908601e1abb48d49f1aca821"
+var EmbeddingModelByteCodec = embeddingModelByteCodec{}
 
-var EmbeddingModelBinco = embeddingModelBinco{}
+type embeddingModelByteCodec struct{}
 
-type embeddingModelBinco struct{}
-
-func (s embeddingModelBinco) Marshal(v EmbeddingModel, bs []byte) (n int) {
-	n = values.String.Marshal(v.ID, bs)
-	n += varint.Int.Marshal(v.Dimensions, bs[n:])
-	n += DistanceBinco.Marshal(v.Metric, bs[n:])
-	n += values.Bool.Marshal(v.Normalized, bs[n:])
-	return n + values.String.Marshal(v.Revision, bs[n:])
+func (s embeddingModelByteCodec) Marshal(v EmbeddingModel, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.ID, bs)
+	n += bvarint.Int.Marshal(v.Dimensions, bs[n:])
+	n += DistanceByteCodec.Marshal(v.Metric, bs[n:])
+	n += bvalues.Bool.Marshal(v.Normalized, bs[n:])
+	return n + bvalues.String.Marshal(v.Revision, bs[n:])
 }
 
-func (s embeddingModelBinco) Unmarshal(bs []byte) (v EmbeddingModel, n int, err error) {
-	v.ID, n, err = values.String.Unmarshal(bs)
+func (s embeddingModelByteCodec) Unmarshal(bs []byte) (v EmbeddingModel, n int, err error) {
+	v.ID, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Dimensions, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.Dimensions, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Metric, n1, err = DistanceBinco.Unmarshal(bs[n:])
+	v.Metric, n1, err = DistanceByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Normalized, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Normalized, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Revision, n1, err = values.String.Unmarshal(bs[n:])
+	v.Revision, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s embeddingModelBinco) Size(v EmbeddingModel) (size int) {
-	size = values.String.Size(v.ID)
-	size += varint.Int.Size(v.Dimensions)
-	size += DistanceBinco.Size(v.Metric)
-	size += values.Bool.Size(v.Normalized)
-	return size + values.String.Size(v.Revision)
+func (s embeddingModelByteCodec) Size(v EmbeddingModel) (size int) {
+	size = bvalues.String.Size(v.ID)
+	size += bvarint.Int.Size(v.Dimensions)
+	size += DistanceByteCodec.Size(v.Metric)
+	size += bvalues.Bool.Size(v.Normalized)
+	return size + bvalues.String.Size(v.Revision)
 }
 
-func (s embeddingModelBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s embeddingModelByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = DistanceBinco.Skip(bs[n:])
+	n1, err = DistanceByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// CollectionMetaSchemaFingerprint identifies the stream layout of CollectionMeta: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const CollectionMetaSchemaFingerprint = "961c87455f2b7165eea642f845e3a886d788556b686766acacbc68eda2bf9fa3"
+var CollectionMetaByteCodec = collectionMetaByteCodec{}
 
-var CollectionMetaBinco = collectionMetaBinco{}
+type collectionMetaByteCodec struct{}
 
-type collectionMetaBinco struct{}
-
-func (s collectionMetaBinco) Marshal(v CollectionMeta, bs []byte) (n int) {
-	n = values.String.Marshal(v.Name, bs)
-	n += varint.Int.Marshal(v.VectorLen, bs[n:])
-	n += DistanceBinco.Marshal(v.Metric, bs[n:])
-	n += values.Bool.Marshal(v.UseHNSW, bs[n:])
-	n += HNSWParamsBinco.Marshal(v.HNSWParams, bs[n:])
-	n += values.Bool.Marshal(v.UseQuant, bs[n:])
-	n += varint.Uint32.Marshal(v.FormatVersion, bs[n:])
-	n += values.String.Marshal(v.SchemaFingerprint, bs[n:])
-	n += EmbeddingModelBinco.Marshal(v.Model, bs[n:])
-	n += values.Bool.Marshal(v.AllowMixedModels, bs[n:])
-	n += values.Bool.Marshal(v.Scope, bs[n:])
-	n += varint.Uint32.Marshal(v.IndexFormatVersion, bs[n:])
-	return n + values.Bool.Marshal(v.IndexPersist, bs[n:])
+func (s collectionMetaByteCodec) Marshal(v CollectionMeta, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.Name, bs)
+	n += bvarint.Int.Marshal(v.VectorLen, bs[n:])
+	n += DistanceByteCodec.Marshal(v.Metric, bs[n:])
+	n += bvalues.Bool.Marshal(v.UseHNSW, bs[n:])
+	n += HNSWParamsByteCodec.Marshal(v.HNSWParams, bs[n:])
+	n += bvalues.Bool.Marshal(v.UseQuant, bs[n:])
+	n += bvarint.Uint32.Marshal(v.FormatVersion, bs[n:])
+	n += bvalues.String.Marshal(v.SchemaFingerprint, bs[n:])
+	n += EmbeddingModelByteCodec.Marshal(v.Model, bs[n:])
+	n += bvalues.Bool.Marshal(v.AllowMixedModels, bs[n:])
+	n += bvalues.Bool.Marshal(v.Scope, bs[n:])
+	n += bvarint.Uint32.Marshal(v.IndexFormatVersion, bs[n:])
+	return n + bvalues.Bool.Marshal(v.IndexPersist, bs[n:])
 }
 
-func (s collectionMetaBinco) Unmarshal(bs []byte) (v CollectionMeta, n int, err error) {
-	v.Name, n, err = values.String.Unmarshal(bs)
+func (s collectionMetaByteCodec) Unmarshal(bs []byte) (v CollectionMeta, n int, err error) {
+	v.Name, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.VectorLen, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.VectorLen, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Metric, n1, err = DistanceBinco.Unmarshal(bs[n:])
+	v.Metric, n1, err = DistanceByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.UseHNSW, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.UseHNSW, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.HNSWParams, n1, err = HNSWParamsBinco.Unmarshal(bs[n:])
+	v.HNSWParams, n1, err = HNSWParamsByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.UseQuant, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.UseQuant, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.FormatVersion, n1, err = varint.Uint32.Unmarshal(bs[n:])
+	v.FormatVersion, n1, err = bvarint.Uint32.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.SchemaFingerprint, n1, err = values.String.Unmarshal(bs[n:])
+	v.SchemaFingerprint, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Model, n1, err = EmbeddingModelBinco.Unmarshal(bs[n:])
+	v.Model, n1, err = EmbeddingModelByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.AllowMixedModels, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.AllowMixedModels, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Scope, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Scope, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.IndexFormatVersion, n1, err = varint.Uint32.Unmarshal(bs[n:])
+	v.IndexFormatVersion, n1, err = bvarint.Uint32.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.IndexPersist, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.IndexPersist, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s collectionMetaBinco) Size(v CollectionMeta) (size int) {
-	size = values.String.Size(v.Name)
-	size += varint.Int.Size(v.VectorLen)
-	size += DistanceBinco.Size(v.Metric)
-	size += values.Bool.Size(v.UseHNSW)
-	size += HNSWParamsBinco.Size(v.HNSWParams)
-	size += values.Bool.Size(v.UseQuant)
-	size += varint.Uint32.Size(v.FormatVersion)
-	size += values.String.Size(v.SchemaFingerprint)
-	size += EmbeddingModelBinco.Size(v.Model)
-	size += values.Bool.Size(v.AllowMixedModels)
-	size += values.Bool.Size(v.Scope)
-	size += varint.Uint32.Size(v.IndexFormatVersion)
-	return size + values.Bool.Size(v.IndexPersist)
+func (s collectionMetaByteCodec) Size(v CollectionMeta) (size int) {
+	size = bvalues.String.Size(v.Name)
+	size += bvarint.Int.Size(v.VectorLen)
+	size += DistanceByteCodec.Size(v.Metric)
+	size += bvalues.Bool.Size(v.UseHNSW)
+	size += HNSWParamsByteCodec.Size(v.HNSWParams)
+	size += bvalues.Bool.Size(v.UseQuant)
+	size += bvarint.Uint32.Size(v.FormatVersion)
+	size += bvalues.String.Size(v.SchemaFingerprint)
+	size += EmbeddingModelByteCodec.Size(v.Model)
+	size += bvalues.Bool.Size(v.AllowMixedModels)
+	size += bvalues.Bool.Size(v.Scope)
+	size += bvarint.Uint32.Size(v.IndexFormatVersion)
+	return size + bvalues.Bool.Size(v.IndexPersist)
 }
 
-func (s collectionMetaBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s collectionMetaByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = DistanceBinco.Skip(bs[n:])
+	n1, err = DistanceByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = HNSWParamsBinco.Skip(bs[n:])
+	n1, err = HNSWParamsByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint32.Skip(bs[n:])
+	n1, err = bvarint.Uint32.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = EmbeddingModelBinco.Skip(bs[n:])
+	n1, err = EmbeddingModelByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint32.Skip(bs[n:])
+	n1, err = bvarint.Uint32.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// IndexSnapshotMetaSchemaFingerprint identifies the stream layout of IndexSnapshotMeta: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const IndexSnapshotMetaSchemaFingerprint = "3f977467facb099ff17f7ebc37a22cadc5f81b43bccde81becbaf42ae6af7547"
+var IndexSnapshotMetaByteCodec = indexSnapshotMetaByteCodec{}
 
-var IndexSnapshotMetaBinco = indexSnapshotMetaBinco{}
+type indexSnapshotMetaByteCodec struct{}
 
-type indexSnapshotMetaBinco struct{}
-
-func (s indexSnapshotMetaBinco) Marshal(v IndexSnapshotMeta, bs []byte) (n int) {
-	n = varint.Uint32.Marshal(v.FormatVersion, bs)
-	n += values.String.Marshal(v.Kind, bs[n:])
-	n += DistanceBinco.Marshal(v.Metric, bs[n:])
-	n += varint.Int.Marshal(v.VectorLen, bs[n:])
-	n += HNSWParamsBinco.Marshal(v.HNSWParams, bs[n:])
-	n += varint.Int.Marshal(v.Points, bs[n:])
-	n += varint.Int.Marshal(v.Layers, bs[n:])
-	n += varint.Int64.Marshal(v.Bytes, bs[n:])
-	n += values.String.Marshal(v.Digest, bs[n:])
-	return n + values.String.Marshal(v.SchemaFingerprint, bs[n:])
+func (s indexSnapshotMetaByteCodec) Marshal(v IndexSnapshotMeta, bs []byte) (n int) {
+	n = bvarint.Uint32.Marshal(v.FormatVersion, bs)
+	n += bvalues.String.Marshal(v.Kind, bs[n:])
+	n += DistanceByteCodec.Marshal(v.Metric, bs[n:])
+	n += bvarint.Int.Marshal(v.VectorLen, bs[n:])
+	n += HNSWParamsByteCodec.Marshal(v.HNSWParams, bs[n:])
+	n += bvarint.Int.Marshal(v.Points, bs[n:])
+	n += bvarint.Int.Marshal(v.Layers, bs[n:])
+	n += bvarint.Int64.Marshal(v.Bytes, bs[n:])
+	n += bvalues.String.Marshal(v.Digest, bs[n:])
+	return n + bvalues.String.Marshal(v.SchemaFingerprint, bs[n:])
 }
 
-func (s indexSnapshotMetaBinco) Unmarshal(bs []byte) (v IndexSnapshotMeta, n int, err error) {
-	v.FormatVersion, n, err = varint.Uint32.Unmarshal(bs)
+func (s indexSnapshotMetaByteCodec) Unmarshal(bs []byte) (v IndexSnapshotMeta, n int, err error) {
+	v.FormatVersion, n, err = bvarint.Uint32.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Kind, n1, err = values.String.Unmarshal(bs[n:])
+	v.Kind, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Metric, n1, err = DistanceBinco.Unmarshal(bs[n:])
+	v.Metric, n1, err = DistanceByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.VectorLen, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.VectorLen, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.HNSWParams, n1, err = HNSWParamsBinco.Unmarshal(bs[n:])
+	v.HNSWParams, n1, err = HNSWParamsByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Points, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.Points, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Layers, n1, err = varint.Int.Unmarshal(bs[n:])
+	v.Layers, n1, err = bvarint.Int.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Bytes, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.Bytes, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Digest, n1, err = values.String.Unmarshal(bs[n:])
+	v.Digest, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.SchemaFingerprint, n1, err = values.String.Unmarshal(bs[n:])
+	v.SchemaFingerprint, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s indexSnapshotMetaBinco) Size(v IndexSnapshotMeta) (size int) {
-	size = varint.Uint32.Size(v.FormatVersion)
-	size += values.String.Size(v.Kind)
-	size += DistanceBinco.Size(v.Metric)
-	size += varint.Int.Size(v.VectorLen)
-	size += HNSWParamsBinco.Size(v.HNSWParams)
-	size += varint.Int.Size(v.Points)
-	size += varint.Int.Size(v.Layers)
-	size += varint.Int64.Size(v.Bytes)
-	size += values.String.Size(v.Digest)
-	return size + values.String.Size(v.SchemaFingerprint)
+func (s indexSnapshotMetaByteCodec) Size(v IndexSnapshotMeta) (size int) {
+	size = bvarint.Uint32.Size(v.FormatVersion)
+	size += bvalues.String.Size(v.Kind)
+	size += DistanceByteCodec.Size(v.Metric)
+	size += bvarint.Int.Size(v.VectorLen)
+	size += HNSWParamsByteCodec.Size(v.HNSWParams)
+	size += bvarint.Int.Size(v.Points)
+	size += bvarint.Int.Size(v.Layers)
+	size += bvarint.Int64.Size(v.Bytes)
+	size += bvalues.String.Size(v.Digest)
+	return size + bvalues.String.Size(v.SchemaFingerprint)
 }
 
-func (s indexSnapshotMetaBinco) Skip(bs []byte) (n int, err error) {
-	n, err = varint.Uint32.Skip(bs)
+func (s indexSnapshotMetaByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvarint.Uint32.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = DistanceBinco.Skip(bs[n:])
+	n1, err = DistanceByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = HNSWParamsBinco.Skip(bs[n:])
+	n1, err = HNSWParamsByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int.Skip(bs[n:])
+	n1, err = bvarint.Int.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	return
 }

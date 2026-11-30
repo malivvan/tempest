@@ -3,71 +3,65 @@
 package graphs
 
 import (
-	"github.com/malivvan/binco/pkg/values"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
 )
 
-// PropertyIndexSchemaFingerprint identifies the stream layout of PropertyIndex: a hash
-// of its field names and types in declaration order. The format is positional,
-// so reordering fields silently changes what a stored payload means; compare
-// this constant with the value the writer used to detect that.
-const PropertyIndexSchemaFingerprint = "3e882cdc5ef7d3d9a93ddb5fbac0419eee98f1d3a1a802ff2d6c1f8621f96f1d"
+var PropertyIndexByteCodec = propertyIndexByteCodec{}
 
-var PropertyIndexBinco = propertyIndexBinco{}
+type propertyIndexByteCodec struct{}
 
-type propertyIndexBinco struct{}
-
-func (s propertyIndexBinco) Marshal(v PropertyIndex, bs []byte) (n int) {
-	n = values.String.Marshal(v.Key, bs)
-	n += values.String.Marshal(v.Kind, bs[n:])
-	n += values.String.Marshal(v.Type, bs[n:])
-	return n + values.Bool.Marshal(v.Numeric, bs[n:])
+func (s propertyIndexByteCodec) Marshal(v PropertyIndex, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.Key, bs)
+	n += bvalues.String.Marshal(v.Kind, bs[n:])
+	n += bvalues.String.Marshal(v.Type, bs[n:])
+	return n + bvalues.Bool.Marshal(v.Numeric, bs[n:])
 }
 
-func (s propertyIndexBinco) Unmarshal(bs []byte) (v PropertyIndex, n int, err error) {
-	v.Key, n, err = values.String.Unmarshal(bs)
+func (s propertyIndexByteCodec) Unmarshal(bs []byte) (v PropertyIndex, n int, err error) {
+	v.Key, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Kind, n1, err = values.String.Unmarshal(bs[n:])
+	v.Kind, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Type, n1, err = values.String.Unmarshal(bs[n:])
+	v.Type, n1, err = bvalues.String.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Numeric, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Numeric, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s propertyIndexBinco) Size(v PropertyIndex) (size int) {
-	size = values.String.Size(v.Key)
-	size += values.String.Size(v.Kind)
-	size += values.String.Size(v.Type)
-	return size + values.Bool.Size(v.Numeric)
+func (s propertyIndexByteCodec) Size(v PropertyIndex) (size int) {
+	size = bvalues.String.Size(v.Key)
+	size += bvalues.String.Size(v.Kind)
+	size += bvalues.String.Size(v.Type)
+	return size + bvalues.Bool.Size(v.Numeric)
 }
 
-func (s propertyIndexBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s propertyIndexByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.String.Skip(bs[n:])
+	n1, err = bvalues.String.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }

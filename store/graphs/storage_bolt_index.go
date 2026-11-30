@@ -78,7 +78,7 @@ func (g *graphStorage) CreatePropertyIndex(ctx context.Context, spec PropertyInd
 		if err != nil {
 			return err
 		}
-		raw, err := binco.Encode(PropertyIndexBinco, spec)
+		raw, err := binco.Encode(PropertyIndexByteCodec, spec)
 		if err != nil {
 			return err
 		}
@@ -160,7 +160,7 @@ func (g *graphStorage) PropertyIndexes(ctx context.Context) ([]PropertyIndex, er
 					return nil
 				}
 				var spec PropertyIndex
-				if err := binco.DecodeInto(PropertyIndexBinco, v, &spec); err != nil {
+				if err := binco.DecodeInto(PropertyIndexByteCodec, v, &spec); err != nil {
 					return fmt.Errorf("%w: decode property index: %v", ErrIncompatibleVersion, err)
 				}
 				out = append(out, spec)

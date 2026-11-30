@@ -162,12 +162,12 @@ the CLI's scratch generator has to live inside the module:
 ```sh
 # regenerate
 mkdir -p .binco-tmp
-TMPDIR=$PWD/.binco-tmp go run github.com/malivvan/binco/cmd@v1.1.0 ./internal/raft
+TMPDIR=$PWD/.binco-tmp go run github.com/malivvan/binco/cmd@v1.2.0 ./internal/raft
 rm -rf .binco-tmp
 
 # CI staleness gate
 scratch="$(mktemp -d ./.binco-check.XXXXXX)"
-TMPDIR="$PWD/$scratch" go run github.com/malivvan/binco/cmd@v1.1.0 -check ./internal/raft
+TMPDIR="$PWD/$scratch" go run github.com/malivvan/binco/cmd@v1.2.0 -check ./internal/raft
 rm -rf "$scratch"
 ```
 

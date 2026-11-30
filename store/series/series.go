@@ -139,7 +139,7 @@ func (s *Store) decodeMeta(raw []byte) (SeriesMeta, error) {
 		}
 		raw = plain
 	}
-	if err := binco.DecodeInto(SeriesMetaBinco, raw, &meta); err != nil {
+	if err := binco.DecodeInto(SeriesMetaByteCodec, raw, &meta); err != nil {
 		return SeriesMeta{}, fmt.Errorf("%w: series metadata: %v", ErrIncompatibleVersion, err)
 	}
 	return meta, nil
@@ -153,7 +153,7 @@ func (s *Store) writeMeta(tx *bolt.Tx, name string, meta SeriesMeta) error {
 	if err != nil {
 		return err
 	}
-	data, err := binco.Encode(SeriesMetaBinco, meta)
+	data, err := binco.Encode(SeriesMetaByteCodec, meta)
 	if err != nil {
 		return err
 	}
@@ -254,7 +254,7 @@ func (se *Series) SetLabels(ctx context.Context, labels map[string]string) error
 	}); err != nil {
 		return err
 	}
-	raw, _ := binco.Encode(LabelPairsBinco, sortedLabelPairs(labels))
+	raw, _ := binco.Encode(LabelPairsByteCodec, sortedLabelPairs(labels))
 	return se.store.ledgerEntry("set_labels", se.name, digestOf(raw))
 }
 

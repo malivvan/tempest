@@ -743,8 +743,8 @@ generated serializer for each mapped type once, on the store configuration:
 
 ```go
 records, err := record.Open(ctx, bdb, record.Config{}.
-	Register(UserBinco).
-	Register(OrderBinco))
+	Register(UserByteCodec).
+	Register(OrderByteCodec))
 ```
 
 `Config.Register[T](binco.Serializer[T])` installs the serializer for `T`.

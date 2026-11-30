@@ -76,7 +76,7 @@ func (se *Series) SetRetention(ctx context.Context, r Retention) error {
 	}); err != nil {
 		return err
 	}
-	raw, _ := binco.Encode(RetentionBinco, r)
+	raw, _ := binco.Encode(RetentionByteCodec, r)
 	return se.store.ledgerEntry("set_retention", se.name, digestOf(raw))
 }
 

@@ -95,13 +95,13 @@ func (c ContentConfig) Encode() ([]byte, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	return binco.Encode(ContentConfigBinco, c)
+	return binco.Encode(ContentConfigByteCodec, c)
 }
 
 // DecodeContentConfig parses a stored record.
 func DecodeContentConfig(raw []byte) (ContentConfig, error) {
 	var cfg ContentConfig
-	if err := binco.DecodeInto(ContentConfigBinco, raw, &cfg); err != nil {
+	if err := binco.DecodeInto(ContentConfigByteCodec, raw, &cfg); err != nil {
 		return ContentConfig{}, fmt.Errorf("%w: content layout: %v", ErrInvalidConfig, err)
 	}
 	if err := cfg.validate(); err != nil {

@@ -3,26 +3,26 @@
 package raft
 
 import (
-	"github.com/malivvan/binco/pkg/scalar"
-	"github.com/malivvan/binco/pkg/values"
-	"github.com/malivvan/binco/pkg/varint"
+	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
 )
 
 var (
-	sliceOXudrp0MIszVz7N0k0b8bgΞΞ = values.NewSliceSerializer[WireLogEntry](WireLogEntryBinco, &values.SliceConfig[WireLogEntry]{})
-	sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞ = values.NewSliceSerializer[Server](ServerBinco, &values.SliceConfig[Server]{})
+	sliceOXudrp0MIszVz7N0k0b8bgΞΞByte = bvalues.NewSliceSerializer[WireLogEntry](WireLogEntryByteCodec, &bvalues.SliceConfig[WireLogEntry]{})
+	sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞByte = bvalues.NewSliceSerializer[Server](ServerByteCodec, &bvalues.SliceConfig[Server]{})
 )
 
-var ProtocolVersionBinco = protocolVersionBinco{}
+var ProtocolVersionByteCodec = protocolVersionByteCodec{}
 
-type protocolVersionBinco struct{}
+type protocolVersionByteCodec struct{}
 
-func (s protocolVersionBinco) Marshal(v ProtocolVersion, bs []byte) (n int) {
-	return varint.Int.Marshal(int(v), bs)
+func (s protocolVersionByteCodec) Marshal(v ProtocolVersion, bs []byte) (n int) {
+	return bvarint.Int.Marshal(int(v), bs)
 }
 
-func (s protocolVersionBinco) Unmarshal(bs []byte) (v ProtocolVersion, n int, err error) {
-	tmp, n, err := varint.Int.Unmarshal(bs)
+func (s protocolVersionByteCodec) Unmarshal(bs []byte) (v ProtocolVersion, n int, err error) {
+	tmp, n, err := bvarint.Int.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -30,24 +30,24 @@ func (s protocolVersionBinco) Unmarshal(bs []byte) (v ProtocolVersion, n int, er
 	return
 }
 
-func (s protocolVersionBinco) Size(v ProtocolVersion) (size int) {
-	return varint.Int.Size(int(v))
+func (s protocolVersionByteCodec) Size(v ProtocolVersion) (size int) {
+	return bvarint.Int.Size(int(v))
 }
 
-func (s protocolVersionBinco) Skip(bs []byte) (n int, err error) {
-	return varint.Int.Skip(bs)
+func (s protocolVersionByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvarint.Int.Skip(bs)
 }
 
-var SnapshotVersionBinco = snapshotVersionBinco{}
+var SnapshotVersionByteCodec = snapshotVersionByteCodec{}
 
-type snapshotVersionBinco struct{}
+type snapshotVersionByteCodec struct{}
 
-func (s snapshotVersionBinco) Marshal(v SnapshotVersion, bs []byte) (n int) {
-	return varint.Int.Marshal(int(v), bs)
+func (s snapshotVersionByteCodec) Marshal(v SnapshotVersion, bs []byte) (n int) {
+	return bvarint.Int.Marshal(int(v), bs)
 }
 
-func (s snapshotVersionBinco) Unmarshal(bs []byte) (v SnapshotVersion, n int, err error) {
-	tmp, n, err := varint.Int.Unmarshal(bs)
+func (s snapshotVersionByteCodec) Unmarshal(bs []byte) (v SnapshotVersion, n int, err error) {
+	tmp, n, err := bvarint.Int.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -55,24 +55,24 @@ func (s snapshotVersionBinco) Unmarshal(bs []byte) (v SnapshotVersion, n int, er
 	return
 }
 
-func (s snapshotVersionBinco) Size(v SnapshotVersion) (size int) {
-	return varint.Int.Size(int(v))
+func (s snapshotVersionByteCodec) Size(v SnapshotVersion) (size int) {
+	return bvarint.Int.Size(int(v))
 }
 
-func (s snapshotVersionBinco) Skip(bs []byte) (n int, err error) {
-	return varint.Int.Skip(bs)
+func (s snapshotVersionByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvarint.Int.Skip(bs)
 }
 
-var ServerSuffrageBinco = serverSuffrageBinco{}
+var ServerSuffrageByteCodec = serverSuffrageByteCodec{}
 
-type serverSuffrageBinco struct{}
+type serverSuffrageByteCodec struct{}
 
-func (s serverSuffrageBinco) Marshal(v ServerSuffrage, bs []byte) (n int) {
-	return varint.Int.Marshal(int(v), bs)
+func (s serverSuffrageByteCodec) Marshal(v ServerSuffrage, bs []byte) (n int) {
+	return bvarint.Int.Marshal(int(v), bs)
 }
 
-func (s serverSuffrageBinco) Unmarshal(bs []byte) (v ServerSuffrage, n int, err error) {
-	tmp, n, err := varint.Int.Unmarshal(bs)
+func (s serverSuffrageByteCodec) Unmarshal(bs []byte) (v ServerSuffrage, n int, err error) {
+	tmp, n, err := bvarint.Int.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -80,24 +80,24 @@ func (s serverSuffrageBinco) Unmarshal(bs []byte) (v ServerSuffrage, n int, err 
 	return
 }
 
-func (s serverSuffrageBinco) Size(v ServerSuffrage) (size int) {
-	return varint.Int.Size(int(v))
+func (s serverSuffrageByteCodec) Size(v ServerSuffrage) (size int) {
+	return bvarint.Int.Size(int(v))
 }
 
-func (s serverSuffrageBinco) Skip(bs []byte) (n int, err error) {
-	return varint.Int.Skip(bs)
+func (s serverSuffrageByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvarint.Int.Skip(bs)
 }
 
-var ServerIDBinco = serverIDBinco{}
+var ServerIDByteCodec = serverIDByteCodec{}
 
-type serverIDBinco struct{}
+type serverIDByteCodec struct{}
 
-func (s serverIDBinco) Marshal(v ServerID, bs []byte) (n int) {
-	return values.String.Marshal(string(v), bs)
+func (s serverIDByteCodec) Marshal(v ServerID, bs []byte) (n int) {
+	return bvalues.String.Marshal(string(v), bs)
 }
 
-func (s serverIDBinco) Unmarshal(bs []byte) (v ServerID, n int, err error) {
-	tmp, n, err := values.String.Unmarshal(bs)
+func (s serverIDByteCodec) Unmarshal(bs []byte) (v ServerID, n int, err error) {
+	tmp, n, err := bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -105,24 +105,24 @@ func (s serverIDBinco) Unmarshal(bs []byte) (v ServerID, n int, err error) {
 	return
 }
 
-func (s serverIDBinco) Size(v ServerID) (size int) {
-	return values.String.Size(string(v))
+func (s serverIDByteCodec) Size(v ServerID) (size int) {
+	return bvalues.String.Size(string(v))
 }
 
-func (s serverIDBinco) Skip(bs []byte) (n int, err error) {
-	return values.String.Skip(bs)
+func (s serverIDByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvalues.String.Skip(bs)
 }
 
-var ServerAddressBinco = serverAddressBinco{}
+var ServerAddressByteCodec = serverAddressByteCodec{}
 
-type serverAddressBinco struct{}
+type serverAddressByteCodec struct{}
 
-func (s serverAddressBinco) Marshal(v ServerAddress, bs []byte) (n int) {
-	return values.String.Marshal(string(v), bs)
+func (s serverAddressByteCodec) Marshal(v ServerAddress, bs []byte) (n int) {
+	return bvalues.String.Marshal(string(v), bs)
 }
 
-func (s serverAddressBinco) Unmarshal(bs []byte) (v ServerAddress, n int, err error) {
-	tmp, n, err := values.String.Unmarshal(bs)
+func (s serverAddressByteCodec) Unmarshal(bs []byte) (v ServerAddress, n int, err error) {
+	tmp, n, err := bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -130,106 +130,106 @@ func (s serverAddressBinco) Unmarshal(bs []byte) (v ServerAddress, n int, err er
 	return
 }
 
-func (s serverAddressBinco) Size(v ServerAddress) (size int) {
-	return values.String.Size(string(v))
+func (s serverAddressByteCodec) Size(v ServerAddress) (size int) {
+	return bvalues.String.Size(string(v))
 }
 
-func (s serverAddressBinco) Skip(bs []byte) (n int, err error) {
-	return values.String.Skip(bs)
+func (s serverAddressByteCodec) Skip(bs []byte) (n int, err error) {
+	return bvalues.String.Skip(bs)
 }
 
-// ServerSchemaFingerprint identifies the stream layout of Server: a hash
+// ServerHash identifies the layout of Server: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const ServerSchemaFingerprint = "9e67f416181e8868ed7df7ee98aa24c716ea95e472a8ca48d17afa6555eec7d0"
+const ServerHash = "9e67f416181e8868ed7df7ee98aa24c716ea95e472a8ca48d17afa6555eec7d0"
 
-var ServerBinco = serverBinco{}
+var ServerByteCodec = serverByteCodec{}
 
-type serverBinco struct{}
+type serverByteCodec struct{}
 
-func (s serverBinco) Marshal(v Server, bs []byte) (n int) {
-	n = ServerSuffrageBinco.Marshal(v.Suffrage, bs)
-	n += ServerIDBinco.Marshal(v.ID, bs[n:])
-	return n + ServerAddressBinco.Marshal(v.Address, bs[n:])
+func (s serverByteCodec) Marshal(v Server, bs []byte) (n int) {
+	n = ServerSuffrageByteCodec.Marshal(v.Suffrage, bs)
+	n += ServerIDByteCodec.Marshal(v.ID, bs[n:])
+	return n + ServerAddressByteCodec.Marshal(v.Address, bs[n:])
 }
 
-func (s serverBinco) Unmarshal(bs []byte) (v Server, n int, err error) {
-	v.Suffrage, n, err = ServerSuffrageBinco.Unmarshal(bs)
+func (s serverByteCodec) Unmarshal(bs []byte) (v Server, n int, err error) {
+	v.Suffrage, n, err = ServerSuffrageByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.ID, n1, err = ServerIDBinco.Unmarshal(bs[n:])
+	v.ID, n1, err = ServerIDByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Address, n1, err = ServerAddressBinco.Unmarshal(bs[n:])
+	v.Address, n1, err = ServerAddressByteCodec.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s serverBinco) Size(v Server) (size int) {
-	size = ServerSuffrageBinco.Size(v.Suffrage)
-	size += ServerIDBinco.Size(v.ID)
-	return size + ServerAddressBinco.Size(v.Address)
+func (s serverByteCodec) Size(v Server) (size int) {
+	size = ServerSuffrageByteCodec.Size(v.Suffrage)
+	size += ServerIDByteCodec.Size(v.ID)
+	return size + ServerAddressByteCodec.Size(v.Address)
 }
 
-func (s serverBinco) Skip(bs []byte) (n int, err error) {
-	n, err = ServerSuffrageBinco.Skip(bs)
+func (s serverByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = ServerSuffrageByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = ServerIDBinco.Skip(bs[n:])
+	n1, err = ServerIDByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = ServerAddressBinco.Skip(bs[n:])
+	n1, err = ServerAddressByteCodec.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// ConfigurationSchemaFingerprint identifies the stream layout of Configuration: a hash
+// ConfigurationHash identifies the layout of Configuration: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const ConfigurationSchemaFingerprint = "878dc30c1f3464287f0c52c055d0bdc057760490e505c977c82fd75a3b5675be"
+const ConfigurationHash = "878dc30c1f3464287f0c52c055d0bdc057760490e505c977c82fd75a3b5675be"
 
-var ConfigurationBinco = configurationBinco{}
+var ConfigurationByteCodec = configurationByteCodec{}
 
-type configurationBinco struct{}
+type configurationByteCodec struct{}
 
-func (s configurationBinco) Marshal(v Configuration, bs []byte) (n int) {
-	return sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞ.Marshal(v.Servers, bs)
+func (s configurationByteCodec) Marshal(v Configuration, bs []byte) (n int) {
+	return sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞByte.Marshal(v.Servers, bs)
 }
 
-func (s configurationBinco) Unmarshal(bs []byte) (v Configuration, n int, err error) {
-	v.Servers, n, err = sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞ.Unmarshal(bs)
+func (s configurationByteCodec) Unmarshal(bs []byte) (v Configuration, n int, err error) {
+	v.Servers, n, err = sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞByte.Unmarshal(bs)
 	return
 }
 
-func (s configurationBinco) Size(v Configuration) (size int) {
-	return sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞ.Size(v.Servers)
+func (s configurationByteCodec) Size(v Configuration) (size int) {
+	return sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞByte.Size(v.Servers)
 }
 
-func (s configurationBinco) Skip(bs []byte) (n int, err error) {
-	n, err = sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞ.Skip(bs)
+func (s configurationByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = sliceZΣxmhmvJO5AyMhUv3iSeYgΞΞByte.Skip(bs)
 	return
 }
 
-var LogTypeBinco = logTypeBinco{}
+var LogTypeByteCodec = logTypeByteCodec{}
 
-type logTypeBinco struct{}
+type logTypeByteCodec struct{}
 
-func (s logTypeBinco) Marshal(v LogType, bs []byte) (n int) {
-	return scalar.Uint8.Marshal(uint8(v), bs)
+func (s logTypeByteCodec) Marshal(v LogType, bs []byte) (n int) {
+	return bscalar.Uint8.Marshal(uint8(v), bs)
 }
 
-func (s logTypeBinco) Unmarshal(bs []byte) (v LogType, n int, err error) {
-	tmp, n, err := scalar.Uint8.Unmarshal(bs)
+func (s logTypeByteCodec) Unmarshal(bs []byte) (v LogType, n int, err error) {
+	tmp, n, err := bscalar.Uint8.Unmarshal(bs)
 	if err != nil {
 		return
 	}
@@ -237,912 +237,912 @@ func (s logTypeBinco) Unmarshal(bs []byte) (v LogType, n int, err error) {
 	return
 }
 
-func (s logTypeBinco) Size(v LogType) (size int) {
-	return scalar.Uint8.Size(uint8(v))
+func (s logTypeByteCodec) Size(v LogType) (size int) {
+	return bscalar.Uint8.Size(uint8(v))
 }
 
-func (s logTypeBinco) Skip(bs []byte) (n int, err error) {
-	return scalar.Uint8.Skip(bs)
+func (s logTypeByteCodec) Skip(bs []byte) (n int, err error) {
+	return bscalar.Uint8.Skip(bs)
 }
 
-// RPCHeaderSchemaFingerprint identifies the stream layout of RPCHeader: a hash
+// RPCHeaderHash identifies the layout of RPCHeader: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const RPCHeaderSchemaFingerprint = "730330aa570b4d0558eb8312e7217f60fd66c23c938851f076f94b7af8af3c27"
+const RPCHeaderHash = "730330aa570b4d0558eb8312e7217f60fd66c23c938851f076f94b7af8af3c27"
 
-var RPCHeaderBinco = rPCHeaderBinco{}
+var RPCHeaderByteCodec = rPCHeaderByteCodec{}
 
-type rPCHeaderBinco struct{}
+type rPCHeaderByteCodec struct{}
 
-func (s rPCHeaderBinco) Marshal(v RPCHeader, bs []byte) (n int) {
-	n = ProtocolVersionBinco.Marshal(v.ProtocolVersion, bs)
-	n += values.ByteSlice.Marshal(v.ID, bs[n:])
-	return n + values.ByteSlice.Marshal(v.Addr, bs[n:])
+func (s rPCHeaderByteCodec) Marshal(v RPCHeader, bs []byte) (n int) {
+	n = ProtocolVersionByteCodec.Marshal(v.ProtocolVersion, bs)
+	n += bvalues.ByteSlice.Marshal(v.ID, bs[n:])
+	return n + bvalues.ByteSlice.Marshal(v.Addr, bs[n:])
 }
 
-func (s rPCHeaderBinco) Unmarshal(bs []byte) (v RPCHeader, n int, err error) {
-	v.ProtocolVersion, n, err = ProtocolVersionBinco.Unmarshal(bs)
+func (s rPCHeaderByteCodec) Unmarshal(bs []byte) (v RPCHeader, n int, err error) {
+	v.ProtocolVersion, n, err = ProtocolVersionByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.ID, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.ID, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Addr, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Addr, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s rPCHeaderBinco) Size(v RPCHeader) (size int) {
-	size = ProtocolVersionBinco.Size(v.ProtocolVersion)
-	size += values.ByteSlice.Size(v.ID)
-	return size + values.ByteSlice.Size(v.Addr)
+func (s rPCHeaderByteCodec) Size(v RPCHeader) (size int) {
+	size = ProtocolVersionByteCodec.Size(v.ProtocolVersion)
+	size += bvalues.ByteSlice.Size(v.ID)
+	return size + bvalues.ByteSlice.Size(v.Addr)
 }
 
-func (s rPCHeaderBinco) Skip(bs []byte) (n int, err error) {
-	n, err = ProtocolVersionBinco.Skip(bs)
+func (s rPCHeaderByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = ProtocolVersionByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// AppendEntriesResponseSchemaFingerprint identifies the stream layout of AppendEntriesResponse: a hash
+// AppendEntriesResponseHash identifies the layout of AppendEntriesResponse: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const AppendEntriesResponseSchemaFingerprint = "1f2557e02674dbf39000f36029adf2b37853371524a22c43a298e839aa6a7fc0"
+const AppendEntriesResponseHash = "1f2557e02674dbf39000f36029adf2b37853371524a22c43a298e839aa6a7fc0"
 
-var AppendEntriesResponseBinco = appendEntriesResponseBinco{}
+var AppendEntriesResponseByteCodec = appendEntriesResponseByteCodec{}
 
-type appendEntriesResponseBinco struct{}
+type appendEntriesResponseByteCodec struct{}
 
-func (s appendEntriesResponseBinco) Marshal(v AppendEntriesResponse, bs []byte) (n int) {
-	n = RPCHeaderBinco.Marshal(v.RPCHeader, bs)
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	n += varint.Uint64.Marshal(v.LastLog, bs[n:])
-	n += values.Bool.Marshal(v.Success, bs[n:])
-	return n + values.Bool.Marshal(v.NoRetryBackoff, bs[n:])
+func (s appendEntriesResponseByteCodec) Marshal(v AppendEntriesResponse, bs []byte) (n int) {
+	n = RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	n += bvarint.Uint64.Marshal(v.LastLog, bs[n:])
+	n += bvalues.Bool.Marshal(v.Success, bs[n:])
+	return n + bvalues.Bool.Marshal(v.NoRetryBackoff, bs[n:])
 }
 
-func (s appendEntriesResponseBinco) Unmarshal(bs []byte) (v AppendEntriesResponse, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s appendEntriesResponseByteCodec) Unmarshal(bs []byte) (v AppendEntriesResponse, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LastLog, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.LastLog, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Success, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Success, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.NoRetryBackoff, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.NoRetryBackoff, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s appendEntriesResponseBinco) Size(v AppendEntriesResponse) (size int) {
-	size = RPCHeaderBinco.Size(v.RPCHeader)
-	size += varint.Uint64.Size(v.Term)
-	size += varint.Uint64.Size(v.LastLog)
-	size += values.Bool.Size(v.Success)
-	return size + values.Bool.Size(v.NoRetryBackoff)
+func (s appendEntriesResponseByteCodec) Size(v AppendEntriesResponse) (size int) {
+	size = RPCHeaderByteCodec.Size(v.RPCHeader)
+	size += bvarint.Uint64.Size(v.Term)
+	size += bvarint.Uint64.Size(v.LastLog)
+	size += bvalues.Bool.Size(v.Success)
+	return size + bvalues.Bool.Size(v.NoRetryBackoff)
 }
 
-func (s appendEntriesResponseBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s appendEntriesResponseByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// RequestVoteRequestSchemaFingerprint identifies the stream layout of RequestVoteRequest: a hash
+// RequestVoteRequestHash identifies the layout of RequestVoteRequest: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const RequestVoteRequestSchemaFingerprint = "4d2c0b6c6f44febcf3a2376307bc9eb84ab477b98209e1afd230c378c269ed36"
+const RequestVoteRequestHash = "4d2c0b6c6f44febcf3a2376307bc9eb84ab477b98209e1afd230c378c269ed36"
 
-var RequestVoteRequestBinco = requestVoteRequestBinco{}
+var RequestVoteRequestByteCodec = requestVoteRequestByteCodec{}
 
-type requestVoteRequestBinco struct{}
+type requestVoteRequestByteCodec struct{}
 
-func (s requestVoteRequestBinco) Marshal(v RequestVoteRequest, bs []byte) (n int) {
-	n = RPCHeaderBinco.Marshal(v.RPCHeader, bs)
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	n += values.ByteSlice.Marshal(v.Candidate, bs[n:])
-	n += varint.Uint64.Marshal(v.LastLogIndex, bs[n:])
-	n += varint.Uint64.Marshal(v.LastLogTerm, bs[n:])
-	return n + values.Bool.Marshal(v.LeadershipTransfer, bs[n:])
+func (s requestVoteRequestByteCodec) Marshal(v RequestVoteRequest, bs []byte) (n int) {
+	n = RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Candidate, bs[n:])
+	n += bvarint.Uint64.Marshal(v.LastLogIndex, bs[n:])
+	n += bvarint.Uint64.Marshal(v.LastLogTerm, bs[n:])
+	return n + bvalues.Bool.Marshal(v.LeadershipTransfer, bs[n:])
 }
 
-func (s requestVoteRequestBinco) Unmarshal(bs []byte) (v RequestVoteRequest, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s requestVoteRequestByteCodec) Unmarshal(bs []byte) (v RequestVoteRequest, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Candidate, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Candidate, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LastLogIndex, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.LastLogIndex, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LastLogTerm, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.LastLogTerm, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LeadershipTransfer, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.LeadershipTransfer, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s requestVoteRequestBinco) Size(v RequestVoteRequest) (size int) {
-	size = RPCHeaderBinco.Size(v.RPCHeader)
-	size += varint.Uint64.Size(v.Term)
-	size += values.ByteSlice.Size(v.Candidate)
-	size += varint.Uint64.Size(v.LastLogIndex)
-	size += varint.Uint64.Size(v.LastLogTerm)
-	return size + values.Bool.Size(v.LeadershipTransfer)
+func (s requestVoteRequestByteCodec) Size(v RequestVoteRequest) (size int) {
+	size = RPCHeaderByteCodec.Size(v.RPCHeader)
+	size += bvarint.Uint64.Size(v.Term)
+	size += bvalues.ByteSlice.Size(v.Candidate)
+	size += bvarint.Uint64.Size(v.LastLogIndex)
+	size += bvarint.Uint64.Size(v.LastLogTerm)
+	return size + bvalues.Bool.Size(v.LeadershipTransfer)
 }
 
-func (s requestVoteRequestBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s requestVoteRequestByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// RequestVoteResponseSchemaFingerprint identifies the stream layout of RequestVoteResponse: a hash
+// RequestVoteResponseHash identifies the layout of RequestVoteResponse: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const RequestVoteResponseSchemaFingerprint = "8a66ed96743c3d085cc28bb07cb2abb6b88b4bf0bbea674a080240a9020ce0a8"
+const RequestVoteResponseHash = "8a66ed96743c3d085cc28bb07cb2abb6b88b4bf0bbea674a080240a9020ce0a8"
 
-var RequestVoteResponseBinco = requestVoteResponseBinco{}
+var RequestVoteResponseByteCodec = requestVoteResponseByteCodec{}
 
-type requestVoteResponseBinco struct{}
+type requestVoteResponseByteCodec struct{}
 
-func (s requestVoteResponseBinco) Marshal(v RequestVoteResponse, bs []byte) (n int) {
-	n = RPCHeaderBinco.Marshal(v.RPCHeader, bs)
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	n += values.ByteSlice.Marshal(v.Peers, bs[n:])
-	return n + values.Bool.Marshal(v.Granted, bs[n:])
+func (s requestVoteResponseByteCodec) Marshal(v RequestVoteResponse, bs []byte) (n int) {
+	n = RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Peers, bs[n:])
+	return n + bvalues.Bool.Marshal(v.Granted, bs[n:])
 }
 
-func (s requestVoteResponseBinco) Unmarshal(bs []byte) (v RequestVoteResponse, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s requestVoteResponseByteCodec) Unmarshal(bs []byte) (v RequestVoteResponse, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Peers, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Peers, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Granted, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Granted, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s requestVoteResponseBinco) Size(v RequestVoteResponse) (size int) {
-	size = RPCHeaderBinco.Size(v.RPCHeader)
-	size += varint.Uint64.Size(v.Term)
-	size += values.ByteSlice.Size(v.Peers)
-	return size + values.Bool.Size(v.Granted)
+func (s requestVoteResponseByteCodec) Size(v RequestVoteResponse) (size int) {
+	size = RPCHeaderByteCodec.Size(v.RPCHeader)
+	size += bvarint.Uint64.Size(v.Term)
+	size += bvalues.ByteSlice.Size(v.Peers)
+	return size + bvalues.Bool.Size(v.Granted)
 }
 
-func (s requestVoteResponseBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s requestVoteResponseByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// RequestPreVoteRequestSchemaFingerprint identifies the stream layout of RequestPreVoteRequest: a hash
+// RequestPreVoteRequestHash identifies the layout of RequestPreVoteRequest: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const RequestPreVoteRequestSchemaFingerprint = "7f79315d47f5d39eb48e82bdccc924b9139786ec4d07ff5657ee1d733aecfb5a"
+const RequestPreVoteRequestHash = "7f79315d47f5d39eb48e82bdccc924b9139786ec4d07ff5657ee1d733aecfb5a"
 
-var RequestPreVoteRequestBinco = requestPreVoteRequestBinco{}
+var RequestPreVoteRequestByteCodec = requestPreVoteRequestByteCodec{}
 
-type requestPreVoteRequestBinco struct{}
+type requestPreVoteRequestByteCodec struct{}
 
-func (s requestPreVoteRequestBinco) Marshal(v RequestPreVoteRequest, bs []byte) (n int) {
-	n = RPCHeaderBinco.Marshal(v.RPCHeader, bs)
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	n += varint.Uint64.Marshal(v.LastLogIndex, bs[n:])
-	return n + varint.Uint64.Marshal(v.LastLogTerm, bs[n:])
+func (s requestPreVoteRequestByteCodec) Marshal(v RequestPreVoteRequest, bs []byte) (n int) {
+	n = RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	n += bvarint.Uint64.Marshal(v.LastLogIndex, bs[n:])
+	return n + bvarint.Uint64.Marshal(v.LastLogTerm, bs[n:])
 }
 
-func (s requestPreVoteRequestBinco) Unmarshal(bs []byte) (v RequestPreVoteRequest, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s requestPreVoteRequestByteCodec) Unmarshal(bs []byte) (v RequestPreVoteRequest, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LastLogIndex, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.LastLogIndex, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LastLogTerm, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.LastLogTerm, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s requestPreVoteRequestBinco) Size(v RequestPreVoteRequest) (size int) {
-	size = RPCHeaderBinco.Size(v.RPCHeader)
-	size += varint.Uint64.Size(v.Term)
-	size += varint.Uint64.Size(v.LastLogIndex)
-	return size + varint.Uint64.Size(v.LastLogTerm)
+func (s requestPreVoteRequestByteCodec) Size(v RequestPreVoteRequest) (size int) {
+	size = RPCHeaderByteCodec.Size(v.RPCHeader)
+	size += bvarint.Uint64.Size(v.Term)
+	size += bvarint.Uint64.Size(v.LastLogIndex)
+	return size + bvarint.Uint64.Size(v.LastLogTerm)
 }
 
-func (s requestPreVoteRequestBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s requestPreVoteRequestByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// RequestPreVoteResponseSchemaFingerprint identifies the stream layout of RequestPreVoteResponse: a hash
+// RequestPreVoteResponseHash identifies the layout of RequestPreVoteResponse: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const RequestPreVoteResponseSchemaFingerprint = "6d7c29e1b973d0bde7501aba38ef5a1783818cf79e3f6e0bcdd2ced9bb6adc8c"
+const RequestPreVoteResponseHash = "6d7c29e1b973d0bde7501aba38ef5a1783818cf79e3f6e0bcdd2ced9bb6adc8c"
 
-var RequestPreVoteResponseBinco = requestPreVoteResponseBinco{}
+var RequestPreVoteResponseByteCodec = requestPreVoteResponseByteCodec{}
 
-type requestPreVoteResponseBinco struct{}
+type requestPreVoteResponseByteCodec struct{}
 
-func (s requestPreVoteResponseBinco) Marshal(v RequestPreVoteResponse, bs []byte) (n int) {
-	n = RPCHeaderBinco.Marshal(v.RPCHeader, bs)
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	return n + values.Bool.Marshal(v.Granted, bs[n:])
+func (s requestPreVoteResponseByteCodec) Marshal(v RequestPreVoteResponse, bs []byte) (n int) {
+	n = RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	return n + bvalues.Bool.Marshal(v.Granted, bs[n:])
 }
 
-func (s requestPreVoteResponseBinco) Unmarshal(bs []byte) (v RequestPreVoteResponse, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s requestPreVoteResponseByteCodec) Unmarshal(bs []byte) (v RequestPreVoteResponse, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Granted, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Granted, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s requestPreVoteResponseBinco) Size(v RequestPreVoteResponse) (size int) {
-	size = RPCHeaderBinco.Size(v.RPCHeader)
-	size += varint.Uint64.Size(v.Term)
-	return size + values.Bool.Size(v.Granted)
+func (s requestPreVoteResponseByteCodec) Size(v RequestPreVoteResponse) (size int) {
+	size = RPCHeaderByteCodec.Size(v.RPCHeader)
+	size += bvarint.Uint64.Size(v.Term)
+	return size + bvalues.Bool.Size(v.Granted)
 }
 
-func (s requestPreVoteResponseBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s requestPreVoteResponseByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// InstallSnapshotRequestSchemaFingerprint identifies the stream layout of InstallSnapshotRequest: a hash
+// InstallSnapshotRequestHash identifies the layout of InstallSnapshotRequest: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const InstallSnapshotRequestSchemaFingerprint = "126c478e0a7a306dc1683d7b96236a7e9e3c46ea4ea9d9712798c1ab4ab32f50"
+const InstallSnapshotRequestHash = "126c478e0a7a306dc1683d7b96236a7e9e3c46ea4ea9d9712798c1ab4ab32f50"
 
-var InstallSnapshotRequestBinco = installSnapshotRequestBinco{}
+var InstallSnapshotRequestByteCodec = installSnapshotRequestByteCodec{}
 
-type installSnapshotRequestBinco struct{}
+type installSnapshotRequestByteCodec struct{}
 
-func (s installSnapshotRequestBinco) Marshal(v InstallSnapshotRequest, bs []byte) (n int) {
-	n = RPCHeaderBinco.Marshal(v.RPCHeader, bs)
-	n += SnapshotVersionBinco.Marshal(v.SnapshotVersion, bs[n:])
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	n += values.ByteSlice.Marshal(v.Leader, bs[n:])
-	n += varint.Uint64.Marshal(v.LastLogIndex, bs[n:])
-	n += varint.Uint64.Marshal(v.LastLogTerm, bs[n:])
-	n += values.ByteSlice.Marshal(v.Peers, bs[n:])
-	n += values.ByteSlice.Marshal(v.Configuration, bs[n:])
-	n += varint.Uint64.Marshal(v.ConfigurationIndex, bs[n:])
-	return n + varint.Int64.Marshal(v.Size, bs[n:])
+func (s installSnapshotRequestByteCodec) Marshal(v InstallSnapshotRequest, bs []byte) (n int) {
+	n = RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
+	n += SnapshotVersionByteCodec.Marshal(v.SnapshotVersion, bs[n:])
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Leader, bs[n:])
+	n += bvarint.Uint64.Marshal(v.LastLogIndex, bs[n:])
+	n += bvarint.Uint64.Marshal(v.LastLogTerm, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Peers, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Configuration, bs[n:])
+	n += bvarint.Uint64.Marshal(v.ConfigurationIndex, bs[n:])
+	return n + bvarint.Int64.Marshal(v.Size, bs[n:])
 }
 
-func (s installSnapshotRequestBinco) Unmarshal(bs []byte) (v InstallSnapshotRequest, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s installSnapshotRequestByteCodec) Unmarshal(bs []byte) (v InstallSnapshotRequest, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.SnapshotVersion, n1, err = SnapshotVersionBinco.Unmarshal(bs[n:])
+	v.SnapshotVersion, n1, err = SnapshotVersionByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Leader, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Leader, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LastLogIndex, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.LastLogIndex, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LastLogTerm, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.LastLogTerm, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Peers, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Peers, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Configuration, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Configuration, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.ConfigurationIndex, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.ConfigurationIndex, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Size, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.Size, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s installSnapshotRequestBinco) Size(v InstallSnapshotRequest) (size int) {
-	size = RPCHeaderBinco.Size(v.RPCHeader)
-	size += SnapshotVersionBinco.Size(v.SnapshotVersion)
-	size += varint.Uint64.Size(v.Term)
-	size += values.ByteSlice.Size(v.Leader)
-	size += varint.Uint64.Size(v.LastLogIndex)
-	size += varint.Uint64.Size(v.LastLogTerm)
-	size += values.ByteSlice.Size(v.Peers)
-	size += values.ByteSlice.Size(v.Configuration)
-	size += varint.Uint64.Size(v.ConfigurationIndex)
-	return size + varint.Int64.Size(v.Size)
+func (s installSnapshotRequestByteCodec) Size(v InstallSnapshotRequest) (size int) {
+	size = RPCHeaderByteCodec.Size(v.RPCHeader)
+	size += SnapshotVersionByteCodec.Size(v.SnapshotVersion)
+	size += bvarint.Uint64.Size(v.Term)
+	size += bvalues.ByteSlice.Size(v.Leader)
+	size += bvarint.Uint64.Size(v.LastLogIndex)
+	size += bvarint.Uint64.Size(v.LastLogTerm)
+	size += bvalues.ByteSlice.Size(v.Peers)
+	size += bvalues.ByteSlice.Size(v.Configuration)
+	size += bvarint.Uint64.Size(v.ConfigurationIndex)
+	return size + bvarint.Int64.Size(v.Size)
 }
 
-func (s installSnapshotRequestBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s installSnapshotRequestByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = SnapshotVersionBinco.Skip(bs[n:])
+	n1, err = SnapshotVersionByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// InstallSnapshotResponseSchemaFingerprint identifies the stream layout of InstallSnapshotResponse: a hash
+// InstallSnapshotResponseHash identifies the layout of InstallSnapshotResponse: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const InstallSnapshotResponseSchemaFingerprint = "6bb31f9ccb214eda8c28fe549bc580d1f5c682efae52a30b2b7d8844fdf04166"
+const InstallSnapshotResponseHash = "6bb31f9ccb214eda8c28fe549bc580d1f5c682efae52a30b2b7d8844fdf04166"
 
-var InstallSnapshotResponseBinco = installSnapshotResponseBinco{}
+var InstallSnapshotResponseByteCodec = installSnapshotResponseByteCodec{}
 
-type installSnapshotResponseBinco struct{}
+type installSnapshotResponseByteCodec struct{}
 
-func (s installSnapshotResponseBinco) Marshal(v InstallSnapshotResponse, bs []byte) (n int) {
-	n = RPCHeaderBinco.Marshal(v.RPCHeader, bs)
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	return n + values.Bool.Marshal(v.Success, bs[n:])
+func (s installSnapshotResponseByteCodec) Marshal(v InstallSnapshotResponse, bs []byte) (n int) {
+	n = RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	return n + bvalues.Bool.Marshal(v.Success, bs[n:])
 }
 
-func (s installSnapshotResponseBinco) Unmarshal(bs []byte) (v InstallSnapshotResponse, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s installSnapshotResponseByteCodec) Unmarshal(bs []byte) (v InstallSnapshotResponse, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Success, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Success, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s installSnapshotResponseBinco) Size(v InstallSnapshotResponse) (size int) {
-	size = RPCHeaderBinco.Size(v.RPCHeader)
-	size += varint.Uint64.Size(v.Term)
-	return size + values.Bool.Size(v.Success)
+func (s installSnapshotResponseByteCodec) Size(v InstallSnapshotResponse) (size int) {
+	size = RPCHeaderByteCodec.Size(v.RPCHeader)
+	size += bvarint.Uint64.Size(v.Term)
+	return size + bvalues.Bool.Size(v.Success)
 }
 
-func (s installSnapshotResponseBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s installSnapshotResponseByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// TimeoutNowRequestSchemaFingerprint identifies the stream layout of TimeoutNowRequest: a hash
+// TimeoutNowRequestHash identifies the layout of TimeoutNowRequest: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const TimeoutNowRequestSchemaFingerprint = "1e18edae855fd5b6cc3ff583e7b230289845b75173f28fa95161d1ad85704bb3"
+const TimeoutNowRequestHash = "1e18edae855fd5b6cc3ff583e7b230289845b75173f28fa95161d1ad85704bb3"
 
-var TimeoutNowRequestBinco = timeoutNowRequestBinco{}
+var TimeoutNowRequestByteCodec = timeoutNowRequestByteCodec{}
 
-type timeoutNowRequestBinco struct{}
+type timeoutNowRequestByteCodec struct{}
 
-func (s timeoutNowRequestBinco) Marshal(v TimeoutNowRequest, bs []byte) (n int) {
-	return RPCHeaderBinco.Marshal(v.RPCHeader, bs)
+func (s timeoutNowRequestByteCodec) Marshal(v TimeoutNowRequest, bs []byte) (n int) {
+	return RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
 }
 
-func (s timeoutNowRequestBinco) Unmarshal(bs []byte) (v TimeoutNowRequest, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s timeoutNowRequestByteCodec) Unmarshal(bs []byte) (v TimeoutNowRequest, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	return
 }
 
-func (s timeoutNowRequestBinco) Size(v TimeoutNowRequest) (size int) {
-	return RPCHeaderBinco.Size(v.RPCHeader)
+func (s timeoutNowRequestByteCodec) Size(v TimeoutNowRequest) (size int) {
+	return RPCHeaderByteCodec.Size(v.RPCHeader)
 }
 
-func (s timeoutNowRequestBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s timeoutNowRequestByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	return
 }
 
-// TimeoutNowResponseSchemaFingerprint identifies the stream layout of TimeoutNowResponse: a hash
+// TimeoutNowResponseHash identifies the layout of TimeoutNowResponse: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const TimeoutNowResponseSchemaFingerprint = "1e18edae855fd5b6cc3ff583e7b230289845b75173f28fa95161d1ad85704bb3"
+const TimeoutNowResponseHash = "1e18edae855fd5b6cc3ff583e7b230289845b75173f28fa95161d1ad85704bb3"
 
-var TimeoutNowResponseBinco = timeoutNowResponseBinco{}
+var TimeoutNowResponseByteCodec = timeoutNowResponseByteCodec{}
 
-type timeoutNowResponseBinco struct{}
+type timeoutNowResponseByteCodec struct{}
 
-func (s timeoutNowResponseBinco) Marshal(v TimeoutNowResponse, bs []byte) (n int) {
-	return RPCHeaderBinco.Marshal(v.RPCHeader, bs)
+func (s timeoutNowResponseByteCodec) Marshal(v TimeoutNowResponse, bs []byte) (n int) {
+	return RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
 }
 
-func (s timeoutNowResponseBinco) Unmarshal(bs []byte) (v TimeoutNowResponse, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s timeoutNowResponseByteCodec) Unmarshal(bs []byte) (v TimeoutNowResponse, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	return
 }
 
-func (s timeoutNowResponseBinco) Size(v TimeoutNowResponse) (size int) {
-	return RPCHeaderBinco.Size(v.RPCHeader)
+func (s timeoutNowResponseByteCodec) Size(v TimeoutNowResponse) (size int) {
+	return RPCHeaderByteCodec.Size(v.RPCHeader)
 }
 
-func (s timeoutNowResponseBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s timeoutNowResponseByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	return
 }
 
-// WireLogEntrySchemaFingerprint identifies the stream layout of WireLogEntry: a hash
+// WireLogEntryHash identifies the layout of WireLogEntry: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const WireLogEntrySchemaFingerprint = "5a7b5f87d1f7894c42afb1c264f2cc387b6f9c61c4359cdb66fc07c99306ffd9"
+const WireLogEntryHash = "5a7b5f87d1f7894c42afb1c264f2cc387b6f9c61c4359cdb66fc07c99306ffd9"
 
-var WireLogEntryBinco = wireLogEntryBinco{}
+var WireLogEntryByteCodec = wireLogEntryByteCodec{}
 
-type wireLogEntryBinco struct{}
+type wireLogEntryByteCodec struct{}
 
-func (s wireLogEntryBinco) Marshal(v WireLogEntry, bs []byte) (n int) {
-	n = varint.Uint64.Marshal(v.Index, bs)
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	n += LogTypeBinco.Marshal(v.Type, bs[n:])
-	n += values.ByteSlice.Marshal(v.Data, bs[n:])
-	n += values.ByteSlice.Marshal(v.Extensions, bs[n:])
-	return n + varint.Int64.Marshal(v.AppendedAtNanos, bs[n:])
+func (s wireLogEntryByteCodec) Marshal(v WireLogEntry, bs []byte) (n int) {
+	n = bvarint.Uint64.Marshal(v.Index, bs)
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	n += LogTypeByteCodec.Marshal(v.Type, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Data, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Extensions, bs[n:])
+	return n + bvarint.Int64.Marshal(v.AppendedAtNanos, bs[n:])
 }
 
-func (s wireLogEntryBinco) Unmarshal(bs []byte) (v WireLogEntry, n int, err error) {
-	v.Index, n, err = varint.Uint64.Unmarshal(bs)
+func (s wireLogEntryByteCodec) Unmarshal(bs []byte) (v WireLogEntry, n int, err error) {
+	v.Index, n, err = bvarint.Uint64.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Type, n1, err = LogTypeBinco.Unmarshal(bs[n:])
+	v.Type, n1, err = LogTypeByteCodec.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Data, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Data, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Extensions, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Extensions, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.AppendedAtNanos, n1, err = varint.Int64.Unmarshal(bs[n:])
+	v.AppendedAtNanos, n1, err = bvarint.Int64.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s wireLogEntryBinco) Size(v WireLogEntry) (size int) {
-	size = varint.Uint64.Size(v.Index)
-	size += varint.Uint64.Size(v.Term)
-	size += LogTypeBinco.Size(v.Type)
-	size += values.ByteSlice.Size(v.Data)
-	size += values.ByteSlice.Size(v.Extensions)
-	return size + varint.Int64.Size(v.AppendedAtNanos)
+func (s wireLogEntryByteCodec) Size(v WireLogEntry) (size int) {
+	size = bvarint.Uint64.Size(v.Index)
+	size += bvarint.Uint64.Size(v.Term)
+	size += LogTypeByteCodec.Size(v.Type)
+	size += bvalues.ByteSlice.Size(v.Data)
+	size += bvalues.ByteSlice.Size(v.Extensions)
+	return size + bvarint.Int64.Size(v.AppendedAtNanos)
 }
 
-func (s wireLogEntryBinco) Skip(bs []byte) (n int, err error) {
-	n, err = varint.Uint64.Skip(bs)
+func (s wireLogEntryByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvarint.Uint64.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = LogTypeBinco.Skip(bs[n:])
+	n1, err = LogTypeByteCodec.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Int64.Skip(bs[n:])
+	n1, err = bvarint.Int64.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// WireAppendEntriesRequestSchemaFingerprint identifies the stream layout of WireAppendEntriesRequest: a hash
+// WireAppendEntriesRequestHash identifies the layout of WireAppendEntriesRequest: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const WireAppendEntriesRequestSchemaFingerprint = "3fe39843bf8098008e5021eb787a1ec5e570655c4d818919fb3ef29af116e0f3"
+const WireAppendEntriesRequestHash = "3fe39843bf8098008e5021eb787a1ec5e570655c4d818919fb3ef29af116e0f3"
 
-var WireAppendEntriesRequestBinco = wireAppendEntriesRequestBinco{}
+var WireAppendEntriesRequestByteCodec = wireAppendEntriesRequestByteCodec{}
 
-type wireAppendEntriesRequestBinco struct{}
+type wireAppendEntriesRequestByteCodec struct{}
 
-func (s wireAppendEntriesRequestBinco) Marshal(v WireAppendEntriesRequest, bs []byte) (n int) {
-	n = RPCHeaderBinco.Marshal(v.RPCHeader, bs)
-	n += varint.Uint64.Marshal(v.Term, bs[n:])
-	n += values.ByteSlice.Marshal(v.Leader, bs[n:])
-	n += varint.Uint64.Marshal(v.PrevLogEntry, bs[n:])
-	n += varint.Uint64.Marshal(v.PrevLogTerm, bs[n:])
-	n += sliceOXudrp0MIszVz7N0k0b8bgΞΞ.Marshal(v.Entries, bs[n:])
-	return n + varint.Uint64.Marshal(v.LeaderCommitIndex, bs[n:])
+func (s wireAppendEntriesRequestByteCodec) Marshal(v WireAppendEntriesRequest, bs []byte) (n int) {
+	n = RPCHeaderByteCodec.Marshal(v.RPCHeader, bs)
+	n += bvarint.Uint64.Marshal(v.Term, bs[n:])
+	n += bvalues.ByteSlice.Marshal(v.Leader, bs[n:])
+	n += bvarint.Uint64.Marshal(v.PrevLogEntry, bs[n:])
+	n += bvarint.Uint64.Marshal(v.PrevLogTerm, bs[n:])
+	n += sliceOXudrp0MIszVz7N0k0b8bgΞΞByte.Marshal(v.Entries, bs[n:])
+	return n + bvarint.Uint64.Marshal(v.LeaderCommitIndex, bs[n:])
 }
 
-func (s wireAppendEntriesRequestBinco) Unmarshal(bs []byte) (v WireAppendEntriesRequest, n int, err error) {
-	v.RPCHeader, n, err = RPCHeaderBinco.Unmarshal(bs)
+func (s wireAppendEntriesRequestByteCodec) Unmarshal(bs []byte) (v WireAppendEntriesRequest, n int, err error) {
+	v.RPCHeader, n, err = RPCHeaderByteCodec.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Term, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.Term, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Leader, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Leader, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.PrevLogEntry, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.PrevLogEntry, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.PrevLogTerm, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.PrevLogTerm, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Entries, n1, err = sliceOXudrp0MIszVz7N0k0b8bgΞΞ.Unmarshal(bs[n:])
+	v.Entries, n1, err = sliceOXudrp0MIszVz7N0k0b8bgΞΞByte.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.LeaderCommitIndex, n1, err = varint.Uint64.Unmarshal(bs[n:])
+	v.LeaderCommitIndex, n1, err = bvarint.Uint64.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s wireAppendEntriesRequestBinco) Size(v WireAppendEntriesRequest) (size int) {
-	size = RPCHeaderBinco.Size(v.RPCHeader)
-	size += varint.Uint64.Size(v.Term)
-	size += values.ByteSlice.Size(v.Leader)
-	size += varint.Uint64.Size(v.PrevLogEntry)
-	size += varint.Uint64.Size(v.PrevLogTerm)
-	size += sliceOXudrp0MIszVz7N0k0b8bgΞΞ.Size(v.Entries)
-	return size + varint.Uint64.Size(v.LeaderCommitIndex)
+func (s wireAppendEntriesRequestByteCodec) Size(v WireAppendEntriesRequest) (size int) {
+	size = RPCHeaderByteCodec.Size(v.RPCHeader)
+	size += bvarint.Uint64.Size(v.Term)
+	size += bvalues.ByteSlice.Size(v.Leader)
+	size += bvarint.Uint64.Size(v.PrevLogEntry)
+	size += bvarint.Uint64.Size(v.PrevLogTerm)
+	size += sliceOXudrp0MIszVz7N0k0b8bgΞΞByte.Size(v.Entries)
+	return size + bvarint.Uint64.Size(v.LeaderCommitIndex)
 }
 
-func (s wireAppendEntriesRequestBinco) Skip(bs []byte) (n int, err error) {
-	n, err = RPCHeaderBinco.Skip(bs)
+func (s wireAppendEntriesRequestByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = RPCHeaderByteCodec.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = sliceOXudrp0MIszVz7N0k0b8bgΞΞ.Skip(bs[n:])
+	n1, err = sliceOXudrp0MIszVz7N0k0b8bgΞΞByte.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = varint.Uint64.Skip(bs[n:])
+	n1, err = bvarint.Uint64.Skip(bs[n:])
 	n += n1
 	return
 }
 
-// WireResponseSchemaFingerprint identifies the stream layout of WireResponse: a hash
+// WireResponseHash identifies the layout of WireResponse: a hash
 // of its field names and types in declaration order. The format is positional,
 // so reordering fields silently changes what a stored payload means; compare
 // this constant with the value the writer used to detect that.
-const WireResponseSchemaFingerprint = "846d13d1a219284adf249d68a7928b487c89bd44e02de4883bfb97359d07b3a7"
+const WireResponseHash = "846d13d1a219284adf249d68a7928b487c89bd44e02de4883bfb97359d07b3a7"
 
-var WireResponseBinco = wireResponseBinco{}
+var WireResponseByteCodec = wireResponseByteCodec{}
 
-type wireResponseBinco struct{}
+type wireResponseByteCodec struct{}
 
-func (s wireResponseBinco) Marshal(v WireResponse, bs []byte) (n int) {
-	n = values.String.Marshal(v.Error, bs)
-	n += values.Bool.Marshal(v.Present, bs[n:])
-	return n + values.ByteSlice.Marshal(v.Payload, bs[n:])
+func (s wireResponseByteCodec) Marshal(v WireResponse, bs []byte) (n int) {
+	n = bvalues.String.Marshal(v.Error, bs)
+	n += bvalues.Bool.Marshal(v.Present, bs[n:])
+	return n + bvalues.ByteSlice.Marshal(v.Payload, bs[n:])
 }
 
-func (s wireResponseBinco) Unmarshal(bs []byte) (v WireResponse, n int, err error) {
-	v.Error, n, err = values.String.Unmarshal(bs)
+func (s wireResponseByteCodec) Unmarshal(bs []byte) (v WireResponse, n int, err error) {
+	v.Error, n, err = bvalues.String.Unmarshal(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	v.Present, n1, err = values.Bool.Unmarshal(bs[n:])
+	v.Present, n1, err = bvalues.Bool.Unmarshal(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	v.Payload, n1, err = values.ByteSlice.Unmarshal(bs[n:])
+	v.Payload, n1, err = bvalues.ByteSlice.Unmarshal(bs[n:])
 	n += n1
 	return
 }
 
-func (s wireResponseBinco) Size(v WireResponse) (size int) {
-	size = values.String.Size(v.Error)
-	size += values.Bool.Size(v.Present)
-	return size + values.ByteSlice.Size(v.Payload)
+func (s wireResponseByteCodec) Size(v WireResponse) (size int) {
+	size = bvalues.String.Size(v.Error)
+	size += bvalues.Bool.Size(v.Present)
+	return size + bvalues.ByteSlice.Size(v.Payload)
 }
 
-func (s wireResponseBinco) Skip(bs []byte) (n int, err error) {
-	n, err = values.String.Skip(bs)
+func (s wireResponseByteCodec) Skip(bs []byte) (n int, err error) {
+	n, err = bvalues.String.Skip(bs)
 	if err != nil {
 		return
 	}
 	var n1 int
-	n1, err = values.Bool.Skip(bs[n:])
+	n1, err = bvalues.Bool.Skip(bs[n:])
 	n += n1
 	if err != nil {
 		return
 	}
-	n1, err = values.ByteSlice.Skip(bs[n:])
+	n1, err = bvalues.ByteSlice.Skip(bs[n:])
 	n += n1
 	return
 }
