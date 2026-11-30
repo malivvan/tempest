@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"time"
 )
 
@@ -42,6 +43,7 @@ func RunCommandRaw(rw io.ReadWriter, inb []byte) ([]byte, error) {
 	var outb []byte
 
 	for {
+		traceExchange("cmd ", inb)
 		if _, err := rw.Write(inb); err != nil {
 			return nil, err
 		}
@@ -57,6 +59,7 @@ func RunCommandRaw(rw io.ReadWriter, inb []byte) ([]byte, error) {
 		}
 		// Resize the buffer to match the amount read from the TPM.
 		outb = outb[:outlen]
+		traceExchange("resp", outb)
 
 		_, err = Unpack(outb, &rh)
 		if err != nil {
@@ -92,16 +95,32 @@ func readResponse(rw io.ReadWriter, out []byte) (int, error) {
 	deadline := time.Now().Add(responseWait)
 	for {
 		n, err := rw.Read(out)
-		if err != nil {
-			return n, err
-		}
 		if n > 0 {
 			return n, nil
+		}
+		// Nothing to read yet. A device reports that either as a zero-length
+		// read or as io.EOF, and both mean "the TPM has not answered yet", not
+		// "the connection is gone" — so both are retried. Any other error is
+		// real and comes back as it is.
+		if err != nil && !errors.Is(err, io.EOF) {
+			return n, err
 		}
 		if time.Now().After(deadline) {
 			return 0, fmt.Errorf("tpm: no response within %v", responseWait)
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// traceEnabled reports whether TEMPEST_TPM_TRACE asks for the raw command and
+// response bytes on stderr. Off unless the variable is set.
+func traceEnabled() bool { return os.Getenv("TEMPEST_TPM_TRACE") != "" }
+
+// traceExchange writes the raw bytes of one exchange to stderr when tracing is
+// enabled. It is for diagnosing a device that rejects or drops a command.
+func traceExchange(dir string, b []byte) {
+	if traceEnabled() {
+		fmt.Fprintf(os.Stderr, "tpm: %s % x\n", dir, b)
 	}
 }
 
