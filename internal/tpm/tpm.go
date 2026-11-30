@@ -152,6 +152,37 @@ func sealTo(rw TPM, secret []byte, pcrs []int) ([]byte, error) {
 	return blob.encode()
 }
 
+// policyAuth carries a policy session as the authorization for one command,
+// without an HMAC.
+//
+// A policy session authorizes a command with the policy folded into it, not with
+// an auth value. This package's policySession computes an authorization HMAC over
+// the empty key that results when the session is neither salted nor bound and the
+// object has no auth value — and the trace of that exchange is accepted by the
+// specification's formula while the TPM answers TPM_RC_BAD_AUTH (session 1) for
+// it. What the TPM expects for such a session is an empty authorization, which is
+// also what the legacy client and go-tpm-tools put on the wire for a PCR-policy
+// unseal. So this wrapper sends the session handle and its attributes only, with
+// no nonceCaller and no authorization, and takes the TPM's response authorization
+// as it comes: the session authorizes this one command and is flushed afterwards,
+// so there is no nonce of ours to carry forward.
+type policyAuth struct {
+	Session
+}
+
+// Authorize implements the Session interface.
+func (s policyAuth) Authorize(TPMCC, []byte, []byte, []TPM2BName, int) (*TPMSAuthCommand, error) {
+	return &TPMSAuthCommand{
+		Handle:     s.Session.Handle(),
+		Attributes: TPMASession{ContinueSession: true},
+	}, nil
+}
+
+// Validate implements the Session interface.
+func (policyAuth) Validate(TPMRC, TPMCC, []byte, []TPM2BName, int, *TPMSAuthResponse) error {
+	return nil
+}
+
 // unsealFrom opens a blob under a storage primary key of rw.
 func unsealFrom(rw TPM, sealed []byte) ([]byte, error) {
 	b, err := decodeBlob(sealed)
@@ -215,7 +246,7 @@ func unsealFrom(rw TPM, sealed []byte) ([]byte, error) {
 		if !bytes.Equal(digest.PolicyDigest.Buffer, b.Policy) {
 			return nil, fmt.Errorf("%w: platform PCRs changed since the secret was sealed", ErrCorruptBlob)
 		}
-		item = AuthHandle{Handle: loaded.ObjectHandle, Name: nameOf(b.Public), Auth: session}
+		item = AuthHandle{Handle: loaded.ObjectHandle, Name: nameOf(b.Public), Auth: policyAuth{session}}
 	}
 
 	unsealed, err := UnsealCommand{ItemHandle: item}.Execute(rw)

@@ -155,3 +155,32 @@ func TestSealTemplateAuthorization(t *testing.T) {
 		t.Fatal("sealed object without a policy must not require a policy")
 	}
 }
+
+// TestPolicyAuthSendsEmptyAuthorization pins the wire shape of a policy session
+// used as a command's authorization. The TPM answers TPM_RC_BAD_AUTH (session 1)
+// for an authorization HMAC computed over the empty key a session without salt,
+// bind or auth value has, so this session has to go out as its handle and
+// attributes alone: no nonceCaller, no authorization.
+func TestPolicyAuthSendsEmptyAuthorization(t *testing.T) {
+	session := &policySession{handle: TPMHandle(0x03000000)}
+
+	auth, err := policyAuth{session}.Authorize(TPMCCUnseal, nil, nil, nil, 0)
+	if err != nil {
+		t.Fatalf("Authorize: %v", err)
+	}
+	if got := auth.Handle.HandleValue(); got != 0x03000000 {
+		t.Fatalf("session handle = %#08x, want the policy session's", got)
+	}
+	if len(auth.Nonce.Buffer) != 0 {
+		t.Fatalf("sent a %d-byte nonceCaller, want none", len(auth.Nonce.Buffer))
+	}
+	if len(auth.Authorization.Buffer) != 0 {
+		t.Fatalf("sent a %d-byte authorization, want none", len(auth.Authorization.Buffer))
+	}
+	if !auth.Attributes.ContinueSession {
+		t.Fatal("session must be asked to continue")
+	}
+	if err := (policyAuth{session}).Validate(TPMRCSuccess, TPMCCUnseal, nil, nil, 0, &TPMSAuthResponse{}); err != nil {
+		t.Fatalf("Validate rejected the TPM's response authorization: %v", err)
+	}
+}
