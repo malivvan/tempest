@@ -12,7 +12,7 @@ import (
 	"errors"
 	"math/bits"
 
-	"github.com/malivvan/tempest/internal/crypto/internal/alias"
+	"github.com/malivvan/tempest/internal/crypto/alias"
 )
 
 const (

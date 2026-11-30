@@ -7,9 +7,9 @@ package chacha20poly1305
 import (
 	"encoding/binary"
 
+	"github.com/malivvan/tempest/internal/crypto/alias"
 	"github.com/malivvan/tempest/internal/crypto/chacha20"
-	"github.com/malivvan/tempest/internal/crypto/internal/alias"
-	"github.com/malivvan/tempest/internal/crypto/internal/poly1305"
+	"github.com/malivvan/tempest/internal/crypto/poly1305"
 )
 
 func writeWithPadding(p *poly1305.MAC, b []byte) {
