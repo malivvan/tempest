@@ -286,7 +286,7 @@ stamping its own clock; `TestLedgerHeadsIdentical` pins that.
 
 - fs directory mtimes set by `Remove`/`Rename` use each node's wall clock; file
   content, names and explicit `Chtimes` converge. Full determinism needs a
-  `SetNow` clock in fs (tracked in TODO.md).
+  `SetNow` clock in fs, which the filesystem does not have yet.
 - Large file writes are single raft entries; a chunked command is a follow-up.
 - Streaming `OpenFile`+`Write` and `db` raw key/value (`Set`/`SetBytes`) writes
   are not yet covered by the facades; use the path-level and record-level

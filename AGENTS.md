@@ -100,7 +100,7 @@ User/                          one bucket per mapped struct
   __tempest_history__/<id>/<seq> recorded revisions (sealed)
 __tempest_expiry_/             expiry index: expiry + type + key
 __database/
-  version                      "1.0.0"
+  version                      "1"
   \x00__db_enc__                optional encryption marker (DENC)
 ```
 
@@ -222,7 +222,7 @@ chunks/       optional independently sealed content chunks
 - `state` records format version 1 and the `FENC` marker when the file system
   is encrypted. A mismatched marker or version fails the open instead of
   guessing.
-- An inode record is a versioned binco encoding (`inodeRecordVersion = 2`):
+- An inode record is a versioned binco encoding (`inodeRecordVersion = 1`):
   version byte, ino, mode, nlink, size, three timestamps, uid, gid, child count,
   then `name | ino` per child (`encodeInode`/`decodeInode` in
   `store/fstree/inode.go`). Directory inodes carry no children in the blob
@@ -450,7 +450,7 @@ Inside the configured root (`internal.EVENTS`), one bucket per named stream:
 
 ```text
 <stream>/
-  \x00version                 8-byte format revision (2, plaintext)
+  \x00version                 8-byte format revision (1, plaintext)
   \x00mode                    encryption-mode bits (1 byte, plaintext)
   \x00canary                  sealed canary (encrypted stores only)
   \x00next                    8-byte next sequence
@@ -799,29 +799,30 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
 ### Compatibility and versioning
 
 - The module requires Go 1.27.4 or later.
-- The serialization migration is a clean break: every store that persisted a
-  JSON or MessagePack value now writes revision 2. The exported constants are
-  `record.Version` (`"2.0.0"`), `fstree.FormatVersion`, `series.FormatVersion`,
+- Every store writes format revision **1**. The exported constants are
+  `record.Version` (`"1"`), `fstree.FormatVersion`, `series.FormatVersion`,
   `vector.CollectionFormatVersion`, `search.FormatVersion`,
   `graphs.FormatVersion`, `object.FormatVersion`, `queues.FormatVersion` and
-  `ledger.FormatVersion`; `fstree.FormatVersion` and `series.FormatVersion`
-  moved to 3 when their last hand-written value formats became binco, the
-  others are 2, and `record.Version` is a string.
+  `ledger.FormatVersion`, plus the per-layout revisions of the same value
+  (`fstree`'s `inodeRecordVersion` and snapshot manifest, `vector`'s
+  `IndexFormatVersion`, `hnsw`'s export version, the backup manifest and the
+  export container). The project is pre-release: there is one format, and no
+  compatibility path for a revision no release ever wrote.
 - `record.Version` is stored in `__database`. Opening a different version returns
   `ErrIncompatibleVersion`; file, series and vector likewise check their persisted
   revision on open and fail closed.
 - Key derivation labels, canary domains and SIV name prefixes are also `/v1`,
   so keys and formats advance together. A future format change bumps the
   relevant constant and ships a compatibility path; unknown versions are never
-  reinterpreted.
+  reinterpreted. Compression is not part of the format: there is none, and no
+  envelope for one.
 - The project was renamed twice: Harbor → eidos-db → tempest (current). This
   build is tempest, module `github.com/malivvan/tempest`, root package
   `tempest`, and the persisted identifiers follow it: derivation labels are
-  `tempest/...`, and the schema bucket (`tempest.schema`), index sentinel
-  (`tempest__ids`), index prefix (`__tempest_index_`), legacy graph buckets
-  (`tempestNodeRecord`, …), vector payload key
-  (now the binco dynamic payload key), export container (`tempest-export`) and the
-  `tempest.db`/`tempest.key` defaults carry the new name too. Because a
+  `tempest/...`, and the index sentinel (`tempest__ids`), index prefix
+  (`__tempest_index_`), vector payload key (the binco dynamic payload key),
+  export container (`tempest-export`) and the `tempest.db`/`tempest.key`
+  defaults carry the new name too. Because a
   derivation label determines the keys it derives, a store written by eidos-db
   (or by the older Harbor) cannot be opened by this build, and its exports do
   not import directly. This is a deliberate break; do not reintroduce the old
@@ -829,11 +830,6 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
 - Encryption markers are versioned (`DENC`, `FENC`, `TENC`, `VENC`), and the
   sealed canary binds the mode flags. Dedupe appends a flag to the existing
   `FENC` marker and the object mode byte and must fail closed on mismatch.
-- Value compression was removed together with `internal/compress`. A value
-  written with `Config.Compress` carries a `ZCMP` envelope this build no longer
-  decodes, and compression never bumped a marker of its own, so nothing fails
-  closed for it: export such a store with a build that still has compression
-  before upgrading, or rewrite the data.
 - Vector schema fingerprints detect a reordered or otherwise incompatible
   point codec.
 - There is no plaintext ↔ encrypted in-place migration; use `Export`/`Import`
@@ -1295,8 +1291,8 @@ and the section manifest. `ExportFile` writes it atomically and, with
 `ExportOptions.Resume`, copies the completed prefix verbatim
 (`readResumeState` verifies each completed section), drops a partial section
 and exports the rest under the same export id. `Export` (writer-based) omits the
-export id so it stays byte-deterministic. Import accepts version 1 and 2 and
-verifies every section before applying its records.
+export id so it stays byte-deterministic. Import accepts the current container
+version and verifies every section before applying its records.
 
 
 ### Backup and verification

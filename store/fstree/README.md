@@ -387,7 +387,7 @@ expensive to mutate, though reads and lookups remain indexed.
 An inode record is a versioned binco encoding (`encodeInode` / `decodeInode` in
 `inode.go`): a version byte, the inode number, mode, link count, size, three
 timestamps, uid, gid, and the child count followed by `name | inode` per child.
-The decoder checks every length before using it (`inodeRecordVersion = 2`).
+The decoder checks every length before using it (`inodeRecordVersion = 1`).
 An inode record with another version byte is refused with
 `ErrIncompatibleVersion` rather than decoded with the wrong format. A
 filesystem without its format version is refused the same way: there is exactly
@@ -455,11 +455,10 @@ content := fstree.HTTPContentFS("https://content.example", nil)
   interface cannot be reconstructed, so the caller passes it again.
 - `OpenWithContentTargets(name, cfg)` stores the layout instead. The
   credential-free record lives in the filesystem's own `state` bucket
-  (`contentTargets`), the filesystem's format revision becomes 2, and a plain
-  `Open` restores the backend — so a reopen finds its content. Opening an
-  already-outsourced filesystem with a different layout fails with
-  `ErrInvalidConfig`; a build that does not know revision 2 refuses the
-  filesystem rather than reading every file as empty.
+  (`contentTargets`), and a plain `Open` restores the backend — so a reopen
+  finds its content. Opening an already-outsourced filesystem with a different
+  layout fails with `ErrInvalidConfig`, and a build that cannot read the layout
+  marker refuses the filesystem rather than reading every file as empty.
 - Content is sealed before it reaches a target, so `RotateAll` re-keys it as
   part of the rotation. Each object is written into a **new content generation**
   first (`state/contentGen`, so a file lives at `/g1/<XX>/<inode hex>`), then the

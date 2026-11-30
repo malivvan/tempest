@@ -1479,10 +1479,6 @@ store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
   are small and heterogeneous, and reference counting would cost more than it
   saves.
 
-Value compression (the former `Compression` option, Zstandard) has been removed.
-A store written with it holds `ZCMP` envelopes this build does not decode, so
-export it with a build that still has compression before upgrading.
-
 ## Ledger
 
 tempest can record every mutating operation as a **tamper-evident, append-only

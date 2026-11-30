@@ -849,7 +849,7 @@ cancellation errors.
 
 ## License and compatibility
 
-`record.Version` (`"1.0.0"`) is written to new databases. Unknown versions are
+`record.Version` (`"1"`) is written to new databases. Unknown versions are
 rejected with `ErrIncompatibleVersion` instead of being misread. MIT licensed;
 see [../LICENSE](../../LICENSE).
 
