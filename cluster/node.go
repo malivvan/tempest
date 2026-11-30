@@ -14,7 +14,6 @@ import (
 
 	"github.com/malivvan/tempest"
 	"github.com/malivvan/tempest/internal/raft"
-	"github.com/malivvan/tempest/internal/raft/hclog"
 	"github.com/malivvan/tempest/metrics"
 )
 
@@ -110,19 +109,7 @@ func Open(ctx context.Context, cfg Config) (*Node, error) {
 // startRaft builds the transport, stores and raft instance, then bootstraps
 // when requested and no state exists yet.
 func (n *Node) startRaft() error {
-	logWriter := n.cfg.LogOutput
-	if logWriter == nil {
-		logWriter = io.Discard
-	}
-
-	raftCfg := n.cfg.RaftConfig
-	if raftCfg == nil {
-		raftCfg = raft.DefaultConfig()
-	}
-	raftCfg.LocalID = n.cfg.NodeID
-	if raftCfg.Logger == nil {
-		raftCfg.Logger = newLogger(logWriter)
-	}
+	raftCfg, logWriter := n.raftConfig()
 
 	addr, err := net.ResolveTCPAddr("tcp", n.cfg.BindAddr)
 	if err != nil {
@@ -173,13 +160,35 @@ func (n *Node) startRaft() error {
 	return nil
 }
 
-// newLogger builds the raft logger.
-func newLogger(w io.Writer) hclog.Logger {
-	return hclog.New(&hclog.LoggerOptions{
-		Name:   "cluster",
-		Output: w,
-		Level:  hclog.Info,
-	})
+// raftConfig builds the raft configuration for this node. It copies a
+// caller-owned RaftConfig before applying cluster settings, so Open never
+// mutates the value the caller passed in.
+//
+// The logger follows the historical cluster contract: a caller-supplied Logger
+// wins; otherwise raft builds an info-level logger named "cluster" that writes
+// to Config.LogOutput, or discards when that is nil. Raft's own default would
+// write to stderr at the configured LogLevel (DEBUG for DefaultConfig), which
+// is not what a tempest cluster did before.
+func (n *Node) raftConfig() (*raft.Config, io.Writer) {
+	logWriter := n.cfg.LogOutput
+	if logWriter == nil {
+		logWriter = io.Discard
+	}
+
+	var raftCfg *raft.Config
+	if n.cfg.RaftConfig != nil {
+		copied := *n.cfg.RaftConfig
+		raftCfg = &copied
+	} else {
+		raftCfg = raft.DefaultConfig()
+	}
+	raftCfg.LocalID = n.cfg.NodeID
+	if raftCfg.Logger == nil {
+		raftCfg.LogOutput = logWriter
+		raftCfg.LogLevel = "INFO"
+		raftCfg.LoggerName = "cluster"
+	}
+	return raftCfg, logWriter
 }
 
 // Close shuts down raft and closes the local tempest store. It is safe to call

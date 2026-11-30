@@ -226,6 +226,11 @@ type Config struct {
 	// LogOutput with LogLevel is used.
 	Logger hclog.Logger
 
+	// LoggerName names the logger getOrCreateLogger builds when Logger is nil.
+	// An empty value selects "raft"; callers that embed raft can keep their own
+	// subsystem name without constructing a logger themselves.
+	LoggerName string
+
 	// NoSnapshotRestoreOnStart controls if raft will restore a snapshot to the
 	// FSM on start. This is useful if your FSM recovers from other mechanisms
 	// than raft snapshotting. Snapshot metadata will still be used to initialize
@@ -265,8 +270,12 @@ func (conf *Config) getOrCreateLogger() hclog.Logger {
 		conf.LogOutput = os.Stderr
 	}
 
+	name := conf.LoggerName
+	if name == "" {
+		name = "raft"
+	}
 	return hclog.New(&hclog.LoggerOptions{
-		Name:   "raft",
+		Name:   name,
 		Level:  hclog.LevelFromString(conf.LogLevel),
 		Output: conf.LogOutput,
 	})
