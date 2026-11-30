@@ -27,7 +27,7 @@ CHANGES
 
 IMPROVEMENTS
 
-* Bump github.com/hashicorp/go-hclog from 1.5.0 to 1.6.2. [GH-583](https://github.com/malivvan/tempest/internal/raft/pull/583)
+* Bump github.com/malivvan/tempest/internal/raft/hclog from 1.5.0 to 1.6.2. [GH-583](https://github.com/malivvan/tempest/internal/raft/pull/583)
 
 BUG FIXES
 

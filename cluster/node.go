@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-hclog"
 	"github.com/malivvan/tempest"
 	"github.com/malivvan/tempest/internal/raft"
+	"github.com/malivvan/tempest/internal/raft/hclog"
 	"github.com/malivvan/tempest/metrics"
 )
 

@@ -6,7 +6,7 @@ package testdata
 import (
 	"io"
 
-	hclog "github.com/hashicorp/go-hclog"
+	hclog "github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 func badHCLog() {

@@ -4,12 +4,13 @@
 package raft
 
 import (
-	"bytes"
-	"fmt"
+	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
-	metrics "github.com/hashicorp/go-metrics"
+	metrics "github.com/malivvan/tempest/store/series"
+	bolt "go.etcd.io/bbolt"
 )
 
 func TestOldestLog(t *testing.T) {
@@ -70,7 +71,7 @@ func TestOldestLog(t *testing.T) {
 }
 
 func TestEmitsLogStoreMetrics(t *testing.T) {
-	sink := testSetupMetrics(t)
+	store, sink := testSetupMetrics(t)
 
 	start := time.Now()
 
@@ -99,10 +100,7 @@ func TestEmitsLogStoreMetrics(t *testing.T) {
 
 	go emitLogStoreMetrics(s, []string{"foo"}, time.Millisecond, stopCh)
 
-	// Wait for at least one interval
-	time.Sleep(5 * time.Millisecond)
-
-	got := getCurrentGaugeValue(t, sink, "raft.test.foo.oldestLogAge")
+	got := getCurrentGaugeValue(t, store, sink, "raft.test.foo.oldestLogAge")
 
 	// Assert the age is in a reasonable range.
 	if got > float32(time.Since(start).Milliseconds()) {
@@ -114,45 +112,60 @@ func TestEmitsLogStoreMetrics(t *testing.T) {
 	}
 }
 
-func testSetupMetrics(t *testing.T) *metrics.InmemSink {
-	// Record for ages (5 mins) so we can be confident that our assertions won't
-	// fail on silly long test runs due to dropped data.
-	s := metrics.NewInmemSink(10*time.Second, 300*time.Second)
-	cfg := metrics.DefaultConfig("raft.test")
+func testSetupMetrics(t *testing.T) (*metrics.Store, *metrics.SeriesSink) {
+	t.Helper()
+	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "metrics.db"), 0o600, nil)
+	if err != nil {
+		t.Fatalf("open metrics database: %v", err)
+	}
+	store, err := metrics.Open(context.Background(), bdb, metrics.Config{})
+	if err != nil {
+		_ = bdb.Close()
+		t.Fatalf("open metrics store: %v", err)
+	}
+	sink, err := metrics.NewSeriesSink(metrics.SeriesSinkConfig{
+		Store:         store,
+		FlushInterval: time.Millisecond,
+		MaxBatch:      1,
+	})
+	if err != nil {
+		_ = store.Close()
+		_ = bdb.Close()
+		t.Fatalf("open metrics sink: %v", err)
+	}
+	cfg := metrics.DefaultMetricsConfig("raft.test")
 	cfg.EnableHostname = false
-	_, _ = metrics.NewGlobal(cfg, s)
-	return s
+	cfg.EnableRuntimeMetrics = false
+	m, err := metrics.NewGlobalMetrics(cfg, sink)
+	if err != nil {
+		sink.Shutdown()
+		_ = store.Close()
+		_ = bdb.Close()
+		t.Fatalf("configure metrics: %v", err)
+	}
+	t.Cleanup(func() {
+		m.Shutdown()
+		metrics.ResetGlobal()
+		_ = store.Close()
+		_ = bdb.Close()
+	})
+	return store, sink
 }
 
-func getCurrentGaugeValue(t *testing.T, sink *metrics.InmemSink, name string) float32 {
+func getCurrentGaugeValue(t *testing.T, store *metrics.Store, sink *metrics.SeriesSink, name string) float32 {
 	t.Helper()
-
-	data := sink.Data()
-
-	// Loop backward through intervals until there is a non-empty one
-	// Addresses flakiness around recording to one interval but accessing during the next
-	for i := len(data) - 1; i >= 0; i-- {
-		currentInterval := data[i]
-
-		currentInterval.RLock()
-		if gv, ok := currentInterval.Gauges[name]; ok {
-			currentInterval.RUnlock()
-			return gv.Value
+	deadline := time.Now().Add(time.Second)
+	for {
+		if err := sink.Flush(); err != nil {
+			t.Fatalf("flush metrics: %v", err)
 		}
-		currentInterval.RUnlock()
-	}
-
-	// Debug print all the gauges
-	buf := bytes.NewBuffer(nil)
-	for _, intv := range data {
-		intv.RLock()
-		for name, val := range intv.Gauges {
-			fmt.Fprintf(buf, "[%v][G] '%s': %0.3f\n", intv.Interval, name, val.Value)
+		point, err := store.Series(name).Last(context.Background())
+		if err == nil {
+			return float32(point.Value)
 		}
-		intv.RUnlock()
+		if time.Now().After(deadline) {
+			t.Fatalf("read gauge %q: %v", name, err)
+		}
+		time.Sleep(time.Millisecond)
 	}
-	t.Log(buf.String())
-
-	t.Fatalf("didn't find gauge %q", name)
-	return 0
 }

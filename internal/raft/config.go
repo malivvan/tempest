@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/hashicorp/go-hclog"
+	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 // ProtocolVersion is the version of the protocol (which includes RPC messages

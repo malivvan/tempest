@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	metrics "github.com/hashicorp/go-metrics"
+	metrics "github.com/malivvan/tempest/store/series"
 )
 
 // LogType describes various types of log entries.

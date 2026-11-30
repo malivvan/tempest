@@ -37,7 +37,7 @@ func TestLoggerLoc(t *testing.T) {
 
 		assert.Equal(t,
 			fmt.Sprintf(
-				"[INFO]  go-hclog/logger_loc_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n",
+				"[INFO]  hclog/logger_loc_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n",
 				line+2),
 			rest)
 	})
@@ -66,7 +66,7 @@ func TestLoggerLoc(t *testing.T) {
 
 		assert.Equal(t,
 			fmt.Sprintf(
-				"[INFO]  go-hclog/logger_loc_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n",
+				"[INFO]  hclog/logger_loc_test.go:%d: test: this is test: who=programmer why=\"testing is fun\"\n",
 				line+2,
 			),
 			rest)

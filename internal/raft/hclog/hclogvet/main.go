@@ -58,8 +58,8 @@ func run(pass *analysis.Pass) (interface{}, error) {
 				return true
 			}
 
-			if !isNamedType(recv.Type, "github.com/hashicorp/go-hclog", "Logger") &&
-				!isNamedType(recv.Type, "github.com/hashicorp/go-hclog", "InterceptLogger") {
+			if !isNamedType(recv.Type, "github.com/malivvan/tempest/internal/raft/hclog", "Logger") &&
+				!isNamedType(recv.Type, "github.com/malivvan/tempest/internal/raft/hclog", "InterceptLogger") {
 				return true
 			}
 

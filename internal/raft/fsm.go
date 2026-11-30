@@ -8,8 +8,8 @@ import (
 	"io"
 	"time"
 
-	hclog "github.com/hashicorp/go-hclog"
-	"github.com/hashicorp/go-metrics"
+	hclog "github.com/malivvan/tempest/internal/raft/hclog"
+	metrics "github.com/malivvan/tempest/store/series"
 )
 
 // FSM is implemented by clients to make use of the replicated log.

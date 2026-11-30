@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-msgpack/v2/codec"
+	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 var userSnapshotErrorsOnNoData = true

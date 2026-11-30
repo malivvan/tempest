@@ -214,7 +214,7 @@ func TestLogger(t *testing.T) {
 		lines := strings.Split(buf.String(), "\n")
 		require.True(t, len(lines) > 1)
 
-		assert.Equal(t, "github.com/hashicorp/go-hclog.Stacktrace", lines[1])
+		assert.Equal(t, "github.com/malivvan/tempest/internal/raft/hclog.Stacktrace", lines[1])
 	})
 
 	t.Run("outputs stack traces with it's given a name", func(t *testing.T) {
@@ -230,7 +230,7 @@ func TestLogger(t *testing.T) {
 		lines := strings.Split(buf.String(), "\n")
 		require.True(t, len(lines) > 1)
 
-		assert.Equal(t, "github.com/hashicorp/go-hclog.Stacktrace", lines[1])
+		assert.Equal(t, "github.com/malivvan/tempest/internal/raft/hclog.Stacktrace", lines[1])
 	})
 
 	t.Run("prefixes the name", func(t *testing.T) {
@@ -1118,8 +1118,10 @@ func TestLogger_JSON(t *testing.T) {
 		// illegal byte replaced with the utf8 replacement character,
 		// and not invalid json with byte(255)
 		// Note: testify/assert.Contains did not work here
-		if needle := []byte(`\ufffda`); !bytes.Contains(b, needle) {
-			t.Fatalf("could not find %q (%v) in json bytes: %q", needle, needle, b)
+		// The replacement character may be written escaped or as its UTF-8
+		// bytes; both are valid JSON and neither contains the illegal byte.
+		if !bytes.Contains(b, []byte(`\ufffda`)) && !bytes.Contains(b, []byte("\uFFFDa")) {
+			t.Fatalf("could not find a replaced a in json bytes: %q", b)
 		}
 		if needle := []byte{255, 'a'}; bytes.Contains(b, needle) {
 			t.Fatalf("found %q (%v) in json bytes: %q", needle, needle, b)

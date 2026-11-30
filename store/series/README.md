@@ -244,6 +244,16 @@ never wrapped, because an envelope would make them larger. Reads auto-detect the
 envelope, so opening the store without compression still works and rotation
 carries the codec.
 
+## Metrics sink
+
+`series` also provides the metrics backend used by the vendored raft package.
+`NewSeriesSink(SeriesSinkConfig{Store: st})` buffers `SetGauge`, `AddSample`,
+`IncrCounter` and `EmitKey` updates and flushes them as points to series named
+by the metric key (plus sorted labels). `NewMetrics`/`NewGlobalMetrics` apply
+the prefix, hostname, service and prefix/label filters; the package-level
+`SetGauge`, `MeasureSince`, `IncrCounter`, `AddSample` and `EmitKey` helpers
+forward to the global instance. Without a configured instance they are no-ops.
+
 ## Errors
 
 Use `errors.Is`:

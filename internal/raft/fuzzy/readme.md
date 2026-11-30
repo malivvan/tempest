@@ -11,6 +11,8 @@ that allows a test to inject various transport level behaviors to simulate vario
 can have your hook fail all transport calls to a particular node to simulate it being partitioned off 
 the network). There are helper classes to create and Apply well know sequences of test data, and to 
 examine the final state of the cluster, the nodes FSMs and the raft log. 
+The test nodes use in-memory Raft log and stable stores; the framework does not
+test persistence across restarts. Snapshots use file storage.
 
 ## Running
 

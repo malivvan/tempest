@@ -1,4 +1,4 @@
-module github.com/hashicorp/go-hclog/hclogvet
+module github.com/malivvan/tempest/internal/raft/hclog/hclogvet
 
 go 1.22
 

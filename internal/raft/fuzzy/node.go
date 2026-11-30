@@ -5,17 +5,15 @@ package fuzzy
 
 import (
 	"fmt"
-	"path/filepath"
 	"time"
 
-	"github.com/hashicorp/go-hclog"
 	"github.com/malivvan/tempest/internal/raft"
-	rdb "github.com/malivvan/tempest/internal/raft-boltdb"
+	"github.com/malivvan/tempest/internal/raft/hclog"
 )
 
 type raftNode struct {
 	transport *transport
-	store     *rdb.BoltStore
+	store     *raft.InmemStore
 	raft      *raft.Raft
 	log       hclog.Logger
 	fsm       *fuzzyFSM
@@ -46,11 +44,7 @@ func newRaftNode(logger hclog.Logger, tc *transports, h TransportHooks, nodes []
 	config.ShutdownOnRemove = false
 	config.LocalID = raft.ServerID(name)
 
-	var store *rdb.BoltStore
-	store, err = rdb.NewBoltStore(filepath.Join(datadir, "store.bolt"))
-	if err != nil {
-		return nil, fmt.Errorf("unable to initialize log %v", err.Error())
-	}
+	store := raft.NewInmemStore()
 
 	if len(nodes) > 0 {
 		c := make([]raft.Server, 0, len(nodes))

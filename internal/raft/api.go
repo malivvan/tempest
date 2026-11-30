@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	hclog "github.com/hashicorp/go-hclog"
-	metrics "github.com/hashicorp/go-metrics"
+	hclog "github.com/malivvan/tempest/internal/raft/hclog"
+	metrics "github.com/malivvan/tempest/store/series"
 )
 
 const (

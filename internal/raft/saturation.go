@@ -7,7 +7,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/hashicorp/go-metrics"
+	metrics "github.com/malivvan/tempest/store/series"
 )
 
 // saturationMetric measures the saturation (percentage of time spent working vs

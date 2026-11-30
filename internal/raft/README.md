@@ -32,11 +32,11 @@ go version
 For complete documentation, see the associated [Godoc](http://godoc.org/github.com/malivvan/tempest/internal/raft).
 
 To prevent complications with cgo, the primary backend `MDBStore` is in a separate repository,
-called [raft-mdb](http://github.com/malivvan/tempest/internal/raft-mdb). That is the recommended implementation
+called [raft-mdb](https://github.com/hashicorp/raft-mdb). That is the recommended implementation
 for the `LogStore` and `StableStore`.
 
 A pure Go backend using [Bbolt](https://github.com/etcd-io/bbolt) is also available called
-[raft-boltdb](https://github.com/malivvan/tempest/internal/raft-boltdb). It can also be used as a `LogStore`
+[raft-boltdb](https://github.com/hashicorp/raft-boltdb). It can also be used as a `LogStore`
 and `StableStore`.
 
 
@@ -119,27 +119,18 @@ committing a log entry requires a single round trip to half of the cluster.
 Thus performance is bound by disk I/O and network latency.
 
 
-  ## Metrics Emission and Compatibility
+  ## Metrics Emission
 
-  This library can emit metrics using either `github.com/armon/go-metrics` or `github.com/hashicorp/go-metrics`. Choosing between the libraries is controlled via build tags. 
+  This library emits metrics through tempest's series store. It imports
+  `github.com/malivvan/tempest/store/series` directly; there are no build tags
+  and no separate metrics package.
 
-  **Build Tags**
-  * `armonmetrics` - Using this tag will cause metrics to be routed to `armon/go-metrics`
-  * `hashicorpmetrics` - Using this tag will cause all metrics to be routed to `hashicorp/go-metrics`
+  `series.NewSeriesSink(series.SeriesSinkConfig{Store: ts})` buffers metric
+  updates and writes them as points to the series store, and
+  `series.NewGlobalMetrics(series.DefaultMetricsConfig("raft"), sink)` installs
+  that sink as the process-wide backend. Without a configured global instance,
+  the package-level metric calls are no-ops.
 
-  If no build tag is specified, the default behavior is to use `armon/go-metrics`. 
-
-  **Deprecating `armon/go-metrics`**
-
-  Emitting metrics to `armon/go-metrics` is officially deprecated, but usage of `armon/go-metrics` is still the default. Please continue to use the `hashicorpmetrics` build tag if you want to opt into `hashicorp/go-metrics`. [hashicorp/raft#676](https://github.com/malivvan/tempest/internal/raft/issues/676) will have status updates on the migration.
-
-  **Migration**
-  To migrate an application currently using the older `armon/go-metrics` to instead use `hashicorp/go-metrics` the following should be done.
-
-  1. Upgrade libraries using `armon/go-metrics` to consume `hashicorp/go-metrics/compat` instead. This should involve only changing import statements. All repositories in the `hashicorp` namespace
-  2. Update an applications library dependencies to those that have the compatibility layer configured.
-  3. Update the application to use `hashicorp/go-metrics` for configuring metrics export instead of `armon/go-metrics`
-     * Replace all application imports of `github.com/armon/go-metrics` with `github.com/hashicorp/go-metrics`
-     * Instrument your build system to build with the `hashicorpmetrics` tag.
-
-  Eventually once the default behavior changes to use `hashicorp/go-metrics` by default, you can drop the `hashicorpmetrics` build tag.
+  Gauges and samples are appended as points; counter updates are appended as
+  deltas. Labels become part of the series name, and the prefix/hostname/service
+  filters mirror the historical metrics configuration.
