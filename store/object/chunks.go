@@ -125,7 +125,7 @@ func (s *Store) releaseRecord(tx *bolt.Tx, rec *record) error {
 		}
 		return nil
 	}
-	if s.dedupEnabled() && len(rec.Data) == 0 && rec.SHA256 != "" {
+	if s.dedupeEnabled() && len(rec.Data) == 0 && rec.SHA256 != "" {
 		return s.releaseBlob(tx, rec.SHA256)
 	}
 	return nil
@@ -425,7 +425,7 @@ func (s *Store) recordData(tx *bolt.Tx, rec *record) ([]byte, error) {
 		}
 		return out.Bytes(), nil
 	}
-	if s.dedupEnabled() {
+	if s.dedupeEnabled() {
 		return s.readBlob(tx, rec.SHA256)
 	}
 	return rec.Data, nil

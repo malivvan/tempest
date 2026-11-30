@@ -252,7 +252,7 @@ err = store.DeleteSnapshot(ctx, "docs", info.ID)
   than a copy of the content.
 - Snapshots are persisted in a `snapshots/` bucket inside the filesystem and are
   still listed after a reopen. They need the content-addressed layout
-  (`Config.Dedup`); any other layout returns `ErrSnapshotUnsupported`.
+  (`Config.Dedupe`); any other layout returns `ErrSnapshotUnsupported`.
 - Snapshots are part of the single filesystem v1: no revision is raised. A build
   that does not know the `snapshots/` bucket still opens the filesystem; it
   simply does not list or restore its snapshots.
@@ -323,11 +323,11 @@ blob per file; chunking applies only to the bbolt `data`/`chunks` buckets.
 
 ## Deduplication
 
-`Config.Dedup` stores chunks by the SHA-256 of their plaintext and
+`Config.Dedupe` stores chunks by the SHA-256 of their plaintext and
 reference-counts them, so identical chunks (within a file, across files, across
 file systems) are stored once. It implies `ChunkSize` (default 64 KiB) and
-content encryption. The filesystem marker records the dedup bit: reopening with
-a different `Dedup`/`ChunkSize`/encryption combination fails closed with
+content encryption. The filesystem marker records the dedupe bit: reopening with
+a different `Dedupe`/`ChunkSize`/encryption combination fails closed with
 `ErrWrongMode`. The layout adds `chunkmap` (ordered content hashes per inode) and
 `chunkrefs` (counts); read, partial write, truncate, whole-file replace and
 delete all maintain the counts in the same transaction as the inode.

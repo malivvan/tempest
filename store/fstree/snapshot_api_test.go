@@ -11,14 +11,14 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// snapshotTestStore opens a dedup-enabled store, which is what durable snapshots
+// snapshotTestStore opens a dedupe-enabled store, which is what durable snapshots
 // need.
 func snapshotTestStore(t *testing.T) (*Store, *bolt.DB) {
 	t.Helper()
 	bdb, err := bolt.Open(filepath.Join(t.TempDir(), "snap.db"), 0o600, &bolt.Options{Timeout: time.Second})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = bdb.Close() })
-	s, err := Open(context.Background(), bdb, Config{Secret: bytes.Repeat([]byte{7}, 32), Dedup: true})
+	s, err := Open(context.Background(), bdb, Config{Secret: bytes.Repeat([]byte{7}, 32), Dedupe: true})
 	require.NoError(t, err)
 	return s, bdb
 }
@@ -65,7 +65,7 @@ func TestSnapshotSurvivesReopenAndRestores(t *testing.T) {
 	reopened, err := bolt.Open(dbPath, 0o600, &bolt.Options{Timeout: time.Second})
 	require.NoError(t, err)
 	defer func() { _ = reopened.Close() }()
-	s, err = Open(ctx, reopened, Config{Secret: bytes.Repeat([]byte{7}, 32), Dedup: true})
+	s, err = Open(ctx, reopened, Config{Secret: bytes.Repeat([]byte{7}, 32), Dedupe: true})
 	require.NoError(t, err)
 
 	listed, err := s.Snapshots(ctx, "docs")

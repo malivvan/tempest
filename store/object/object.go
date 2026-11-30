@@ -48,8 +48,8 @@ const (
 	modeKey    = "__mode__"
 	canaryKey  = "__canary__"
 
-	// modeDedup records that objects are stored content-addressed.
-	modeDedup byte = 1 << 1
+	// modeDedupe records that objects are stored content-addressed.
+	modeDedupe byte = 1 << 1
 
 	blobsBucketName     = "__blobs__"
 	blobRefsBucketName  = "__blobs_refs__"
@@ -95,10 +95,10 @@ type Config struct {
 	// EncryptValues seals object records.
 	EncryptValues bool
 
-	// Dedup stores object content by its SHA-256, so identical objects across
+	// Dedupe stores object content by its SHA-256, so identical objects across
 	// keys and buckets are stored once and reference-counted. The layout is
 	// recorded in the store's mode byte and a mismatch fails closed.
-	Dedup bool
+	Dedupe bool
 
 	// Content selects where object content is stored. Empty keeps metadata and
 	// content in bbolt; otherwise the targets are recorded in the store, so a
@@ -142,8 +142,8 @@ type Store struct {
 
 	closed   atomic.Bool
 	readOnly bool
-	// dedup stores object content content-addressed and reference-counted.
-	dedup bool
+	// dedupe stores object content content-addressed and reference-counted.
+	dedupe bool
 	// scoped reports whether this open stamps and filters ownership scope.
 	scoped bool
 	// content holds the outsourced content targets, or nil when content lives in
@@ -176,7 +176,7 @@ type ObjectMeta struct {
 	CreatedAt   time.Time
 }
 
-// record is the persisted object. In dedup mode Data is empty and Size carries
+// record is the persisted object. In dedupe mode Data is empty and Size carries
 // the content length; the bytes live under __blobs__ keyed by SHA256. A
 // chunked record stores Size, ChunkSize and the ordered chunk hashes, with the
 // bytes under __chunks__.
@@ -234,7 +234,7 @@ func open(ctx context.Context, bdb *bolt.DB, cfg Config, readOnly bool) (*Store,
 		ledger:   cfg.Ledger,
 		obs:      cfg.Metrics,
 		readOnly: readOnly,
-		dedup:    cfg.Dedup,
+		dedupe:   cfg.Dedupe,
 		scoped:   cfg.Scope,
 	}
 	s.enc.Store(enc)
@@ -324,7 +324,7 @@ func (s *Store) WithRoot(parts ...string) *Store {
 		ledger:   s.ledger,
 		obs:      s.obs,
 		readOnly: s.readOnly,
-		dedup:    s.dedup,
+		dedupe:   s.dedupe,
 		scoped:   s.scoped,
 	}
 }
@@ -342,7 +342,7 @@ func (s *Store) WithTransaction(tx *bolt.Tx) *Store {
 		ledger:   s.ledger,
 		obs:      s.obs,
 		readOnly: s.readOnly,
-		dedup:    s.dedup,
+		dedupe:   s.dedupe,
 		scoped:   s.scoped,
 	}
 }
@@ -497,8 +497,8 @@ func (s *Store) checkMeta(root *bolt.Bucket, readOnly bool) error {
 	if enc.encrypted() {
 		want |= 1
 	}
-	if s.dedup {
-		want |= modeDedup
+	if s.dedupe {
+		want |= modeDedupe
 	}
 	mode := root.Get([]byte(modeKey))
 	if mode == nil {
@@ -638,7 +638,7 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 		CreatedAt:   time.Now().UTC(),
 	}
 	switch {
-	case s.content != nil && !s.dedupEnabled():
+	case s.content != nil && !s.dedupeEnabled():
 		key := objectKeyFor(bucket, key)
 		sealed, err := s.sealContent(data)
 		if err != nil {
@@ -649,7 +649,7 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 		}
 		rec.Size = int64(len(data))
 		rec.Content = key
-	case s.dedupEnabled():
+	case s.dedupeEnabled():
 		rec.Size = int64(len(data))
 	default:
 		rec.Data = data
@@ -709,7 +709,7 @@ func (s *Store) Put(ctx context.Context, bucket, key string, r io.Reader, size i
 				return err
 			}
 		}
-		if s.dedupEnabled() {
+		if s.dedupeEnabled() {
 			if err := s.acquireBlob(tx, hashHex, data); err != nil {
 				return err
 			}

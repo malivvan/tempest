@@ -16,12 +16,12 @@ func repeatedContent() string {
 	return strings.Repeat("tempest compression payload that repeats; ", 200)
 }
 
-func TestOpenWithDedup(t *testing.T) {
+func TestOpenWithDedupe(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "tempest.db")
 
 	opts := testOptions("pw")
-	opts.Dedup = Dedup{FSTree: true, Objects: true}
+	opts.Dedupe = Dedupe{FSTree: true, Objects: true}
 	s, err := Open(ctx, path, 0o600, opts)
 	require.NoError(t, err)
 
@@ -57,16 +57,16 @@ func TestOpenWithDedup(t *testing.T) {
 	}
 	require.NoError(t, s.Close())
 
-	// Dropping the object dedup setting fails closed on the persisted mode.
+	// Dropping the object dedupe setting fails closed on the persisted mode.
 	_, err = Open(ctx, path, 0o600, testOptions("pw"))
 	require.ErrorIs(t, err, object.ErrWrongMode)
 }
 
-func TestDedupFilesRequiresEncryptedFiles(t *testing.T) {
+func TestDedupeFilesRequiresEncryptedFiles(t *testing.T) {
 	ctx := context.Background()
 	opts := testOptions("pw")
 	opts.Encrypt = EncryptNone
-	opts.Dedup = Dedup{FSTree: true}
+	opts.Dedupe = Dedupe{FSTree: true}
 	_, err := Open(ctx, filepath.Join(t.TempDir(), "tempest.db"), 0o600, opts)
 	require.True(t, errors.Is(err, ErrInvalidOptions), "want ErrInvalidOptions, got %v", err)
 }

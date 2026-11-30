@@ -9,9 +9,9 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// dedupEnabled reports whether content is stored content-addressed.
-func (s *Store) dedupEnabled() bool {
-	return s != nil && s.rootStore().dedup
+// dedupeEnabled reports whether content is stored content-addressed.
+func (s *Store) dedupeEnabled() bool {
+	return s != nil && s.rootStore().dedupe
 }
 
 // decodeHash turns a hex SHA-256 into its 32 raw bytes.
@@ -140,7 +140,7 @@ func (s *Store) readBlob(tx *bolt.Tx, hashHex string) ([]byte, error) {
 // infoOf builds the public metadata of one record.
 func (s *Store) infoOf(key string, rec record) Info {
 	size := int64(len(rec.Data))
-	if s.dedupEnabled() || rec.ChunkSize > 0 {
+	if s.dedupeEnabled() || rec.ChunkSize > 0 {
 		size = rec.Size
 	}
 	return Info{

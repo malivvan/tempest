@@ -12,10 +12,10 @@ const (
 	chunkRefsBucketName = "chunkrefs"
 )
 
-// dedupEnabled reports whether this filesystem bucket stores content-addressed,
+// dedupeEnabled reports whether this filesystem bucket stores content-addressed,
 // reference-counted chunks.
-func (b *fsBucket) dedupEnabled() bool {
-	return b != nil && b.enc != nil && b.enc.dedup
+func (b *fsBucket) dedupeEnabled() bool {
+	return b != nil && b.enc != nil && b.enc.dedupe
 }
 
 // chunkHash is the content address of one plaintext chunk. The zero hash is
@@ -140,8 +140,8 @@ func (b *fsBucket) readChunkContent(hash [32]byte) ([]byte, error) {
 	return data, err
 }
 
-// dedupReadChunk resolves chunk idx of ino through the chunk list.
-func (b *fsBucket) dedupReadChunk(ino uint64, idx int64) ([]byte, error) {
+// dedupeReadChunk resolves chunk idx of ino through the chunk list.
+func (b *fsBucket) dedupeReadChunk(ino uint64, idx int64) ([]byte, error) {
 	list, err := b.readChunkList(ino)
 	if err != nil {
 		return nil, err
@@ -156,9 +156,9 @@ func (b *fsBucket) dedupReadChunk(ino uint64, idx int64) ([]byte, error) {
 	return b.readChunkContent(hash)
 }
 
-// dedupWriteChunk replaces chunk idx of ino with data, updating the content
+// dedupeWriteChunk replaces chunk idx of ino with data, updating the content
 // reference counts. Empty data clears the slot.
-func (b *fsBucket) dedupWriteChunk(ino uint64, idx int64, data []byte) error {
+func (b *fsBucket) dedupeWriteChunk(ino uint64, idx int64, data []byte) error {
 	if idx < 0 {
 		return os.ErrInvalid
 	}
@@ -197,8 +197,8 @@ func (b *fsBucket) dedupWriteChunk(ino uint64, idx int64, data []byte) error {
 	return nil
 }
 
-// dedupReadDataRange reads n bytes at off through the content-addressed list.
-func (b *fsBucket) dedupReadDataRange(ino uint64, off, n, chunkSize int64) ([]byte, error) {
+// dedupeReadDataRange reads n bytes at off through the content-addressed list.
+func (b *fsBucket) dedupeReadDataRange(ino uint64, off, n, chunkSize int64) ([]byte, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -246,8 +246,8 @@ func (b *fsBucket) dedupReadDataRange(ino uint64, off, n, chunkSize int64) ([]by
 	return out, nil
 }
 
-// dedupWriteDataRange writes data at off, rewriting only the affected chunks.
-func (b *fsBucket) dedupWriteDataRange(ino uint64, off int64, data []byte, chunkSize int64) error {
+// dedupeWriteDataRange writes data at off, rewriting only the affected chunks.
+func (b *fsBucket) dedupeWriteDataRange(ino uint64, off int64, data []byte, chunkSize int64) error {
 	if len(data) == 0 {
 		return nil
 	}
@@ -271,12 +271,12 @@ func (b *fsBucket) dedupWriteDataRange(ino uint64, off int64, data []byte, chunk
 			continue
 		}
 		if from == start && to == start+chunkSize {
-			if err := b.dedupWriteChunk(ino, idx, data[from-off:to-off]); err != nil {
+			if err := b.dedupeWriteChunk(ino, idx, data[from-off:to-off]); err != nil {
 				return err
 			}
 			continue
 		}
-		chunk, err := b.dedupReadChunk(ino, idx)
+		chunk, err := b.dedupeReadChunk(ino, idx)
 		if err != nil {
 			return err
 		}
@@ -287,15 +287,15 @@ func (b *fsBucket) dedupWriteDataRange(ino uint64, off int64, data []byte, chunk
 			chunk = grown
 		}
 		copy(chunk[from-start:to-start], data[from-off:to-off])
-		if err := b.dedupWriteChunk(ino, idx, chunk); err != nil {
+		if err := b.dedupeWriteChunk(ino, idx, chunk); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// dedupTruncateData drops chunks beyond size and trims the last partial chunk.
-func (b *fsBucket) dedupTruncateData(ino uint64, size, chunkSize int64) error {
+// dedupeTruncateData drops chunks beyond size and trims the last partial chunk.
+func (b *fsBucket) dedupeTruncateData(ino uint64, size, chunkSize int64) error {
 	list, err := b.readChunkList(ino)
 	if err != nil {
 		return err
@@ -318,18 +318,18 @@ func (b *fsBucket) dedupTruncateData(ino uint64, size, chunkSize int64) error {
 		return nil
 	}
 	idx := size / chunkSize
-	chunk, err := b.dedupReadChunk(ino, idx)
+	chunk, err := b.dedupeReadChunk(ino, idx)
 	if err != nil {
 		return err
 	}
 	if int64(len(chunk)) > rem {
 		chunk = chunk[:rem]
 	}
-	return b.dedupWriteChunk(ino, idx, chunk)
+	return b.dedupeWriteChunk(ino, idx, chunk)
 }
 
-// dedupDeleteAllChunks releases every chunk of an inode and drops its list.
-func (b *fsBucket) dedupDeleteAllChunks(ino uint64) error {
+// dedupeDeleteAllChunks releases every chunk of an inode and drops its list.
+func (b *fsBucket) dedupeDeleteAllChunks(ino uint64) error {
 	if b == nil || b.chunkmap == nil {
 		return nil
 	}
@@ -345,8 +345,8 @@ func (b *fsBucket) dedupDeleteAllChunks(ino uint64) error {
 	return b.writeChunkList(ino, nil)
 }
 
-// dedupReadAllChunks concatenates every non-empty chunk of an inode.
-func (b *fsBucket) dedupReadAllChunks(ino uint64) ([]byte, error) {
+// dedupeReadAllChunks concatenates every non-empty chunk of an inode.
+func (b *fsBucket) dedupeReadAllChunks(ino uint64) ([]byte, error) {
 	list, err := b.readChunkList(ino)
 	if err != nil {
 		return nil, err
@@ -365,9 +365,9 @@ func (b *fsBucket) dedupReadAllChunks(ino uint64) ([]byte, error) {
 	return out, nil
 }
 
-// dedupWriteAllChunks replaces every chunk of an inode with data.
-func (b *fsBucket) dedupWriteAllChunks(ino uint64, data []byte, chunkSize int64) error {
-	if err := b.dedupDeleteAllChunks(ino); err != nil {
+// dedupeWriteAllChunks replaces every chunk of an inode with data.
+func (b *fsBucket) dedupeWriteAllChunks(ino uint64, data []byte, chunkSize int64) error {
+	if err := b.dedupeDeleteAllChunks(ino); err != nil {
 		return err
 	}
 	for idx := int64(0); len(data) > 0; idx++ {
@@ -375,7 +375,7 @@ func (b *fsBucket) dedupWriteAllChunks(ino uint64, data []byte, chunkSize int64)
 		if int64(len(data)) < end {
 			end = int64(len(data))
 		}
-		if err := b.dedupWriteChunk(ino, idx, data[:end]); err != nil {
+		if err := b.dedupeWriteChunk(ino, idx, data[:end]); err != nil {
 			return err
 		}
 		data = data[end:]
@@ -383,9 +383,9 @@ func (b *fsBucket) dedupWriteAllChunks(ino uint64, data []byte, chunkSize int64)
 	return nil
 }
 
-// ensureDedupBuckets creates the content-addressed buckets in a write
+// ensureDedupeBuckets creates the content-addressed buckets in a write
 // transaction.
-func ensureDedupBuckets(bb bucketer) error {
+func ensureDedupeBuckets(bb bucketer) error {
 	if bb == nil {
 		return os.ErrInvalid
 	}

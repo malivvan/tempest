@@ -13,18 +13,18 @@ import (
 	"github.com/malivvan/tempest/store/object"
 )
 
-func dedupKey() []byte {
+func dedupeKey() []byte {
 	key, _ := rotateKeys()
 	return key
 }
 
-func openDedupStore(t *testing.T, cfg object.Config) (*object.Store, *bolt.DB) {
+func openDedupeStore(t *testing.T, cfg object.Config) (*object.Store, *bolt.DB) {
 	t.Helper()
-	cfg.Dedup = true
+	cfg.Dedupe = true
 	return openDirect(t, cfg)
 }
 
-func dedupContent() string {
+func dedupeContent() string {
 	return strings.Repeat("deduplicated object content ", 200)
 }
 
@@ -62,12 +62,12 @@ func blobCounts(t *testing.T, db *bolt.DB) (blobs int, refs uint64) {
 	return blobs, refs
 }
 
-func TestObjectDedupAcrossKeys(t *testing.T) {
+func TestObjectDedupeAcrossKeys(t *testing.T) {
 	ctx := context.Background()
-	store, db := openDedupStore(t, object.Config{Secret: dedupKey(), EncryptValues: true})
+	store, db := openDedupeStore(t, object.Config{Secret: dedupeKey(), EncryptValues: true})
 
 	for _, target := range [][2]string{{"a", "k"}, {"b", "k"}, {"a", "other"}} {
-		_, err := store.Put(ctx, target[0], target[1], strings.NewReader(dedupContent()), int64(len(dedupContent())), "")
+		_, err := store.Put(ctx, target[0], target[1], strings.NewReader(dedupeContent()), int64(len(dedupeContent())), "")
 		require.NoError(t, err)
 	}
 
@@ -78,21 +78,21 @@ func TestObjectDedupAcrossKeys(t *testing.T) {
 	for _, target := range [][2]string{{"a", "k"}, {"b", "k"}, {"a", "other"}} {
 		data, err := store.ReadAll(ctx, target[0], target[1])
 		require.NoError(t, err)
-		require.Equal(t, dedupContent(), string(data))
+		require.Equal(t, dedupeContent(), string(data))
 	}
 	info, ok, err := store.Stat(ctx, "a", "k")
 	require.NoError(t, err)
 	require.True(t, ok)
-	require.Equal(t, int64(len(dedupContent())), info.Size)
+	require.Equal(t, int64(len(dedupeContent())), info.Size)
 }
 
-func TestObjectDedupRefcount(t *testing.T) {
+func TestObjectDedupeRefcount(t *testing.T) {
 	ctx := context.Background()
-	store, db := openDedupStore(t, object.Config{Secret: dedupKey(), EncryptValues: true})
+	store, db := openDedupeStore(t, object.Config{Secret: dedupeKey(), EncryptValues: true})
 
-	_, err := store.Put(ctx, "a", "k", strings.NewReader(dedupContent()), int64(len(dedupContent())), "")
+	_, err := store.Put(ctx, "a", "k", strings.NewReader(dedupeContent()), int64(len(dedupeContent())), "")
 	require.NoError(t, err)
-	_, err = store.Put(ctx, "b", "k", strings.NewReader(dedupContent()), int64(len(dedupContent())), "")
+	_, err = store.Put(ctx, "b", "k", strings.NewReader(dedupeContent()), int64(len(dedupeContent())), "")
 	require.NoError(t, err)
 
 	require.NoError(t, store.Delete(ctx, "a", "k"))
@@ -106,11 +106,11 @@ func TestObjectDedupRefcount(t *testing.T) {
 	require.Zero(t, refs)
 }
 
-func TestObjectDedupMove(t *testing.T) {
+func TestObjectDedupeMove(t *testing.T) {
 	ctx := context.Background()
-	store, db := openDedupStore(t, object.Config{Secret: dedupKey(), EncryptValues: true})
+	store, db := openDedupeStore(t, object.Config{Secret: dedupeKey(), EncryptValues: true})
 
-	_, err := store.Put(ctx, "a", "src", strings.NewReader(dedupContent()), int64(len(dedupContent())), "")
+	_, err := store.Put(ctx, "a", "src", strings.NewReader(dedupeContent()), int64(len(dedupeContent())), "")
 	require.NoError(t, err)
 	require.NoError(t, store.Move(ctx, "a", "src", "dst"))
 
@@ -119,12 +119,12 @@ func TestObjectDedupMove(t *testing.T) {
 	require.Equal(t, uint64(1), refs)
 	data, err := store.ReadAll(ctx, "a", "dst")
 	require.NoError(t, err)
-	require.Equal(t, dedupContent(), string(data))
+	require.Equal(t, dedupeContent(), string(data))
 }
 
-func TestObjectDedupFailsClosed(t *testing.T) {
+func TestObjectDedupeFailsClosed(t *testing.T) {
 	ctx := context.Background()
-	key := dedupKey()
+	key := dedupeKey()
 	path := filepath.Join(t.TempDir(), "object.db")
 
 	bdb, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: 1e9})
@@ -133,7 +133,7 @@ func TestObjectDedupFailsClosed(t *testing.T) {
 		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        key,
 		EncryptValues: true,
-		Dedup:         true,
+		Dedupe:        true,
 	})
 	require.NoError(t, err)
 	_, err = store.Put(ctx, "a", "k", strings.NewReader("payload"), 7, "")
@@ -142,7 +142,7 @@ func TestObjectDedupFailsClosed(t *testing.T) {
 
 	for _, cfg := range []object.Config{
 		{Root: [][]byte{[]byte(internal.OBJECT)}, Secret: key, EncryptValues: true},
-		{Root: [][]byte{[]byte(internal.OBJECT)}, Secret: key, Dedup: true},
+		{Root: [][]byte{[]byte(internal.OBJECT)}, Secret: key, Dedupe: true},
 	} {
 		db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: 1e9})
 		require.NoError(t, err)
@@ -157,7 +157,7 @@ func TestObjectDedupFailsClosed(t *testing.T) {
 		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        key,
 		EncryptValues: true,
-		Dedup:         true,
+		Dedupe:        true,
 	})
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
@@ -166,7 +166,7 @@ func TestObjectDedupFailsClosed(t *testing.T) {
 	require.Equal(t, "payload", string(data))
 }
 
-func TestObjectDedupRotationAndVerification(t *testing.T) {
+func TestObjectDedupeRotationAndVerification(t *testing.T) {
 	ctx := context.Background()
 	oldKey, newKey := rotateKeys()
 	path := filepath.Join(t.TempDir(), "object.db")
@@ -177,12 +177,12 @@ func TestObjectDedupRotationAndVerification(t *testing.T) {
 		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        oldKey,
 		EncryptValues: true,
-		Dedup:         true,
+		Dedupe:        true,
 	})
 	require.NoError(t, err)
-	_, err = store.Put(ctx, "a", "k", strings.NewReader(dedupContent()), int64(len(dedupContent())), "")
+	_, err = store.Put(ctx, "a", "k", strings.NewReader(dedupeContent()), int64(len(dedupeContent())), "")
 	require.NoError(t, err)
-	_, err = store.Put(ctx, "b", "k", strings.NewReader(dedupContent()), int64(len(dedupContent())), "")
+	_, err = store.Put(ctx, "b", "k", strings.NewReader(dedupeContent()), int64(len(dedupeContent())), "")
 	require.NoError(t, err)
 
 	require.NoError(t, store.RotateAll(ctx, newKey))
@@ -196,12 +196,12 @@ func TestObjectDedupRotationAndVerification(t *testing.T) {
 		Root:          [][]byte{[]byte(internal.OBJECT)},
 		Secret:        newKey,
 		EncryptValues: true,
-		Dedup:         true,
+		Dedupe:        true,
 	})
 	require.NoError(t, err)
 	data, err := again.ReadAll(ctx, "b", "k")
 	require.NoError(t, err)
-	require.Equal(t, dedupContent(), string(data))
+	require.Equal(t, dedupeContent(), string(data))
 
 	// Deleting after rotation still releases references.
 	require.NoError(t, again.Delete(ctx, "a", "k"))

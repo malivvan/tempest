@@ -22,8 +22,8 @@ type fsBucket struct {
 	data      *bolt.Bucket
 	symlinks  *bolt.Bucket
 	chunks    *bolt.Bucket     // Optional chunked-content bucket
-	chunkmap  *bolt.Bucket     // Optional content-addressed chunk lists (dedup)
-	chunkrefs *bolt.Bucket     // Optional chunk reference counts (dedup)
+	chunkmap  *bolt.Bucket     // Optional content-addressed chunk lists (dedupe)
+	chunkrefs *bolt.Bucket     // Optional chunk reference counts (dedupe)
 	dirents   *bolt.Bucket     // Optional per-entry directory keys
 	cache     *inodeCache      // Optional cache for read operations
 	enc       *encState        // nil when encryption is disabled

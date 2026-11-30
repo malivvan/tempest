@@ -85,7 +85,7 @@ type Chunk struct {
 	Start int
 	// End is exclusive.
 	End int
-	// Digest is SHA-256 of Text, so identical chunks deduplicate.
+	// Digest is SHA-256 of Text, so identical chunks dedupelicate.
 	Digest [32]byte
 }
 

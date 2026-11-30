@@ -39,12 +39,12 @@ type Config struct {
 	// plaintext bytes. A positive value implies EncryptContent.
 	ChunkSize int
 
-	// Dedup stores chunk content by its plaintext SHA-256, so identical chunks
+	// Dedupe stores chunk content by its plaintext SHA-256, so identical chunks
 	// (within a file, across files and across file systems of one store) are
 	// written once and reference-counted. It implies ChunkSize (default
 	// DefaultChunkSize) and therefore content encryption. The layout is
 	// recorded in the filesystem marker and a mismatch fails closed.
-	Dedup bool
+	Dedupe bool
 
 	// Ledger, when non-nil, receives an entry for every committed write.
 	Ledger ledger.Sink
@@ -55,7 +55,7 @@ type Config struct {
 }
 
 func (c Config) encryptionEnabled() bool {
-	return c.EncryptContent || c.EncryptMetadata || c.ChunkSize != 0 || c.Dedup
+	return c.EncryptContent || c.EncryptMetadata || c.ChunkSize != 0 || c.Dedupe
 }
 
 // Validate reports whether the configuration can be opened: the chunk size must
@@ -90,8 +90,8 @@ type encState struct {
 	encContent  bool
 	encMetadata bool
 	chunkSize   int
-	// dedup stores chunks content-addressed and reference-counted.
-	dedup bool
+	// dedupe stores chunks content-addressed and reference-counted.
+	dedupe bool
 }
 
 // encrypted reports whether a real cipher is configured. A state exists only
@@ -156,7 +156,7 @@ const (
 	markerFlagContent  = 1 << 0
 	markerFlagMetadata = 1 << 1
 	markerFlagChunked  = 1 << 2
-	markerFlagDedup    = 1 << 4
+	markerFlagDedupe   = 1 << 4
 )
 
 // markerSpec describes the on-disk marker framing shared by every store.
@@ -167,7 +167,7 @@ type marker struct {
 	encContent  bool
 	encMetadata bool
 	chunkSize   int
-	dedup       bool
+	dedupe      bool
 }
 
 // flagsByte returns the marker bits for the configured state.
@@ -182,8 +182,8 @@ func (m marker) flagsByte() byte {
 	if m.chunkSize > 0 {
 		f |= markerFlagChunked
 	}
-	if m.dedup {
-		f |= markerFlagDedup
+	if m.dedupe {
+		f |= markerFlagDedupe
 	}
 	return f
 }
@@ -192,7 +192,7 @@ func (m marker) matches(e *encState) bool {
 	return m.encContent == e.encContent &&
 		m.encMetadata == e.encMetadata &&
 		m.chunkSize == e.chunkSize &&
-		m.dedup == e.dedup
+		m.dedupe == e.dedupe
 }
 
 // encodeMarker serializes the marker with a sealed canary used to verify the
@@ -208,8 +208,8 @@ func (e *encState) encodeMarker() ([]byte, error) {
 	if e.chunkSize > 0 {
 		flags |= markerFlagChunked
 	}
-	if e.dedup {
-		flags |= markerFlagDedup
+	if e.dedupe {
+		flags |= markerFlagDedupe
 	}
 
 	canary, err := e.seal([]byte(crypto.CanaryPlaintext(canaryPlaintext, flags, uint64(e.chunkSize))))
@@ -235,7 +235,7 @@ func decodeMarker(raw []byte) (marker, []byte, error) {
 		encContent:  decoded.Flags&markerFlagContent != 0,
 		encMetadata: decoded.Flags&markerFlagMetadata != 0,
 		chunkSize:   int(decoded.Extra),
-		dedup:       decoded.Flags&markerFlagDedup != 0,
+		dedupe:      decoded.Flags&markerFlagDedupe != 0,
 	}, decoded.Canary, nil
 }
 
@@ -258,7 +258,7 @@ func resolveConfig(cfg Config) (*encState, error) {
 	}
 	state := &encState{}
 	chunkSize := cfg.ChunkSize
-	if cfg.Dedup && chunkSize == 0 {
+	if cfg.Dedupe && chunkSize == 0 {
 		chunkSize = DefaultChunkSize
 	}
 
@@ -276,6 +276,6 @@ func resolveConfig(cfg Config) (*encState, error) {
 	state.encContent = cfg.EncryptContent || chunkSize > 0
 	state.encMetadata = cfg.EncryptMetadata
 	state.chunkSize = chunkSize
-	state.dedup = cfg.Dedup
+	state.dedupe = cfg.Dedupe
 	return state, nil
 }

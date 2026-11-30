@@ -165,15 +165,15 @@ store, err := object.Open(ctx, bdb, object.Config{
   the store still fails closed without it.
 - `Put`, `Get`, `GetRange` and `Delete` work against the targets; `PutStream`
   returns `ErrContentOutsourced` because it needs the bytes locally.
-  Outsourcing is rejected together with dedup and with ownership scope for now,
+  Outsourcing is rejected together with dedupe and with ownership scope for now,
   and a rotation re-keys the objects with the records.
 
 ## Deduplication
 
-`Config.Dedup` stores content once by SHA-256 and reference-counts it: blobs live
+`Config.Dedupe` stores content once by SHA-256 and reference-counts it: blobs live
 under `__blobs__`, counts under `__blobs_refs__`, and a record keeps only
 `{SHA256, Size}`. `Put`, `Delete` and `Move` update the record and the count in
-one transaction. The mode byte records dedup, so a store must be reopened with
+one transaction. The mode byte records dedupe, so a store must be reopened with
 the same setting or `Open` fails with `ErrWrongMode`.
 
 ## File-backed blobs

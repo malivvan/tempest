@@ -70,7 +70,7 @@ func findPattern(dirPath string) string {
 // entryType returns the fs.DirEntry type bits os.ReadDir would report for
 // an entry with the given attributes and reparse tag (the find data's
 // Reserved0). Plain files and directories are decided from the attributes.
-// Reparse points (symlinks, junctions, dedup and cloud files) are typed by
+// Reparse points (symlinks, junctions, dedupe and cloud files) are typed by
 // os.Lstat, which applies os.ReadDir's own reparse-tag rules, including the
 // winsymlink GODEBUG setting: a directory symlink is ModeSymlink, not
 // ModeDir. If Lstat fails (the entry was removed or replaced since it was
@@ -90,7 +90,7 @@ func entryType(dirPath, name string, attrs, tag uint32) fs.FileMode {
 
 // Reparse tags the syscall package does not name.
 const (
-	reparseTagDedup         = 0x80000013 // IO_REPARSE_TAG_DEDUP
+	reparseTagDedupe        = 0x80000013 // IO_REPARSE_TAG_DEDUP
 	reparseTagAFUnix        = 0x80000023 // IO_REPARSE_TAG_AF_UNIX
 	reparseTagNameSurrogate = 0x20000000 // IsReparseTagNameSurrogate bit
 )
@@ -98,7 +98,7 @@ const (
 // reparseType returns the type bits the os package (Go 1.23 and later, with
 // the default winsymlink setting) gives a reparse point with these
 // attributes and tag. A name surrogate (symlink, junction) is never a
-// directory; a symlink is ModeSymlink, an AF_UNIX socket ModeSocket, a dedup
+// directory; a symlink is ModeSymlink, an AF_UNIX socket ModeSocket, a dedupe
 // file a plain file or directory, and any other tag ModeIrregular.
 func reparseType(attrs, tag uint32) fs.FileMode {
 	var m fs.FileMode
@@ -110,7 +110,7 @@ func reparseType(attrs, tag uint32) fs.FileMode {
 		m |= fs.ModeSymlink
 	case reparseTagAFUnix:
 		m |= fs.ModeSocket
-	case reparseTagDedup:
+	case reparseTagDedupe:
 		// Treated as the plain file or directory it stands for.
 	default:
 		m |= fs.ModeIrregular

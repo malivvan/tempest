@@ -46,7 +46,7 @@ through their `Config` values; they never derive keys themselves.
 | Deterministic names/keys | AES-SIV (RFC 5297) | 64-byte key (two AES-256 halves), 16-byte tag | `internal/crypto.SIVEngine` |
 | SIV key derivation | HKDF-SHA256 | 64-byte output | `internal/crypto.DeriveSIV` |
 | Signing | Ed25519 | 32-byte public key, 64-byte private key, 64-byte signature | ledger events |
-| Hashing | SHA-256 | 32-byte digest | chain, field key, KeyID, dedup |
+| Hashing | SHA-256 | 32-byte digest | chain, field key, KeyID, dedupe |
 
 XChaCha20-Poly1305 comes from `golang.org/x/crypto/chacha20poly1305` (pure Go,
 CGO-free). Argon2id, BLAKE2b, SLIP-0010 and SLIP-0021 are vendored in
@@ -358,8 +358,8 @@ Each sub-store decides which of its bytes are sealed; the derived key and the
   file is one sealed blob; `Config.ChunkSize` splits it into independently
   sealed chunks so a write or truncation rewrites only the affected chunks.
 - `EncryptFSTreeMetadata` — inode blobs, hiding names, modes, sizes and times.
-- Dedup stores chunks under `chunks/<sha256>` with a per-inode chunk map and
-  plaintext reference counts; the `FENC` marker records the dedup bit.
+- Dedupe stores chunks under `chunks/<sha256>` with a per-inode chunk map and
+  plaintext reference counts; the `FENC` marker records the dedupe bit.
 - Content written to an external target is sealed first with the store key in a
   self-describing envelope: `CENC | version(1) | nonce || ciphertext || tag`.
 
@@ -424,7 +424,7 @@ magic(4) | version(1) | cipher(1) | flags(1) | [extra(8, LE)] | sealed canary
 - `version` is 1; `cipher` is 1 for XChaCha20-Poly1305. There is no legacy
   cipher identifier: a marker with another value fails the open with
   `ErrWrongMode`.
-- `flags` are store-specific feature bits (for example dedup for fstree);
+- `flags` are store-specific feature bits (for example dedupe for fstree);
   `extra` carries the fs chunk size or the series block duration.
 - The canary plaintext is `base/0x<flags>/0x<extra>` (2 and 16 hex digits), for
   example `tempest/db/aead/v1/0x01/0x0000000000000000`. Opening decrypts it and
@@ -621,7 +621,7 @@ Deduplication is opt-in and content-addressed with **SHA-256 of the plaintext**:
   and plaintext reference counts. It implies chunked content and content
   encryption.
 - `object` stores content under `__blobs__/<sha256>` with reference counts.
-- Dedup leaks **plaintext equality**: identical content shares one stored value.
+- Dedupe leaks **plaintext equality**: identical content shares one stored value.
   That is why it is opt-in.
 
 ## Key material lifecycle
@@ -705,4 +705,4 @@ new signing identity and keeps old events verifiable through
 | Ledger signature | Ed25519 | store ledger identity | canonical event bytes |
 | Ledger chain | SHA-256 | — | genesis `tempest/ledger/v1/genesis` |
 | Backup KeyID | SHA-256 | backup key | hex digest, never the key |
-| Content dedup | SHA-256 | — | plaintext content hash |
+| Content dedupe | SHA-256 | — | plaintext content hash |

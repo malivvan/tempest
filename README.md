@@ -1433,7 +1433,7 @@ It does **not** protect against:
   high-value data,
 - deduplication under encryption, which leaks **plaintext equality**: identical
   chunks or objects share one stored value, so an observer who can count entries
-  learns which content repeats. Dedup is opt-in for this reason.
+  learns which content repeats. Dedupe is opt-in for this reason.
 
 Metadata that remains visible includes the salt, KDF parameters, encryption
 flags, the sealed canary, bucket structure, record counts, and the sizes and
@@ -1461,21 +1461,21 @@ store-specific encryption internals, see
 ```go
 store, err := tempest.Open(ctx, "app.db", 0o600, &tempest.Options{
 	Password: "correct horse battery staple",
-	Dedup:    tempest.Dedup{FSTree: true, Objects: true},
+	Dedupe:    tempest.Dedupe{FSTree: true, Objects: true},
 })
 ```
 
-- `Dedup.FSTree` stores file chunks once by content hash and reference-counts
+- `Dedupe.FSTree` stores file chunks once by content hash and reference-counts
   them, so identical chunks within a file, across files and across file systems
   share storage. It implies chunked content (default 64 KiB) and therefore
   content encryption; it is recorded in the filesystem marker.
-- `Dedup.Objects` stores object content once by hash across keys and buckets,
+- `Dedupe.Objects` stores object content once by hash across keys and buckets,
   with a reference count; it is recorded in the object store's mode byte.
-- Dedup changes the key layout, so a dedup store must be reopened with the same
-  `Dedup` settings. A mismatch fails closed (`ErrWrongMode`) instead of
-  misreading the layout. Plaintext stores cannot use file dedup
+- Dedupe changes the key layout, so a dedupe store must be reopened with the same
+  `Dedupe` settings. A mismatch fails closed (`ErrWrongMode`) instead of
+  misreading the layout. Plaintext stores cannot use file dedupe
   (`ErrInvalidOptions`).
-- There is no dedup for records, series, vectors, search or graphs: their values
+- There is no dedupe for records, series, vectors, search or graphs: their values
   are small and heterogeneous, and reference counting would cost more than it
   saves.
 
@@ -1944,7 +1944,7 @@ The defaults favor portability and safety. For throughput-sensitive workloads:
 - For encrypted time series, set `series.Config.BlockDuration` so blocks are sealed
   and opened once instead of once per point.
 - Use `fstree.Config.ChunkSize` for large files so writes and truncations touch only
-  the affected chunks, and `Dedup` to trade some hashing on write for much
+  the affected chunks, and `Dedupe` to trade some hashing on write for much
   smaller storage when content repeats.
 
 The repository ships benchmarks for the hot paths:

@@ -913,9 +913,9 @@ func TestRetractDefaults(t *testing.T) {
 	require.ErrorIs(t, g.RetractNodeAt(ctx, "zzz", time.Time{}), ErrNodeNotFound)
 }
 
-// TestSelfLoopEdgeDedup locks in that a self-loop is returned once by a
+// TestSelfLoopEdgeDedupe locks in that a self-loop is returned once by a
 // directional read but not duplicated by "both".
-func TestSelfLoopEdgeDedup(t *testing.T) {
+func TestSelfLoopEdgeDedupe(t *testing.T) {
 	g, _, _, _ := newBoltGraph(t)
 	ctx := context.Background()
 	require.NoError(t, g.UpsertNode(ctx, node("a", "person")))

@@ -45,8 +45,8 @@ const (
 
 // ErrSnapshotUnsupported reports a snapshot request on a filesystem whose content
 // layout cannot support one. Snapshots pin content by hash, which needs the
-// content-addressed layout (Config.Dedup).
-var ErrSnapshotUnsupported = fmt.Errorf("fstree: durable snapshots need Config.Dedup")
+// content-addressed layout (Config.Dedupe).
+var ErrSnapshotUnsupported = fmt.Errorf("fstree: durable snapshots need Config.Dedupe")
 
 // SnapshotInfo describes one durable snapshot of a filesystem.
 type SnapshotInfo struct {
@@ -145,7 +145,7 @@ func (b *fsBucket) readsnapshotManifest(snap *bolt.Bucket) (snapshotManifest, er
 // into a new snapshot bucket and pins every chunk it references. The caller
 // supplies the manifest fields it knows; the counts and version are filled in here.
 func (b *fsBucket) writeSnapshot(id string, m snapshotManifest) (snapshotManifest, error) {
-	if !b.dedupEnabled() {
+	if !b.dedupeEnabled() {
 		return m, ErrSnapshotUnsupported
 	}
 	if err := validateBucketName(id); err != nil {

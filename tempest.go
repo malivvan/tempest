@@ -327,13 +327,13 @@ func wipeSecret(b []byte) {
 	}
 }
 
-// Dedup selects content-addressed deduplication for the stores that support it.
-type Dedup struct {
-	// FSTree deduplicates fstree chunks by content hash. It implies chunked
+// Dedupe selects content-addressed deduplication for the stores that support it.
+type Dedupe struct {
+	// FSTree dedupelicates fstree chunks by content hash. It implies chunked
 	// content and therefore content encryption, so it requires a store whose
 	// fstree content is encrypted.
 	FSTree bool
-	// Objects deduplicates object-store content by hash, across keys and
+	// Objects dedupelicates object-store content by hash, across keys and
 	// buckets.
 	Objects bool
 }
@@ -424,10 +424,10 @@ type Options struct {
 	// context scope (see record.WithScope).
 	Scope ScopeOptions
 
-	// Dedup selects content-addressed deduplication for the file and object
-	// stores. Zero disables it. A dedup store records its layout and must be
+	// Dedupe selects content-addressed deduplication for the file and object
+	// stores. Zero disables it. A dedupe store records its layout and must be
 	// reopened with the same settings.
-	Dedup Dedup
+	Dedupe Dedupe
 
 	// Expiry enables per-record expiry metadata and read-time exclusion of
 	// expired records. It is a write-time preference stored with the record
@@ -758,8 +758,8 @@ func Open(ctx context.Context, path string, mode os.FileMode, options *Options) 
 	}()
 
 	flags := system.EncryptionMask(options.encryptionFlags())
-	if options.Dedup.FSTree && !system.HasFlag(flags, EncryptFSTreeContent) {
-		return nil, fmt.Errorf("%w: file dedup requires encrypted file content", ErrInvalidOptions)
+	if options.Dedupe.FSTree && !system.HasFlag(flags, EncryptFSTreeContent) {
+		return nil, fmt.Errorf("%w: file dedupe requires encrypted file content", ErrInvalidOptions)
 	}
 
 	header, found, err := system.ReadHeader(bdb)
@@ -1049,7 +1049,7 @@ func (s *Store) openFstree(ctx context.Context, key []byte) (*fstree.Store, erro
 		Secret:          key,
 		EncryptMetadata: system.HasFlag(s.flags, EncryptFSTreeMetadata),
 		EncryptContent:  system.HasFlag(s.flags, EncryptFSTreeContent),
-		Dedup:           s.opts.Dedup.FSTree,
+		Dedupe:          s.opts.Dedupe.FSTree,
 		Ledger:          s.ledgerSink()(LedgerFSTree),
 		Metrics:         s.opts.Metrics,
 	})
@@ -1093,7 +1093,7 @@ func (s *Store) openObject(ctx context.Context, key []byte) (*object.Store, erro
 		Scope:         s.opts.Scope.Object,
 		Secret:        key,
 		EncryptValues: system.HasFlag(s.flags, EncryptObjectValues),
-		Dedup:         s.opts.Dedup.Objects,
+		Dedupe:        s.opts.Dedupe.Objects,
 		Ledger:        s.ledgerSink()(LedgerObject),
 		Metrics:       s.opts.Metrics,
 	})

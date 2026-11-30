@@ -50,7 +50,7 @@ func (s *Store) newKeyState(newKey []byte, keepFallbacks bool) (*encState, error
 		encContent:  cur.encContent,
 		encMetadata: cur.encMetadata,
 		chunkSize:   cur.chunkSize,
-		dedup:       cur.dedup,
+		dedupe:      cur.dedupe,
 	}, nil
 }
 

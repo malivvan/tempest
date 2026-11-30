@@ -254,7 +254,7 @@ chunks/       optional independently sealed content chunks
   snapshots are a different thing: `Store.CreateSnapshot` persists one bucket per
   snapshot under `snapshots/` (inodes, the `dirents` directory index, symlink
   targets, the ordered content hashes per inode, and a sealed manifest), pins the
-  chunks it references with `bumpChunkRef`. They need `Config.Dedup`
+  chunks it references with `bumpChunkRef`. They need `Config.Dedupe`
   (content-addressed chunks) and return `ErrSnapshotUnsupported` otherwise.
   `RestoreSnapshot` releases the live chunk references, restores the snapshot's
   state and takes its references again; `FileHistory` walks each snapshot's own
@@ -556,7 +556,7 @@ __chunk_refs__/<sha256>         8-byte chunk reference count (plaintext)
   records, the content and the keys consistent on the old key.
 - `PutStream` needs the bytes locally, so it returns `ErrContentOutsourced` on an
   outsourced store; `Put`, `Get`, `GetRange` and `Delete` all work against the
-  targets. Outsourcing is rejected together with dedup, and with ownership scope
+  targets. Outsourcing is rejected together with dedupe, and with ownership scope
   for now.
 - The store keeps its own format version, mode marker and canary. File-backed
   blobs live in `fstree`; moving one into the object store is a copy the caller
@@ -667,7 +667,7 @@ pointer encodes as an absent key.
 Deduplication is opt-in, content-addressed (SHA-256 of the plaintext) and gated
 by the store's marker:
 
-- `fstree` (`Config.Dedup`, root `Options.Dedup.FSTree`) implies chunked content
+- `fstree` (`Config.Dedupe`, root `Options.Dedupe.FSTree`) implies chunked content
   and content encryption. Layout:
 
   ```text
@@ -679,9 +679,9 @@ by the store's marker:
 
   A missing chunk-map entry or a truncated list means zero-fill, preserving the
   existing sparse-file semantics. Acquire/release and the inode update share one
-  bbolt transaction. The layout is recorded in the `FENC` marker (dedup bit);
+  bbolt transaction. The layout is recorded in the `FENC` marker (dedupe bit);
   a mismatch fails closed.
-- `object` (`Config.Dedup`, root `Options.Dedup.Objects`) stores content under
+- `object` (`Config.Dedupe`, root `Options.Dedupe.Objects`) stores content under
   `__blobs__/<sha256>` with counts in `__blobs_refs__/<sha256>`; the record
   keeps only `{SHA256, Size}`. The mode byte records the layout.
 - Records, series, vectors, search and graphs support neither: their values are
@@ -825,7 +825,7 @@ Three caveats sit above the bbolt layer and are not fixed by these options:
   not import directly. This is a deliberate break; do not reintroduce the old
   strings.
 - Encryption markers are versioned (`DENC`, `FENC`, `TENC`, `VENC`), and the
-  sealed canary binds the mode flags. Dedup appends a flag to the existing
+  sealed canary binds the mode flags. Dedupe appends a flag to the existing
   `FENC` marker and the object mode byte and must fail closed on mismatch.
 - Value compression was removed together with `internal/compress`. A value
   written with `Config.Compress` carries a `ZCMP` envelope this build no longer
