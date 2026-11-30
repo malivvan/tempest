@@ -555,10 +555,7 @@ currently export the live records, not their history.
 Register a `TypeSchema` with `Config.WithSchema` (root `Options.RecordSchemas`).
 Saving a record applies zero-valued defaults, then rejects a missing required
 field or a value outside an enum with `ErrSchemaInvalid`. `Validate` checks a
-record without writing. `MigrateTypes` applies each type's contiguous
-`TypeStep` chain inside one write transaction; the per-bucket
-`__metadata/schema_version` record makes a second run a no-op and rolls the
-version back with a failing step.
+record without writing.
 
 ```go
 cfg := record.Config{}.WithSchema(record.TypeSchema{

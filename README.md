@@ -500,9 +500,9 @@ With `Options.History`, every create, update and hard delete records a
 revision; `History`, `AsOf`, `Diff` and `TrimHistory` read and prune them
 without changing the live record.
 
-`Options.RecordSchemas` registers typed validation and migration plans:
-defaults, required fields, enums, and contiguous `TypeStep` chains applied by
-`MigrateTypes` in one transaction with a per-type version.
+`Options.RecordSchemas` registers typed validation:
+defaults, required fields and enums, applied by
+
 
 The same TTL shape exists on the other stores: `Collection.SetExpiry` on
 vectors and `Index.UpsertWithExpiry` on full-text documents hide expired entries
