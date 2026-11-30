@@ -10,7 +10,7 @@ import (
 
 type raftNode struct {
 	transport *transport
-	store     *InmemStore
+	store     *MemStore
 	raft      *Raft
 	log       Logger
 	fsm       *fuzzyFSM
@@ -41,7 +41,7 @@ func newRaftNode(logger Logger, tc *transports, h TransportHooks, nodes []string
 	config.ShutdownOnRemove = false
 	config.LocalID = ServerID(name)
 
-	store := NewInmemStore()
+	store := NewMemStore()
 
 	if len(nodes) > 0 {
 		c := make([]Server, 0, len(nodes))

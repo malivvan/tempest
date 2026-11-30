@@ -10,35 +10,35 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInmemTransportImpl(t *testing.T) {
-	var inm interface{} = &InmemTransport{}
+func TestMemTransportImpl(t *testing.T) {
+	var inm interface{} = &MemTransport{}
 	if _, ok := inm.(Transport); !ok {
-		t.Fatalf("InmemTransport is not a Transport")
+		t.Fatalf("MemTransport is not a Transport")
 	}
 	if _, ok := inm.(LoopbackTransport); !ok {
-		t.Fatalf("InmemTransport is not a Loopback Transport")
+		t.Fatalf("MemTransport is not a Loopback Transport")
 	}
 	if _, ok := inm.(WithPeers); !ok {
-		t.Fatalf("InmemTransport is not a WithPeers Transport")
+		t.Fatalf("MemTransport is not a WithPeers Transport")
 	}
 }
 
-func TestInmemTransportWriteTimeout(t *testing.T) {
-	// InmemTransport should timeout if the other end has gone away
+func TestMemTransportWriteTimeout(t *testing.T) {
+	// MemTransport should timeout if the other end has gone away
 	// when it tries to send a request.
 	// Use unbuffered channels so that we can see the write failing
 	// without having to contrive to fill up the buffer first.
 	timeout := 10 * time.Millisecond
-	t1 := &InmemTransport{
+	t1 := &MemTransport{
 		consumerCh: make(chan RPC),
 		localAddr:  NewInmemAddr(),
-		peers:      make(map[ServerAddress]*InmemTransport),
+		peers:      make(map[ServerAddress]*MemTransport),
 		timeout:    timeout,
 	}
-	t2 := &InmemTransport{
+	t2 := &MemTransport{
 		consumerCh: make(chan RPC),
 		localAddr:  NewInmemAddr(),
-		peers:      make(map[ServerAddress]*InmemTransport),
+		peers:      make(map[ServerAddress]*MemTransport),
 		timeout:    timeout,
 	}
 	a2 := t2.LocalAddr()

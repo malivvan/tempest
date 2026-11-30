@@ -89,7 +89,7 @@ type WithClose interface {
 }
 
 // LoopbackTransport is an interface that provides a loopback transport suitable for testing
-// e.g. InmemTransport. It's there so we don't have to rewrite tests.
+// e.g. MemTransport. It's there so we don't have to rewrite tests.
 type LoopbackTransport interface {
 	Transport   // Embedded transport reference
 	WithPeers   // Embedded peer management

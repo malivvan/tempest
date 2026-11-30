@@ -311,7 +311,7 @@ func TestConfiguration_encodeDecodePeers(t *testing.T) {
 	}
 
 	// Encode into the old format.
-	_, trans := NewInmemTransport("")
+	_, trans := NewMemTransport("")
 	buf := encodePeers(configuration, trans)
 
 	// Decode from old format, as if reading an old log entry.

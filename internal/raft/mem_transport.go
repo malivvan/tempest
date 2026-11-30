@@ -16,77 +16,77 @@ func NewInmemAddr() ServerAddress {
 	return ServerAddress(generateUUID())
 }
 
-// inmemPipeline is used to pipeline requests for the in-mem transport.
-type inmemPipeline struct {
-	trans    *InmemTransport
-	peer     *InmemTransport
+// memPipeline is used to pipeline requests for the in-mem transport.
+type memPipeline struct {
+	trans    *MemTransport
+	peer     *MemTransport
 	peerAddr ServerAddress
 
 	doneCh       chan AppendFuture
-	inprogressCh chan *inmemPipelineInflight
+	inprogressCh chan *memPipelineInflight
 
 	shutdown     bool
 	shutdownCh   chan struct{}
 	shutdownLock sync.RWMutex
 }
 
-type inmemPipelineInflight struct {
+type memPipelineInflight struct {
 	future *appendFuture
 	respCh <-chan RPCResponse
 }
 
-// InmemTransport Implements the Transport interface, to allow Raft to be
+// MemTransport Implements the Transport interface, to allow Raft to be
 // tested in-memory without going over a network.
-type InmemTransport struct {
+type MemTransport struct {
 	sync.RWMutex
 	consumerCh chan RPC
 	localAddr  ServerAddress
-	peers      map[ServerAddress]*InmemTransport
-	pipelines  []*inmemPipeline
+	peers      map[ServerAddress]*MemTransport
+	pipelines  []*memPipeline
 	timeout    time.Duration
 }
 
-// NewInmemTransportWithTimeout is used to initialize a new transport and
+// NewMemTransportWithTimeout is used to initialize a new transport and
 // generates a random local address if none is specified. The given timeout
 // will be used to decide how long to wait for a connected peer to process the
 // RPCs that we're sending it. See also Connect() and Consumer().
-func NewInmemTransportWithTimeout(addr ServerAddress, timeout time.Duration) (ServerAddress, *InmemTransport) {
+func NewMemTransportWithTimeout(addr ServerAddress, timeout time.Duration) (ServerAddress, *MemTransport) {
 	if string(addr) == "" {
 		addr = NewInmemAddr()
 	}
-	trans := &InmemTransport{
+	trans := &MemTransport{
 		consumerCh: make(chan RPC, 16),
 		localAddr:  addr,
-		peers:      make(map[ServerAddress]*InmemTransport),
+		peers:      make(map[ServerAddress]*MemTransport),
 		timeout:    timeout,
 	}
 	return addr, trans
 }
 
-// NewInmemTransport is used to initialize a new transport
+// NewMemTransport is used to initialize a new transport
 // and generates a random local address if none is specified
-func NewInmemTransport(addr ServerAddress) (ServerAddress, *InmemTransport) {
-	return NewInmemTransportWithTimeout(addr, 500*time.Millisecond)
+func NewMemTransport(addr ServerAddress) (ServerAddress, *MemTransport) {
+	return NewMemTransportWithTimeout(addr, 500*time.Millisecond)
 }
 
 // SetHeartbeatHandler is used to set optional fast-path for
 // heartbeats, not supported for this transport.
-func (i *InmemTransport) SetHeartbeatHandler(cb func(RPC)) {
+func (i *MemTransport) SetHeartbeatHandler(cb func(RPC)) {
 }
 
 // Consumer implements the Transport interface.
-func (i *InmemTransport) Consumer() <-chan RPC {
+func (i *MemTransport) Consumer() <-chan RPC {
 	return i.consumerCh
 }
 
 // LocalAddr implements the Transport interface.
-func (i *InmemTransport) LocalAddr() ServerAddress {
+func (i *MemTransport) LocalAddr() ServerAddress {
 	return i.localAddr
 }
 
 // AppendEntriesPipeline returns an interface that can be used to pipeline
 // AppendEntries requests.
-func (i *InmemTransport) AppendEntriesPipeline(id ServerID, target ServerAddress) (AppendPipeline, error) {
+func (i *MemTransport) AppendEntriesPipeline(id ServerID, target ServerAddress) (AppendPipeline, error) {
 	i.Lock()
 	defer i.Unlock()
 
@@ -94,13 +94,13 @@ func (i *InmemTransport) AppendEntriesPipeline(id ServerID, target ServerAddress
 	if !ok {
 		return nil, fmt.Errorf("failed to connect to peer: %v", target)
 	}
-	pipeline := newInmemPipeline(i, peer, target)
+	pipeline := newMemPipeline(i, peer, target)
 	i.pipelines = append(i.pipelines, pipeline)
 	return pipeline, nil
 }
 
 // AppendEntries implements the Transport interface.
-func (i *InmemTransport) AppendEntries(id ServerID, target ServerAddress, args *AppendEntriesRequest, resp *AppendEntriesResponse) error {
+func (i *MemTransport) AppendEntries(id ServerID, target ServerAddress, args *AppendEntriesRequest, resp *AppendEntriesResponse) error {
 	rpcResp, err := i.makeRPC(target, args, nil, i.timeout)
 	if err != nil {
 		return err
@@ -113,7 +113,7 @@ func (i *InmemTransport) AppendEntries(id ServerID, target ServerAddress, args *
 }
 
 // RequestVote implements the Transport interface.
-func (i *InmemTransport) RequestVote(id ServerID, target ServerAddress, args *RequestVoteRequest, resp *RequestVoteResponse) error {
+func (i *MemTransport) RequestVote(id ServerID, target ServerAddress, args *RequestVoteRequest, resp *RequestVoteResponse) error {
 	rpcResp, err := i.makeRPC(target, args, nil, i.timeout)
 	if err != nil {
 		return err
@@ -125,7 +125,7 @@ func (i *InmemTransport) RequestVote(id ServerID, target ServerAddress, args *Re
 	return nil
 }
 
-func (i *InmemTransport) RequestPreVote(id ServerID, target ServerAddress, args *RequestPreVoteRequest, resp *RequestPreVoteResponse) error {
+func (i *MemTransport) RequestPreVote(id ServerID, target ServerAddress, args *RequestPreVoteRequest, resp *RequestPreVoteResponse) error {
 	rpcResp, err := i.makeRPC(target, args, nil, i.timeout)
 	if err != nil {
 		return err
@@ -138,7 +138,7 @@ func (i *InmemTransport) RequestPreVote(id ServerID, target ServerAddress, args 
 }
 
 // InstallSnapshot implements the Transport interface.
-func (i *InmemTransport) InstallSnapshot(id ServerID, target ServerAddress, args *InstallSnapshotRequest, resp *InstallSnapshotResponse, data io.Reader) error {
+func (i *MemTransport) InstallSnapshot(id ServerID, target ServerAddress, args *InstallSnapshotRequest, resp *InstallSnapshotResponse, data io.Reader) error {
 	rpcResp, err := i.makeRPC(target, args, data, 10*i.timeout)
 	if err != nil {
 		return err
@@ -151,7 +151,7 @@ func (i *InmemTransport) InstallSnapshot(id ServerID, target ServerAddress, args
 }
 
 // TimeoutNow implements the Transport interface.
-func (i *InmemTransport) TimeoutNow(id ServerID, target ServerAddress, args *TimeoutNowRequest, resp *TimeoutNowResponse) error {
+func (i *MemTransport) TimeoutNow(id ServerID, target ServerAddress, args *TimeoutNowRequest, resp *TimeoutNowResponse) error {
 	rpcResp, err := i.makeRPC(target, args, nil, 10*i.timeout)
 	if err != nil {
 		return err
@@ -163,7 +163,7 @@ func (i *InmemTransport) TimeoutNow(id ServerID, target ServerAddress, args *Tim
 	return nil
 }
 
-func (i *InmemTransport) makeRPC(target ServerAddress, args interface{}, r io.Reader, timeout time.Duration) (rpcResp RPCResponse, err error) {
+func (i *MemTransport) makeRPC(target ServerAddress, args interface{}, r io.Reader, timeout time.Duration) (rpcResp RPCResponse, err error) {
 	i.RLock()
 	peer, ok := i.peers[target]
 	i.RUnlock()
@@ -200,26 +200,26 @@ func (i *InmemTransport) makeRPC(target ServerAddress, args interface{}, r io.Re
 }
 
 // EncodePeer implements the Transport interface.
-func (i *InmemTransport) EncodePeer(id ServerID, p ServerAddress) []byte {
+func (i *MemTransport) EncodePeer(id ServerID, p ServerAddress) []byte {
 	return []byte(p)
 }
 
 // DecodePeer implements the Transport interface.
-func (i *InmemTransport) DecodePeer(buf []byte) ServerAddress {
+func (i *MemTransport) DecodePeer(buf []byte) ServerAddress {
 	return ServerAddress(buf)
 }
 
 // Connect is used to connect this transport to another transport for
 // a given peer name. This allows for local routing.
-func (i *InmemTransport) Connect(peer ServerAddress, t Transport) {
-	trans := t.(*InmemTransport)
+func (i *MemTransport) Connect(peer ServerAddress, t Transport) {
+	trans := t.(*MemTransport)
 	i.Lock()
 	defer i.Unlock()
 	i.peers[peer] = trans
 }
 
 // Disconnect is used to remove the ability to route to a given peer.
-func (i *InmemTransport) Disconnect(peer ServerAddress) {
+func (i *MemTransport) Disconnect(peer ServerAddress) {
 	i.Lock()
 	defer i.Unlock()
 	delete(i.peers, peer)
@@ -238,10 +238,10 @@ func (i *InmemTransport) Disconnect(peer ServerAddress) {
 }
 
 // DisconnectAll is used to remove all routes to peers.
-func (i *InmemTransport) DisconnectAll() {
+func (i *MemTransport) DisconnectAll() {
 	i.Lock()
 	defer i.Unlock()
-	i.peers = make(map[ServerAddress]*InmemTransport)
+	i.peers = make(map[ServerAddress]*MemTransport)
 
 	// Handle pipelines
 	for _, pipeline := range i.pipelines {
@@ -251,25 +251,25 @@ func (i *InmemTransport) DisconnectAll() {
 }
 
 // Close is used to permanently disable the transport
-func (i *InmemTransport) Close() error {
+func (i *MemTransport) Close() error {
 	i.DisconnectAll()
 	return nil
 }
 
-func newInmemPipeline(trans *InmemTransport, peer *InmemTransport, addr ServerAddress) *inmemPipeline {
-	i := &inmemPipeline{
+func newMemPipeline(trans *MemTransport, peer *MemTransport, addr ServerAddress) *memPipeline {
+	i := &memPipeline{
 		trans:        trans,
 		peer:         peer,
 		peerAddr:     addr,
 		doneCh:       make(chan AppendFuture, 16),
-		inprogressCh: make(chan *inmemPipelineInflight, 16),
+		inprogressCh: make(chan *memPipelineInflight, 16),
 		shutdownCh:   make(chan struct{}),
 	}
 	go i.decodeResponses()
 	return i
 }
 
-func (i *inmemPipeline) decodeResponses() {
+func (i *memPipeline) decodeResponses() {
 	timeout := i.trans.timeout
 	for {
 		select {
@@ -308,7 +308,7 @@ func (i *inmemPipeline) decodeResponses() {
 	}
 }
 
-func (i *inmemPipeline) AppendEntries(args *AppendEntriesRequest, resp *AppendEntriesResponse) (AppendFuture, error) {
+func (i *memPipeline) AppendEntries(args *AppendEntriesRequest, resp *AppendEntriesResponse) (AppendFuture, error) {
 	// Create a new future
 	future := &appendFuture{
 		start: time.Now(),
@@ -350,18 +350,18 @@ func (i *inmemPipeline) AppendEntries(args *AppendEntriesRequest, resp *AppendEn
 
 	// Send to be decoded
 	select {
-	case i.inprogressCh <- &inmemPipelineInflight{future, respCh}:
+	case i.inprogressCh <- &memPipelineInflight{future, respCh}:
 		return future, nil
 	case <-i.shutdownCh:
 		return nil, ErrPipelineShutdown
 	}
 }
 
-func (i *inmemPipeline) Consumer() <-chan AppendFuture {
+func (i *memPipeline) Consumer() <-chan AppendFuture {
 	return i.doneCh
 }
 
-func (i *inmemPipeline) Close() error {
+func (i *memPipeline) Close() error {
 	i.shutdownLock.Lock()
 	defer i.shutdownLock.Unlock()
 	if i.shutdown {

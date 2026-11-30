@@ -50,7 +50,7 @@ func TestOldestLog(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.Name, func(t *testing.T) {
-			s := NewInmemStore()
+			s := NewMemStore()
 			if err := s.StoreLogs(tc.Logs); err != nil {
 				t.Fatalf("expected store logs not to fail: %s", err)
 			}
@@ -75,7 +75,7 @@ func TestEmitsLogStoreMetrics(t *testing.T) {
 
 	start := time.Now()
 
-	s := NewInmemStore()
+	s := NewMemStore()
 	logs := []*Log{
 		{
 			Index:      1234,

@@ -11,10 +11,10 @@ import (
 
 var _ CommitTrackingLogStore = &InmemCommitTrackingStore{}
 
-// InmemStore implements the LogStore and StableStore interface.
+// MemStore implements the LogStore and StableStore interface.
 // It should NOT EVER be used for production. It is used only for
 // unit tests. Use the MDBStore implementation instead.
-type InmemStore struct {
+type MemStore struct {
 	l         sync.RWMutex
 	lowIndex  uint64
 	highIndex uint64
@@ -23,10 +23,10 @@ type InmemStore struct {
 	kvInt     map[string]uint64
 }
 
-// NewInmemStore returns a new in-memory backend. Do not ever
+// NewMemStore returns a new in-memory backend. Do not ever
 // use for production. Only for testing.
-func NewInmemStore() *InmemStore {
-	i := &InmemStore{
+func NewMemStore() *MemStore {
+	i := &MemStore{
 		logs:  make(map[uint64]*Log),
 		kv:    make(map[string][]byte),
 		kvInt: make(map[string]uint64),
@@ -35,21 +35,21 @@ func NewInmemStore() *InmemStore {
 }
 
 // FirstIndex implements the LogStore interface.
-func (i *InmemStore) FirstIndex() (uint64, error) {
+func (i *MemStore) FirstIndex() (uint64, error) {
 	i.l.RLock()
 	defer i.l.RUnlock()
 	return i.lowIndex, nil
 }
 
 // LastIndex implements the LogStore interface.
-func (i *InmemStore) LastIndex() (uint64, error) {
+func (i *MemStore) LastIndex() (uint64, error) {
 	i.l.RLock()
 	defer i.l.RUnlock()
 	return i.highIndex, nil
 }
 
 // GetLog implements the LogStore interface.
-func (i *InmemStore) GetLog(index uint64, log *Log) error {
+func (i *MemStore) GetLog(index uint64, log *Log) error {
 	i.l.RLock()
 	defer i.l.RUnlock()
 	l, ok := i.logs[index]
@@ -61,12 +61,12 @@ func (i *InmemStore) GetLog(index uint64, log *Log) error {
 }
 
 // StoreLog implements the LogStore interface.
-func (i *InmemStore) StoreLog(log *Log) error {
+func (i *MemStore) StoreLog(log *Log) error {
 	return i.StoreLogs([]*Log{log})
 }
 
 // StoreLogs implements the LogStore interface.
-func (i *InmemStore) StoreLogs(logs []*Log) error {
+func (i *MemStore) StoreLogs(logs []*Log) error {
 	i.l.Lock()
 	defer i.l.Unlock()
 	for _, l := range logs {
@@ -82,7 +82,7 @@ func (i *InmemStore) StoreLogs(logs []*Log) error {
 }
 
 // DeleteRange implements the LogStore interface.
-func (i *InmemStore) DeleteRange(min, max uint64) error {
+func (i *MemStore) DeleteRange(min, max uint64) error {
 	i.l.Lock()
 	defer i.l.Unlock()
 	for j := min; j <= max; j++ {
@@ -102,7 +102,7 @@ func (i *InmemStore) DeleteRange(min, max uint64) error {
 }
 
 // Set implements the StableStore interface.
-func (i *InmemStore) Set(key []byte, val []byte) error {
+func (i *MemStore) Set(key []byte, val []byte) error {
 	i.l.Lock()
 	defer i.l.Unlock()
 	i.kv[string(key)] = val
@@ -110,7 +110,7 @@ func (i *InmemStore) Set(key []byte, val []byte) error {
 }
 
 // Get implements the StableStore interface.
-func (i *InmemStore) Get(key []byte) ([]byte, error) {
+func (i *MemStore) Get(key []byte) ([]byte, error) {
 	i.l.RLock()
 	defer i.l.RUnlock()
 	val := i.kv[string(key)]
@@ -121,7 +121,7 @@ func (i *InmemStore) Get(key []byte) ([]byte, error) {
 }
 
 // SetUint64 implements the StableStore interface.
-func (i *InmemStore) SetUint64(key []byte, val uint64) error {
+func (i *MemStore) SetUint64(key []byte, val uint64) error {
 	i.l.Lock()
 	defer i.l.Unlock()
 	i.kvInt[string(key)] = val
@@ -129,14 +129,14 @@ func (i *InmemStore) SetUint64(key []byte, val uint64) error {
 }
 
 // GetUint64 implements the StableStore interface.
-func (i *InmemStore) GetUint64(key []byte) (uint64, error) {
+func (i *MemStore) GetUint64(key []byte) (uint64, error) {
 	i.l.RLock()
 	defer i.l.RUnlock()
 	return i.kvInt[string(key)], nil
 }
 
 type InmemCommitTrackingStore struct {
-	InmemStore
+	MemStore
 	commitIndex atomic.Uint64
 }
 
@@ -144,7 +144,7 @@ type InmemCommitTrackingStore struct {
 // use for production. Only for testing.
 func NewInmemCommitTrackingStore() *InmemCommitTrackingStore {
 	i := &InmemCommitTrackingStore{
-		InmemStore: *NewInmemStore(),
+		MemStore: *NewMemStore(),
 	}
 	return i
 }

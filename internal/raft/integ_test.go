@@ -31,7 +31,7 @@ type RaftEnv struct {
 	dir      string
 	conf     *Config
 	fsm      *MockFSM
-	store    *InmemStore
+	store    *MemStore
 	snapshot *FileSnapshotStore
 	trans    *NetworkTransport
 	raft     *Raft
@@ -81,7 +81,7 @@ func MakeRaft(tb testing.TB, conf *Config, bootstrap bool) *RaftEnv {
 		tb.Fatalf("err: %v ", err)
 	}
 
-	stable := NewInmemStore()
+	stable := NewMemStore()
 
 	snap, err := NewFileSnapshotStore(dir, 3, nil)
 	if err != nil {

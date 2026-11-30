@@ -229,14 +229,14 @@ func TestRaft_RecoverCluster(t *testing.T) {
 			// Fire up the recovered Raft instance. We have to patch
 			// up the cluster state manually since this is an unusual
 			// operation.
-			_, trans := NewInmemTransport(r.localAddr)
+			_, trans := NewMemTransport(r.localAddr)
 			var r2 *Raft
 			r2, err = NewRaft(&cfg, &MockFSM{}, r.logs, r.stable, r.snapshots, trans)
 			if err != nil {
 				t.Fatalf("new raft err: %v", err)
 			}
 			c.rafts[i] = r2
-			c.trans[i] = r2.trans.(*InmemTransport)
+			c.trans[i] = r2.trans.(*MemTransport)
 			c.fsms[i] = r2.fsm.(*MockFSM)
 		}
 		c.FullyConnect()
@@ -1012,7 +1012,7 @@ func TestRaft_SnapshotRestore(t *testing.T) {
 	// Restart the Raft
 	r := leader
 	// Can't just reuse the old transport as it will be closed
-	_, trans2 := NewInmemTransport(r.trans.LocalAddr())
+	_, trans2 := NewMemTransport(r.trans.LocalAddr())
 	cfg := r.config()
 	r, err := NewRaft(&cfg, r.fsm, r.logs, r.stable, r.snapshots, trans2)
 	if err != nil {
@@ -1088,7 +1088,7 @@ func TestRaft_RestoreSnapshotOnStartup_Monotonic(t *testing.T) {
 	// Restart the Raft
 	r := leader
 	// Can't just reuse the old transport as it will be closed
-	_, trans2 := NewInmemTransport(r.trans.LocalAddr())
+	_, trans2 := NewMemTransport(r.trans.LocalAddr())
 	cfg := r.config()
 	r, err = NewRaft(&cfg, r.fsm, r.logs, r.stable, r.snapshots, trans2)
 	if err != nil {
@@ -1170,7 +1170,7 @@ func TestRaft_RestoreSnapshotOnStartup_CommitTrackingLogs(t *testing.T) {
 	// Restart the Raft
 	r := leader
 	// Can't just reuse the old transport as it will be closed
-	_, trans2 := NewInmemTransport(r.trans.LocalAddr())
+	_, trans2 := NewMemTransport(r.trans.LocalAddr())
 	cfg := r.config()
 	r, err = NewRaft(&cfg, r.fsm, r.logs, r.stable, r.snapshots, trans2)
 	if err != nil {
@@ -1259,7 +1259,7 @@ func TestRaft_RestoreCommittedLogs(t *testing.T) {
 	// Restart the Raft
 	r := leader
 	// Can't just reuse the old transport as it will be closed
-	_, trans2 := NewInmemTransport(r.trans.LocalAddr())
+	_, trans2 := NewMemTransport(r.trans.LocalAddr())
 	cfg := r.config()
 	r, err = NewRaft(&cfg, r.fsm, r.logs, r.stable, r.snapshots, trans2)
 	if err != nil {
@@ -1350,7 +1350,7 @@ func TestRaft_SnapshotRestore_Progress(t *testing.T) {
 	// Restart the Raft
 	r := leader
 	// Can't just reuse the old transport as it will be closed
-	_, trans2 := NewInmemTransport(r.trans.LocalAddr())
+	_, trans2 := NewMemTransport(r.trans.LocalAddr())
 	cfg := r.config()
 
 	// Intercept logs and look for specific log messages.
@@ -1453,7 +1453,7 @@ func TestRaft_NoRestoreOnStart(t *testing.T) {
 		t.Fatalf("err: %v", err)
 	}
 
-	_, trans := NewInmemTransport(leader.localAddr)
+	_, trans := NewMemTransport(leader.localAddr)
 	newFSM := &MockFSM{}
 	cfg := leader.config()
 	_, err := NewRaft(&cfg, newFSM, leader.logs, leader.stable, leader.snapshots, trans)
@@ -1545,14 +1545,14 @@ func TestRaft_SnapshotRestore_PeerChange(t *testing.T) {
 
 	// Can't just reuse the old transport as it will be closed. We also start
 	// with a fresh FSM for good measure so no state can carry over.
-	_, trans := NewInmemTransport(r.localAddr)
+	_, trans := NewMemTransport(r.localAddr)
 	r, err = NewRaft(&cfg, &MockFSM{}, r.logs, r.stable, r.snapshots, trans)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
 	c.rafts[0] = r
 	c2.rafts = append(c2.rafts, r)
-	c2.trans = append(c2.trans, r.trans.(*InmemTransport))
+	c2.trans = append(c2.trans, r.trans.(*MemTransport))
 	c2.fsms = append(c2.fsms, r.fsm.(*MockFSM))
 	c2.FullyConnect()
 
@@ -2948,7 +2948,7 @@ func TestRaft_LogStoreIsMonotonic(t *testing.T) {
 	leader := c.Leader()
 	c.EnsureLeader(t, leader.localAddr)
 
-	// Test the monotonic type assertion on the InmemStore.
+	// Test the monotonic type assertion on the MemStore.
 	_, ok := leader.logs.(MonotonicLogStore)
 	assert.False(t, ok)
 
@@ -3015,7 +3015,7 @@ func TestRaft_CacheLogWithStoreError(t *testing.T) {
 	}
 
 	// Try to restart the follower and make sure it does not fail with a LogNotFound error
-	_, trans := NewInmemTransport(follower.localAddr)
+	_, trans := NewMemTransport(follower.localAddr)
 	follower.logs = es.LogStore
 	conf := follower.config()
 	n, err := NewRaft(&conf, &MockFSM{}, follower.logs, follower.stable, follower.snapshots, trans)
@@ -3112,7 +3112,7 @@ func TestRaft_ReloadConfigValidates(t *testing.T) {
 // Commit index updated properly.
 
 func TestRaft_InstallSnapshot_InvalidPeers(t *testing.T) {
-	_, transport := NewInmemTransport("")
+	_, transport := NewMemTransport("")
 	r := &Raft{
 		trans:  transport,
 		logger: NewLogger(nil),
@@ -3335,14 +3335,14 @@ func TestRaft_FollowerRemovalNoElection(t *testing.T) {
 		t.Fatalf("error shutting down follower: %v", f.Error())
 	}
 
-	_, trans := NewInmemTransport(follower.localAddr)
+	_, trans := NewMemTransport(follower.localAddr)
 	conf := follower.config()
 	n, err := NewRaft(&conf, &MockFSM{}, logs, follower.stable, follower.snapshots, trans)
 	if err != nil {
 		t.Fatalf("error restarting follower: %v", err)
 	}
 	c.rafts[i] = n
-	c.trans[i] = n.trans.(*InmemTransport)
+	c.trans[i] = n.trans.(*MemTransport)
 	c.fsms[i] = n.fsm.(*MockFSM)
 	c.FullyConnect()
 	// There should be no re-election during this sleep

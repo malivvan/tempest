@@ -43,7 +43,7 @@ func TestInmemSS_CreateSnapshot(t *testing.T) {
 		ID:       ServerID("my id"),
 		Address:  ServerAddress("over here"),
 	})
-	_, trans := NewInmemTransport(NewInmemAddr())
+	_, trans := NewMemTransport(NewInmemAddr())
 	sink, err := snap.Create(SnapshotVersionMax, 10, 3, configuration, 2, trans)
 	if err != nil {
 		t.Fatalf("err: %v", err)
@@ -132,7 +132,7 @@ func TestInmemSS_OpenSnapshotTwice(t *testing.T) {
 		ID:       ServerID("my id"),
 		Address:  ServerAddress("over here"),
 	})
-	_, trans := NewInmemTransport(NewInmemAddr())
+	_, trans := NewMemTransport(NewInmemAddr())
 	sink, err := snap.Create(SnapshotVersionMax, 10, 3, configuration, 2, trans)
 	if err != nil {
 		t.Fatalf("err: %v", err)

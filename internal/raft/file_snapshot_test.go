@@ -44,7 +44,7 @@ func TestFileSS_CreateSnapshotMissingParentDir(t *testing.T) {
 	}
 
 	_ = os.RemoveAll(parent)
-	_, trans := NewInmemTransport(NewInmemAddr())
+	_, trans := NewMemTransport(NewInmemAddr())
 	_, err = snap.Create(SnapshotVersionMax, 10, 3, Configuration{}, 0, trans)
 	if err != nil {
 		t.Fatalf("should not fail when using non existing parent")
@@ -80,7 +80,7 @@ func TestFileSS_CreateSnapshot(t *testing.T) {
 		ID:       ServerID("my id"),
 		Address:  ServerAddress("over here"),
 	})
-	_, trans := NewInmemTransport(NewInmemAddr())
+	_, trans := NewMemTransport(NewInmemAddr())
 	sink, err := snap.Create(SnapshotVersionMax, 10, 3, configuration, 2, trans)
 	if err != nil {
 		t.Fatalf("err: %v", err)
@@ -173,7 +173,7 @@ func TestFileSS_CancelSnapshot(t *testing.T) {
 	}
 
 	// Create a new sink
-	_, trans := NewInmemTransport(NewInmemAddr())
+	_, trans := NewMemTransport(NewInmemAddr())
 	sink, err := snap.Create(SnapshotVersionMax, 10, 3, Configuration{}, 0, trans)
 	if err != nil {
 		t.Fatalf("err: %v", err)
@@ -212,7 +212,7 @@ func TestFileSS_Retention(t *testing.T) {
 	}
 
 	// Create a few snapshots
-	_, trans := NewInmemTransport(NewInmemAddr())
+	_, trans := NewMemTransport(NewInmemAddr())
 	for i := 10; i < 15; i++ {
 		var sink SnapshotSink
 		sink, err = snap.Create(SnapshotVersionMax, uint64(i), 3, Configuration{}, 0, trans)
@@ -308,7 +308,7 @@ func TestFileSS_Ordering(t *testing.T) {
 	}
 
 	// Create a new sink
-	_, trans := NewInmemTransport(NewInmemAddr())
+	_, trans := NewMemTransport(NewInmemAddr())
 	sink, err := snap.Create(SnapshotVersionMax, 130350, 5, Configuration{}, 0, trans)
 	if err != nil {
 		t.Fatalf("err: %v", err)

@@ -236,7 +236,7 @@ func newTestLoggerWithPrefix(tb testing.TB, prefix string) Logger {
 
 type cluster struct {
 	dirs             []string
-	stores           []*InmemStore
+	stores           []*MemStore
 	fsms             []FSM
 	snaps            []*FileSnapshotStore
 	trans            []LoopbackTransport
@@ -778,7 +778,7 @@ func makeCluster(t *testing.T, opts *MakeClusterOpts) (*cluster, error) {
 			t.Fatalf("err: %v", err)
 		}
 
-		store := NewInmemStore()
+		store := NewMemStore()
 		c.dirs = append(c.dirs, dir)
 		c.stores = append(c.stores, store)
 		if opts.ConfigStoreFSM {
@@ -799,7 +799,7 @@ func makeCluster(t *testing.T, opts *MakeClusterOpts) (*cluster, error) {
 		c.dirs = append(c.dirs, dir2)
 		c.snaps = append(c.snaps, snap)
 
-		addr, trans := NewInmemTransport("")
+		addr, trans := NewMemTransport("")
 		c.trans = append(c.trans, trans)
 		localID := ServerID(fmt.Sprintf("server-%s", addr))
 		if opts.Conf.ProtocolVersion < 3 {

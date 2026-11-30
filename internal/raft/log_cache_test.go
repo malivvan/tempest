@@ -11,7 +11,7 @@ import (
 )
 
 func TestLogCache(t *testing.T) {
-	store := NewInmemStore()
+	store := NewMemStore()
 	c, _ := NewLogCache(16, store)
 
 	// Insert into the in-mem store
@@ -123,7 +123,7 @@ func (e *errorStore) failNext(count int) {
 
 func TestLogCacheWithBackendStoreError(t *testing.T) {
 	var err error
-	store := NewInmemStore()
+	store := NewMemStore()
 	errStore := &errorStore{LogStore: store}
 	c, _ := NewLogCache(16, errStore)
 

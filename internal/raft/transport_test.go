@@ -20,7 +20,7 @@ const (
 func NewTestTransport(ttype int, addr ServerAddress) (ServerAddress, LoopbackTransport) {
 	switch ttype {
 	case TTInmem:
-		return NewInmemTransport(addr)
+		return NewMemTransport(addr)
 	default:
 		panic("Unknown transport type")
 	}
