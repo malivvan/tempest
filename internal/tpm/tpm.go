@@ -23,9 +23,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-
-	"github.com/malivvan/tempest/internal/tpm/tpm2"
-	"github.com/malivvan/tempest/internal/tpm/transport"
 )
 
 // Errors returned by the package.
@@ -86,12 +83,12 @@ func Available(device string) bool {
 		return false
 	}
 	defer func() { _ = rw.Close() }()
-	_, err = tpm2.GetCapability{Capability: tpm2.TPMCapTPMProperties, Property: uint32(tpm2.TPMPTManufacturer), PropertyCount: 1}.Execute(rw)
+	_, err = GetCapability{Capability: TPMCapTPMProperties, Property: uint32(TPMPTManufacturer), PropertyCount: 1}.Execute(rw)
 	return err == nil
 }
 
 // open resolves the device list and returns the first TPM that answers.
-func open(device string) (transport.TPMCloser, error) {
+func open(device string) (TPMCloser, error) {
 	var candidates []string
 	if device != "" {
 		candidates = []string{device}
@@ -104,7 +101,7 @@ func open(device string) (transport.TPMCloser, error) {
 			failures = append(failures, fmt.Sprintf("%s: %v", candidate, err))
 			continue
 		}
-		rw, err := transport.OpenTPM(candidate)
+		rw, err := OpenTPM(candidate)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", candidate, err))
 			continue
@@ -115,7 +112,7 @@ func open(device string) (transport.TPMCloser, error) {
 }
 
 // sealTo seals secret under a storage primary key of rw.
-func sealTo(rw transport.TPM, secret []byte, pcrs []int) ([]byte, error) {
+func sealTo(rw TPM, secret []byte, pcrs []int) ([]byte, error) {
 	selection, err := pcrSelection(pcrs)
 	if err != nil {
 		return nil, err
@@ -131,14 +128,14 @@ func sealTo(rw transport.TPM, secret []byte, pcrs []int) ([]byte, error) {
 	}
 	defer flushSRK()
 
-	create, err := tpm2.Create{
+	create, err := Create{
 		ParentHandle: srk,
-		InSensitive: tpm2.TPM2BSensitiveCreate{
-			Sensitive: &tpm2.TPMSSensitiveCreate{
-				Data: tpm2.NewTPMUSensitiveCreate(&tpm2.TPM2BSensitiveData{Buffer: secret}),
+		InSensitive: TPM2BSensitiveCreate{
+			Sensitive: &TPMSSensitiveCreate{
+				Data: NewTPMUSensitiveCreate(&TPM2BSensitiveData{Buffer: secret}),
 			},
 		},
-		InPublic: tpm2.New2B(sealTemplate(policy)),
+		InPublic: New2B(sealTemplate(policy)),
 	}.Execute(rw)
 	if err != nil {
 		return nil, fmt.Errorf("tpm: seal platform secret: %w", err)
@@ -154,7 +151,7 @@ func sealTo(rw transport.TPM, secret []byte, pcrs []int) ([]byte, error) {
 }
 
 // unsealFrom opens a blob under a storage primary key of rw.
-func unsealFrom(rw transport.TPM, sealed []byte) ([]byte, error) {
+func unsealFrom(rw TPM, sealed []byte) ([]byte, error) {
 	b, err := decodeBlob(sealed)
 	if err != nil {
 		return nil, err
@@ -166,34 +163,34 @@ func unsealFrom(rw transport.TPM, sealed []byte) ([]byte, error) {
 	}
 	defer flushSRK()
 
-	loaded, err := tpm2.Load{
+	loaded, err := Load{
 		ParentHandle: srk,
-		InPrivate:    tpm2.TPM2BPrivate{Buffer: b.Private},
-		InPublic:     tpm2.BytesAs2B[tpm2.TPMTPublic](b.Public),
+		InPrivate:    TPM2BPrivate{Buffer: b.Private},
+		InPublic:     BytesAs2B[TPMTPublic](b.Public),
 	}.Execute(rw)
 	if err != nil {
 		return nil, fmt.Errorf("tpm: load sealed platform secret: %w", err)
 	}
 	defer func() {
-		_, _ = tpm2.FlushContext{FlushHandle: loaded.ObjectHandle}.Execute(rw)
+		_, _ = FlushContext{FlushHandle: loaded.ObjectHandle}.Execute(rw)
 	}()
 
-	var sessions []tpm2.Session
+	var sessions []Session
 	if len(b.PCRs) != 0 {
 		selection, err := pcrSelection(b.PCRs)
 		if err != nil {
 			return nil, err
 		}
-		session, closeSession, err := tpm2.PolicySession(rw, tpm2.TPMAlgSHA256, 16)
+		session, closeSession, err := PolicySession(rw, TPMAlgSHA256, 16)
 		if err != nil {
 			return nil, fmt.Errorf("tpm: open policy session: %w", err)
 		}
 		defer func() { _ = closeSession() }()
 		// The expected digest is the policy the blob was sealed under. A change
 		// to the bound PCRs makes this command fail, which is the point.
-		if _, err := (tpm2.PolicyPCR{
+		if _, err := (PolicyPCR{
 			PolicySession: session.Handle(),
-			PcrDigest:     tpm2.TPM2BDigest{Buffer: b.Policy},
+			PcrDigest:     TPM2BDigest{Buffer: b.Policy},
 			Pcrs:          selection,
 		}).Execute(rw, session); err != nil {
 			return nil, fmt.Errorf("tpm: platform PCR policy not satisfied: %w", err)
@@ -201,11 +198,11 @@ func unsealFrom(rw transport.TPM, sealed []byte) ([]byte, error) {
 		sessions = append(sessions, session)
 	}
 
-	unsealed, err := tpm2.Unseal{ItemHandle: loaded.ObjectHandle}.Execute(rw, sessions...)
+	unsealed, err := UnsealCommand{ItemHandle: loaded.ObjectHandle}.Execute(rw, sessions...)
 	if err != nil {
 		return nil, fmt.Errorf("tpm: unseal platform secret: %w", err)
 	}
-	secret := tpm2.TPM2BSensitiveData(unsealed.OutData)
+	secret := TPM2BSensitiveData(unsealed.OutData)
 	if len(secret.Buffer) != secretSize {
 		return nil, fmt.Errorf("%w: unsealed %d bytes, want %d", ErrCorruptBlob, len(secret.Buffer), secretSize)
 	}
@@ -215,16 +212,16 @@ func unsealFrom(rw transport.TPM, sealed []byte) ([]byte, error) {
 // createSRK creates the storage primary key and returns it with a flush
 // function. Every seal and unseal recreates it, so the sealed blob never
 // depends on a persisted handle.
-func createSRK(rw transport.TPM) (tpm2.TPMHandle, func(), error) {
-	primary, err := tpm2.CreatePrimary{
-		PrimaryHandle: tpm2.TPMRHOwner,
-		InPublic:      tpm2.New2B(tpm2.ECCSRKTemplate),
+func createSRK(rw TPM) (TPMHandle, func(), error) {
+	primary, err := CreatePrimary{
+		PrimaryHandle: TPMRHOwner,
+		InPublic:      New2B(ECCSRKTemplate),
 	}.Execute(rw)
 	if err != nil {
 		return 0, nil, fmt.Errorf("tpm: create storage primary key: %w", err)
 	}
 	flush := func() {
-		_, _ = tpm2.FlushContext{FlushHandle: primary.ObjectHandle}.Execute(rw)
+		_, _ = FlushContext{FlushHandle: primary.ObjectHandle}.Execute(rw)
 	}
 	return primary.ObjectHandle, flush, nil
 }
@@ -232,43 +229,43 @@ func createSRK(rw transport.TPM) (tpm2.TPMHandle, func(), error) {
 // sealTemplate is the public area of the sealed object. A keyed-hash object
 // with no signing scheme holds arbitrary data, and its policy is the PCR digest
 // (empty when no PCRs are bound).
-func sealTemplate(policy []byte) tpm2.TPMTPublic {
-	return tpm2.TPMTPublic{
-		Type:    tpm2.TPMAlgKeyedHash,
-		NameAlg: tpm2.TPMAlgSHA256,
-		ObjectAttributes: tpm2.TPMAObject{
+func sealTemplate(policy []byte) TPMTPublic {
+	return TPMTPublic{
+		Type:    TPMAlgKeyedHash,
+		NameAlg: TPMAlgSHA256,
+		ObjectAttributes: TPMAObject{
 			FixedTPM:     true,
 			FixedParent:  true,
 			UserWithAuth: true,
 			NoDA:         true,
 		},
-		AuthPolicy: tpm2.TPM2BDigest{Buffer: policy},
-		Parameters: tpm2.NewTPMUPublicParms(tpm2.TPMAlgKeyedHash, &tpm2.TPMSKeyedHashParms{
-			Scheme: tpm2.TPMTKeyedHashScheme{Scheme: tpm2.TPMAlgNull},
+		AuthPolicy: TPM2BDigest{Buffer: policy},
+		Parameters: NewTPMUPublicParms(TPMAlgKeyedHash, &TPMSKeyedHashParms{
+			Scheme: TPMTKeyedHashScheme{Scheme: TPMAlgNull},
 		}),
-		Unique: tpm2.NewTPMUPublicID(tpm2.TPMAlgKeyedHash, &tpm2.TPM2BDigest{}),
+		Unique: NewTPMUPublicID(TPMAlgKeyedHash, &TPM2BDigest{}),
 	}
 }
 
 // pcrPolicyDigest computes the policy digest the given selection produces for
 // the current PCR values, using a trial session so nothing is consumed. An empty
 // selection yields an empty policy, which seals with no PCR requirement.
-func pcrPolicyDigest(rw transport.TPM, selection tpm2.TPMLPCRSelection) ([]byte, error) {
+func pcrPolicyDigest(rw TPM, selection TPMLPCRSelection) ([]byte, error) {
 	if len(selection.PCRSelections) == 0 {
 		return nil, nil
 	}
-	session, closeSession, err := tpm2.PolicySession(rw, tpm2.TPMAlgSHA256, 16, tpm2.Trial())
+	session, closeSession, err := PolicySession(rw, TPMAlgSHA256, 16, Trial())
 	if err != nil {
 		return nil, fmt.Errorf("tpm: open trial policy session: %w", err)
 	}
 	defer func() { _ = closeSession() }()
-	if _, err := (tpm2.PolicyPCR{
+	if _, err := (PolicyPCR{
 		PolicySession: session.Handle(),
 		Pcrs:          selection,
 	}).Execute(rw, session); err != nil {
 		return nil, fmt.Errorf("tpm: compute PCR policy: %w", err)
 	}
-	digest, err := tpm2.PolicyGetDigest{PolicySession: session.Handle()}.Execute(rw, session)
+	digest, err := PolicyGetDigest{PolicySession: session.Handle()}.Execute(rw, session)
 	if err != nil {
 		return nil, fmt.Errorf("tpm: read PCR policy digest: %w", err)
 	}
@@ -276,20 +273,20 @@ func pcrPolicyDigest(rw transport.TPM, selection tpm2.TPMLPCRSelection) ([]byte,
 }
 
 // pcrSelection builds the TPM PCR selection for a list of indices.
-func pcrSelection(pcrs []int) (tpm2.TPMLPCRSelection, error) {
+func pcrSelection(pcrs []int) (TPMLPCRSelection, error) {
 	if len(pcrs) == 0 {
-		return tpm2.TPMLPCRSelection{}, nil
+		return TPMLPCRSelection{}, nil
 	}
 	bitmap := make([]byte, 3) // PCR 0..23
 	for _, pcr := range pcrs {
 		if pcr < 0 || pcr > 23 {
-			return tpm2.TPMLPCRSelection{}, fmt.Errorf("%w: PCR %d out of range 0-23", ErrCorruptBlob, pcr)
+			return TPMLPCRSelection{}, fmt.Errorf("%w: PCR %d out of range 0-23", ErrCorruptBlob, pcr)
 		}
 		bitmap[pcr/8] |= 1 << (pcr % 8)
 	}
-	return tpm2.TPMLPCRSelection{
-		PCRSelections: []tpm2.TPMSPCRSelection{{
-			Hash:      tpm2.TPMAlgSHA256,
+	return TPMLPCRSelection{
+		PCRSelections: []TPMSPCRSelection{{
+			Hash:      TPMAlgSHA256,
 			PCRSelect: bitmap,
 		}},
 	}, nil
