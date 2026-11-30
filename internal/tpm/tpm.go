@@ -177,7 +177,15 @@ func unsealFrom(rw TPM, sealed []byte) ([]byte, error) {
 		_, _ = FlushContext{FlushHandle: loaded.ObjectHandle}.Execute(rw)
 	}()
 
-	var sessions []Session
+	// The sealed object is authorized either with its auth value (empty, so an
+	// empty password session) or with the PCR policy. The two are exclusive: the
+	// handle carries one session, not both. Unseal takes its authorization from
+	// the handle tagged "auth", so the policy session belongs in the AuthHandle
+	// itself — passing it as an extra session instead leaves the handle's own
+	// empty password session in place, the auth area then holds two sessions for
+	// one authorized handle, and the TPM rejects the extra one as an inconsistent
+	// session (TPM_RC_ATTRIBUTES, session 2).
+	var item handle = NamedHandle{Handle: loaded.ObjectHandle, Name: nameOf(b.Public)}
 	if len(b.PCRs) != 0 {
 		selection, err := pcrSelection(b.PCRs)
 		if err != nil {
@@ -207,12 +215,10 @@ func unsealFrom(rw TPM, sealed []byte) ([]byte, error) {
 		if !bytes.Equal(digest.PolicyDigest.Buffer, b.Policy) {
 			return nil, fmt.Errorf("%w: platform PCRs changed since the secret was sealed", ErrCorruptBlob)
 		}
-		sessions = append(sessions, session)
+		item = AuthHandle{Handle: loaded.ObjectHandle, Name: nameOf(b.Public), Auth: session}
 	}
 
-	unsealed, err := UnsealCommand{
-		ItemHandle: NamedHandle{Handle: loaded.ObjectHandle, Name: nameOf(b.Public)},
-	}.Execute(rw, sessions...)
+	unsealed, err := UnsealCommand{ItemHandle: item}.Execute(rw)
 	if err != nil {
 		return nil, fmt.Errorf("tpm: unseal platform secret: %w", err)
 	}
