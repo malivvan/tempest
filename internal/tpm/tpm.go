@@ -24,8 +24,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/google/go-tpm/tpm2"
-	"github.com/google/go-tpm/tpm2/transport"
+	"github.com/malivvan/tempest/internal/tpm/tpm2"
+	"github.com/malivvan/tempest/internal/tpm/transport"
 )
 
 // Errors returned by the package.
