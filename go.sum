@@ -1,5 +1,3 @@
-github.com/malivvan/binco v1.1.0 h1:tmEpkhhtmrfaWPd4yO1rRDrVqp9+w9qNXCJcOQnI3zo=
-github.com/malivvan/binco v1.1.0/go.mod h1:cbiN2MGH6wc1eTDfd85KlDE9oW36llzcnd3YgT4oVMs=
 github.com/malivvan/binco v1.2.0 h1:wVQXprsg0GT/ulaRzSq99GxtSXq2x6uuGH43PPOnIJg=
 github.com/malivvan/binco v1.2.0/go.mod h1:cbiN2MGH6wc1eTDfd85KlDE9oW36llzcnd3YgT4oVMs=
 go.etcd.io/bbolt v1.5.0 h1:S7GAl7Fxv12yohbwFfIbQCGDWbQbtDGPET4P/bD4lxU=

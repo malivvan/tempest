@@ -158,13 +158,6 @@ type NetworkTransportConfig struct {
 	// Timeout is used to apply I/O deadlines. For InstallSnapshot, we multiply
 	// the timeout by (SnapshotSize / TimeoutScale).
 	Timeout time.Duration
-
-	// MsgpackUseNewTimeFormat is kept for compatibility and ignored.
-	//
-	// Deprecated: the transport no longer uses msgpack. A log entry's
-	// AppendedAt travels as nanoseconds since the Unix epoch, with the zero time
-	// encoded as 0.
-	MsgpackUseNewTimeFormat bool
 }
 
 // ServerAddressProvider is a target address to which we invoke an RPC when establishing a connection
