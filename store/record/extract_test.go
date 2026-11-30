@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 func allByType(m *structConfig, indexType string) []*fieldConfig {

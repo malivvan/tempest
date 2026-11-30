@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 	"github.com/malivvan/tempest/store/record/q"
 	bolt "go.etcd.io/bbolt"
 )

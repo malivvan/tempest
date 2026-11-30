@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 // tempFile helper is defined in cache_test.go

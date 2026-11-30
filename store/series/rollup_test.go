@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 func rollupPoints(t *testing.T, store *Store, name string, points []Point) {

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 	tempest "github.com/malivvan/tempest/store/record"
 	"github.com/malivvan/tempest/store/record/index"
 	"github.com/malivvan/tempest/store/record/q"

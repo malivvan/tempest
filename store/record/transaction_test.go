@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 	bolterrors "go.etcd.io/bbolt/errors"
 )
 

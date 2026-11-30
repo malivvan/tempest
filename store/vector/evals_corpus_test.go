@@ -3,7 +3,7 @@ package vector
 import (
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 func TestSyntheticCorpusDeterministic(t *testing.T) {

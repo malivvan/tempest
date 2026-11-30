@@ -18,8 +18,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/malivvan/tempest/internal/color"
 )
 
 // TimeFormat is the time format to use for plain (non-JSON) output.
@@ -42,16 +40,16 @@ var (
 		Error: "[ERROR]",
 	}
 
-	_levelToColor = map[Level]color.Code{
-		Debug: color.FgHiWhite,
-		Trace: color.FgHiGreen,
-		Info:  color.FgHiBlue,
-		Warn:  color.FgHiYellow,
-		Error: color.FgHiRed,
+	_levelToColor = map[Level]Code{
+		Debug: FgHiWhite,
+		Trace: FgHiGreen,
+		Info:  FgHiBlue,
+		Warn:  FgHiYellow,
+		Error: FgHiRed,
 	}
 
-	faintBoldColor                 = color.Join(color.Faint, color.Bold)
-	faintColor                     = color.Faint
+	faintBoldColor                 = Join(Faint, Bold)
+	faintColor                     = Faint
 	faintMultiLinePrefix           string
 	faintFieldSeparator            string
 	faintFieldSeparatorWithNewLine string
@@ -293,7 +291,7 @@ func needsQuoting(str string) bool {
 // applying the color to the log message.
 //
 // Color Options
-//  1. No color.
+//  1. No
 //  2. Color the whole log line, based on the level.
 //  3. Color only the header (level) part of the log line.
 //  4. Color both the header and fields of the log line.

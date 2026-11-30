@@ -3,7 +3,7 @@ package raft
 import (
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/assert"
+	"github.com/malivvan/tempest/internal/test/assert"
 )
 
 var logger = NewNullLogger()

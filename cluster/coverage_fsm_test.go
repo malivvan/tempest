@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/internal/raft"
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 
 	"github.com/malivvan/tempest"
 	binco2 "github.com/malivvan/tempest/internal/binco"

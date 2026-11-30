@@ -5,7 +5,7 @@ import (
 	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 // TestRangeOptions checks descending order, limit and offset against the plain

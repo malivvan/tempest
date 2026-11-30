@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 func TestPrefixScan(t *testing.T) {

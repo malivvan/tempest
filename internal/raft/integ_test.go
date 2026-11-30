@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 // CheckInteg will skip a test if integration testing is not enabled.

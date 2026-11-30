@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 // TestReadLocalDefaultStale pins the default: a node that is not the leader still

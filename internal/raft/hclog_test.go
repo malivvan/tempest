@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/testify/assert"
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/assert"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 type bufferingBuffer struct {

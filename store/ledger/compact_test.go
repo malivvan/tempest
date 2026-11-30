@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/testify/require"
+	"github.com/malivvan/tempest/internal/test/require"
 )
 
 // The signed form is a wire contract: signatures are taken over these bytes, so

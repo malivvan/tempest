@@ -4,7 +4,7 @@
 //go:build !windows
 // +build !windows
 
-package color
+package raft
 
 import "io"
 
