@@ -14,10 +14,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-msgpack/v2/codec"
+	"github.com/malivvan/binco/pkg/values"
+
+	binco "github.com/malivvan/tempest/internal/binco"
 )
 
 var userSnapshotErrorsOnNoData = true
+
+// mockLogsBinco is the snapshot format of MockFSM: the applied command payloads,
+// in order.
+var mockLogsBinco = values.NewSliceSerializer(values.ByteSlice, &values.SliceConfig[[]byte]{})
 
 // Return configurations optimized for in-memory
 func inmemConfig(t testing.TB) *Config {
@@ -91,11 +97,17 @@ func (m *MockFSM) Restore(inp io.ReadCloser) error {
 	m.Lock()
 	defer m.Unlock()
 	defer func() { _ = inp.Close() }()
-	hd := codec.MsgpackHandle{}
-	dec := codec.NewDecoder(inp, &hd)
 
-	m.logs = nil
-	return dec.Decode(&m.logs)
+	bs, err := io.ReadAll(inp)
+	if err != nil {
+		return err
+	}
+	logs, err := binco.Decode(mockLogsBinco, bs)
+	if err != nil {
+		return err
+	}
+	m.logs = logs
+	return nil
 }
 
 // NOTE: This is exposed for middleware testing purposes and is not a stable API
@@ -115,9 +127,12 @@ func (m *MockFSMConfigStore) StoreConfiguration(index uint64, config Configurati
 
 // NOTE: This is exposed for middleware testing purposes and is not a stable API
 func (m *MockSnapshot) Persist(sink SnapshotSink) error {
-	hd := codec.MsgpackHandle{}
-	enc := codec.NewEncoder(sink, &hd)
-	if err := enc.Encode(m.logs[:m.maxIndex]); err != nil {
+	bs, err := binco.Encode(mockLogsBinco, m.logs[:m.maxIndex])
+	if err != nil {
+		_ = sink.Cancel()
+		return err
+	}
+	if _, err := sink.Write(bs); err != nil {
 		_ = sink.Cancel()
 		return err
 	}

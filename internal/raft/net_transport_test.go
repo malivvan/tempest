@@ -69,7 +69,7 @@ func TestNetworkTransport_CloseStreams(t *testing.T) {
 			case rpc := <-rpcCh:
 				// Verify the command
 				req := rpc.Command.(*AppendEntriesRequest)
-				if !reflect.DeepEqual(req, &args) {
+				if !sameRPC(req, &args) {
 					errCh <- fmt.Errorf("command mismatch: %#v %#v", *req, args)
 					return
 				}
@@ -104,7 +104,7 @@ func TestNetworkTransport_CloseStreams(t *testing.T) {
 				}
 
 				// Verify the response
-				if !reflect.DeepEqual(resp, out) {
+				if !sameRPC(resp, out) {
 					errCh <- fmt.Errorf("command mismatch: %#v %#v", resp, out)
 					return
 				}
@@ -167,7 +167,7 @@ func TestNetworkTransport_Heartbeat_FastPath(t *testing.T) {
 	fastpath := func(rpc RPC) {
 		// Verify the command
 		req := rpc.Command.(*AppendEntriesRequest)
-		if !reflect.DeepEqual(req, &args) {
+		if !sameRPC(req, &args) {
 			t.Fatalf("command mismatch: %#v %#v", *req, args)
 		}
 
@@ -189,7 +189,7 @@ func TestNetworkTransport_Heartbeat_FastPath(t *testing.T) {
 	}
 
 	// Verify the response
-	if !reflect.DeepEqual(resp, out) {
+	if !sameRPC(resp, out) {
 		t.Fatalf("command mismatch: %#v %#v", resp, out)
 	}
 
@@ -244,7 +244,7 @@ func TestNetworkTransport_AppendEntries(t *testing.T) {
 			case rpc := <-rpcCh:
 				// Verify the command
 				req := rpc.Command.(*AppendEntriesRequest)
-				if !reflect.DeepEqual(req, &args) {
+				if !sameRPC(req, &args) {
 					t.Errorf("command mismatch: %#v %#v", *req, args)
 					return
 				}
@@ -269,10 +269,59 @@ func TestNetworkTransport_AppendEntries(t *testing.T) {
 		}
 
 		// Verify the response
-		if !reflect.DeepEqual(resp, out) {
+		if !sameRPC(resp, out) {
 			t.Fatalf("command mismatch: %#v %#v", resp, out)
 		}
 
+	}
+}
+
+// sameRPC reports whether two RPC values are equal once empty slices are
+// normalised. The wire format encodes a nil slice and an empty one identically,
+// so a message that crossed a connection carries an empty slice where the sender
+// had nil; every consumer in raft compares lengths, so the difference is not
+// observable to the library itself.
+func sameRPC(a, b any) bool {
+	if reflect.TypeOf(a) != reflect.TypeOf(b) {
+		return false
+	}
+	if a == nil {
+		return true
+	}
+
+	ac := reflect.New(reflect.TypeOf(a)).Elem()
+	ac.Set(reflect.ValueOf(a))
+	bc := reflect.New(reflect.TypeOf(a)).Elem()
+	bc.Set(reflect.ValueOf(b))
+	zeroEmptySlices(ac)
+	zeroEmptySlices(bc)
+	return reflect.DeepEqual(ac.Interface(), bc.Interface())
+}
+
+// zeroEmptySlices rewrites every empty, non-nil slice reachable from v to nil.
+func zeroEmptySlices(v reflect.Value) {
+	if !v.IsValid() {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Interface:
+		if !v.IsNil() {
+			zeroEmptySlices(v.Elem())
+		}
+	case reflect.Slice:
+		if v.Len() == 0 {
+			if v.CanSet() && !v.IsNil() {
+				v.Set(reflect.Zero(v.Type()))
+			}
+			return
+		}
+		for i := 0; i < v.Len(); i++ {
+			zeroEmptySlices(v.Index(i))
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			zeroEmptySlices(v.Field(i))
+		}
 	}
 }
 
@@ -297,7 +346,7 @@ func TestNetworkTransport_AppendEntriesPipeline(t *testing.T) {
 				case rpc := <-rpcCh:
 					// Verify the command
 					req := rpc.Command.(*AppendEntriesRequest)
-					if !reflect.DeepEqual(req, &args) {
+					if !sameRPC(req, &args) {
 						t.Errorf("command mismatch: %#v %#v", *req, args)
 						return
 					}
@@ -333,7 +382,7 @@ func TestNetworkTransport_AppendEntriesPipeline(t *testing.T) {
 			select {
 			case ready := <-respCh:
 				// Verify the response
-				if !reflect.DeepEqual(&resp, ready.Response()) {
+				if !sameRPC(&resp, ready.Response()) {
 					t.Fatalf("command mismatch: %#v %#v", &resp, ready.Response())
 				}
 			case <-time.After(200 * time.Millisecond):
@@ -373,7 +422,7 @@ func TestNetworkTransport_AppendEntriesPipeline_CloseStreams(t *testing.T) {
 				}
 				// Verify the command
 				req := rpc.Command.(*AppendEntriesRequest)
-				if !reflect.DeepEqual(req, &args) {
+				if !sameRPC(req, &args) {
 					t.Errorf("command mismatch: %#v %#v", *req, args)
 					return
 				}
@@ -428,7 +477,7 @@ func TestNetworkTransport_AppendEntriesPipeline_CloseStreams(t *testing.T) {
 				}
 
 				// Verify the response
-				if !reflect.DeepEqual(&resp, ready.Response()) {
+				if !sameRPC(&resp, ready.Response()) {
 					t.Fatalf("command mismatch: %#v %#v %v", &resp, ready.Response(), ready.Error())
 				}
 			case <-time.After(200 * time.Millisecond):
@@ -574,7 +623,7 @@ func TestNetworkTransport_RequestVote(t *testing.T) {
 			case rpc := <-rpcCh:
 				// Verify the command
 				req := rpc.Command.(*RequestVoteRequest)
-				if !reflect.DeepEqual(req, &args) {
+				if !sameRPC(req, &args) {
 					t.Errorf("command mismatch: %#v %#v", *req, args)
 					return
 				}
@@ -599,7 +648,7 @@ func TestNetworkTransport_RequestVote(t *testing.T) {
 		}
 
 		// Verify the response
-		if !reflect.DeepEqual(resp, out) {
+		if !sameRPC(resp, out) {
 			t.Fatalf("command mismatch: %#v %#v", resp, out)
 		}
 
@@ -637,7 +686,7 @@ func TestNetworkTransport_InstallSnapshot(t *testing.T) {
 			case rpc := <-rpcCh:
 				// Verify the command
 				req := rpc.Command.(*InstallSnapshotRequest)
-				if !reflect.DeepEqual(req, &args) {
+				if !sameRPC(req, &args) {
 					t.Errorf("command mismatch: %#v %#v", *req, args)
 					return
 				}
@@ -674,7 +723,7 @@ func TestNetworkTransport_InstallSnapshot(t *testing.T) {
 		}
 
 		// Verify the response
-		if !reflect.DeepEqual(resp, out) {
+		if !sameRPC(resp, out) {
 			t.Fatalf("command mismatch: %#v %#v", resp, out)
 		}
 
@@ -759,7 +808,7 @@ func TestNetworkTransport_PooledConn(t *testing.T) {
 			case rpc := <-rpcCh:
 				// Verify the command
 				req := rpc.Command.(*AppendEntriesRequest)
-				if !reflect.DeepEqual(req, &args) {
+				if !sameRPC(req, &args) {
 					errCh <- fmt.Errorf("command mismatch: %#v %#v", *req, args)
 					return
 				}
@@ -794,7 +843,7 @@ func TestNetworkTransport_PooledConn(t *testing.T) {
 			}
 
 			// Verify the response
-			if !reflect.DeepEqual(resp, out) {
+			if !sameRPC(resp, out) {
 				errCh <- fmt.Errorf("command mismatch: %#v %#v", resp, out)
 				return
 			}

@@ -3119,7 +3119,7 @@ func TestRaft_InstallSnapshot_InvalidPeers(t *testing.T) {
 	}
 
 	req := &InstallSnapshotRequest{
-		Peers: []byte("invalid msgpack"),
+		Peers: []byte("invalid binco"),
 	}
 	chResp := make(chan RPCResponse, 1)
 	rpc := RPC{

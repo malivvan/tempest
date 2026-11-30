@@ -5,7 +5,6 @@ package raft
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -13,11 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
-	"github.com/hashicorp/go-msgpack/v2/codec"
 )
-
-var codecHandle codec.MsgpackHandle
 
 type appendEntries struct {
 	source      string
@@ -94,6 +89,25 @@ func (t *transport) LocalAddr() ServerAddress {
 	return ServerAddress(t.node)
 }
 
+// wireRPCType reports the rpc type byte a request travels under, mirroring what
+// the network transport writes before the frame.
+func wireRPCType(req any) (uint8, error) {
+	switch req.(type) {
+	case *AppendEntriesRequest:
+		return rpcAppendEntries, nil
+	case *RequestVoteRequest:
+		return rpcRequestVote, nil
+	case *RequestPreVoteRequest:
+		return rpcRequestPreVote, nil
+	case *InstallSnapshotRequest:
+		return rpcInstallSnapshot, nil
+	case *TimeoutNowRequest:
+		return rpcTimeoutNow, nil
+	default:
+		return 0, fmt.Errorf("unexpected request type %T", req)
+	}
+}
+
 func (t *transport) sendRPC(target string, req interface{}, resp interface{}) error {
 	t.transports.RLock()
 	tt := t.transports.nodes[target]
@@ -105,53 +119,35 @@ func (t *transport) sendRPC(target string, req interface{}, resp interface{}) er
 	t.transports.RUnlock()
 	rc := make(chan RPCResponse, 1)
 
-	buff := bytes.Buffer{}
-	if err := codec.NewEncoder(&buff, &codecHandle).Encode(req); err != nil {
+	// Cross the boundary a real connection would: encode the request with the
+	// wire format and decode the bytes again.
+	rpcType, err := wireRPCType(req)
+	if err != nil {
+		t.log.Warn("unexpected request type", "type", Fmt("%T", req), "request", req)
 		return err
 	}
-	rpc := RPC{RespChan: rc}
-	var reqVote RequestVoteRequest
-	var reqPreVote RequestPreVoteRequest
-	var timeoutNow TimeoutNowRequest
-	var appEnt AppendEntriesRequest
-	dec := codec.NewDecoderBytes(buff.Bytes(), &codecHandle)
-	switch req.(type) {
-	case *TimeoutNowRequest:
-		if err := dec.Decode(&timeoutNow); err != nil {
-			return err
-		}
-		rpc.Command = &timeoutNow
-	case *RequestVoteRequest:
-		if err := dec.Decode(&reqVote); err != nil {
-			return err
-		}
-		rpc.Command = &reqVote
-	case *RequestPreVoteRequest:
-		if err := dec.Decode(&reqPreVote); err != nil {
-			return err
-		}
-		rpc.Command = &reqPreVote
-	case *AppendEntriesRequest:
-		if err := dec.Decode(&appEnt); err != nil {
-			return err
-		}
-		rpc.Command = &appEnt
-	default:
-		t.log.Warn("unexpected request type", "type", Fmt("%T", req), "request", req)
+	payload, err := marshalRPCRequestPayload(rpcType, req)
+	if err != nil {
+		return err
 	}
+	cmd, err := unmarshalRPCRequestPayload(rpcType, payload)
+	if err != nil {
+		return err
+	}
+	rpc := RPC{RespChan: rc, Command: cmd}
 	var result *RPCResponse
 	if t.hooks != nil {
 		if err := t.hooks.PreRPC(t.node, target, &rpc); err != nil {
 			return err
 		}
-		switch req.(type) {
+		switch c := cmd.(type) {
 		case *RequestVoteRequest:
-			hr, err := t.hooks.PreRequestVote(t.node, target, &reqVote)
+			hr, err := t.hooks.PreRequestVote(t.node, target, c)
 			if hr != nil || err != nil {
 				result = &RPCResponse{Response: hr, Error: err}
 			}
 		case *AppendEntriesRequest:
-			hr, err := t.hooks.PreAppendEntries(t.node, target, &appEnt)
+			hr, err := t.hooks.PreAppendEntries(t.node, target, c)
 			if hr != nil || err != nil {
 				result = &RPCResponse{Response: hr, Error: err}
 			}
@@ -169,9 +165,17 @@ func (t *transport) sendRPC(target string, req interface{}, resp interface{}) er
 			result.Error = err
 		}
 	}
-	buff = bytes.Buffer{}
-	codec.NewEncoder(&buff, &codecHandle).Encode(result.Response)
-	codec.NewDecoderBytes(buff.Bytes(), &codecHandle).Decode(resp)
+	// Every hook of the transport is complete at this point, so the response
+	// crosses the same boundary as the request.
+	respPayload, present, err := marshalRPCResponseValue(result.Response)
+	if err != nil {
+		return err
+	}
+	if present {
+		if err := unmarshalRPCResponseValue(respPayload, resp); err != nil {
+			return err
+		}
+	}
 	return result.Error
 }
 

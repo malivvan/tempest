@@ -55,6 +55,11 @@ var (
 	errRPCTypeMismatch = errors.New("raft: rpc payload does not match its rpc type")
 )
 
+// One property of the format is worth stating up front: binco encodes a nil slice
+// and an empty one identically, so a decoded message carries an empty, non-nil
+// slice where the sender had nil. Every consumer compares lengths, so this is
+// invisible to raft; tests that compare messages must ignore the difference.
+
 // WireLogEntry is the on-the-wire form of a log entry. AppendedAt travels as
 // nanoseconds since the Unix epoch with 0 standing for the zero time, because
 // the generated time codec encodes an instant and cannot round-trip time.Time{}.
@@ -288,20 +293,46 @@ func unmarshalRPCRequestPayload(rpcType uint8, payload []byte) (any, error) {
 }
 
 // marshalRPCResponseValue encodes a response value. present is false when resp is
-// nil, which is how a response without a value travels.
+// nil, which is how a response without a value travels. Both a response value and
+// a pointer to one are accepted, because a handler may pass either to RPC.Respond.
 func marshalRPCResponseValue(resp any) (payload []byte, present bool, err error) {
 	switch r := resp.(type) {
 	case nil:
 		return nil, false, nil
+	case AppendEntriesResponse:
+		payload, err = binco.Encode(AppendEntriesResponseBinco, r)
 	case *AppendEntriesResponse:
+		if r == nil {
+			return nil, false, nil
+		}
 		payload, err = binco.Encode(AppendEntriesResponseBinco, *r)
+	case RequestVoteResponse:
+		payload, err = binco.Encode(RequestVoteResponseBinco, r)
 	case *RequestVoteResponse:
+		if r == nil {
+			return nil, false, nil
+		}
 		payload, err = binco.Encode(RequestVoteResponseBinco, *r)
+	case RequestPreVoteResponse:
+		payload, err = binco.Encode(RequestPreVoteResponseBinco, r)
 	case *RequestPreVoteResponse:
+		if r == nil {
+			return nil, false, nil
+		}
 		payload, err = binco.Encode(RequestPreVoteResponseBinco, *r)
+	case InstallSnapshotResponse:
+		payload, err = binco.Encode(InstallSnapshotResponseBinco, r)
 	case *InstallSnapshotResponse:
+		if r == nil {
+			return nil, false, nil
+		}
 		payload, err = binco.Encode(InstallSnapshotResponseBinco, *r)
+	case TimeoutNowResponse:
+		payload, err = binco.Encode(TimeoutNowResponseBinco, r)
 	case *TimeoutNowResponse:
+		if r == nil {
+			return nil, false, nil
+		}
 		payload, err = binco.Encode(TimeoutNowResponseBinco, *r)
 	default:
 		return nil, false, fmt.Errorf("%w: response %T", errRPCTypeMismatch, resp)

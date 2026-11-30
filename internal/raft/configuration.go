@@ -3,7 +3,13 @@
 
 package raft
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/malivvan/binco/pkg/values"
+
+	binco "github.com/malivvan/tempest/internal/binco"
+)
 
 // ServerSuffrage determines whether a Server in a Configuration gets a vote.
 // binco:
@@ -306,9 +312,17 @@ func nextConfiguration(current Configuration, currentIndex uint64, change config
 	return configuration, nil
 }
 
+// encPeersBinco serializes the legacy peers payload: a list of transport-encoded
+// peer addresses.
+var encPeersBinco = values.NewSliceSerializer(values.ByteSlice, &values.SliceConfig[[]byte]{})
+
 // encodePeers is used to serialize a Configuration into the old peers format.
 // This is here for backwards compatibility when operating with a mix of old
 // servers and should be removed once we deprecate support for protocol version 1.
+//
+// The payload is encoded with binco, like every other raft payload. A version 3
+// build encoded it with msgpack, so an old log entry or snapshot cannot be read
+// by this build; see the protocol version history in config.go.
 func encodePeers(configuration Configuration, trans Transport) []byte {
 	// Gather up all the voters, other suffrage types are not supported by
 	// this data format.
@@ -320,12 +334,12 @@ func encodePeers(configuration Configuration, trans Transport) []byte {
 	}
 
 	// Encode the entire array.
-	buf, err := encodeMsgPack(encPeers)
+	buf, err := binco.Encode(encPeersBinco, encPeers)
 	if err != nil {
 		panic(fmt.Errorf("failed to encode peers: %v", err))
 	}
 
-	return buf.Bytes()
+	return buf
 }
 
 // decodePeers is used to deserialize an old list of peers into a Configuration.
@@ -333,8 +347,8 @@ func encodePeers(configuration Configuration, trans Transport) []byte {
 // it should be removed eventually.
 func decodePeers(buf []byte, trans Transport) (Configuration, error) {
 	// Decode the buffer first.
-	var encPeers [][]byte
-	if err := decodeMsgPack(buf, &encPeers); err != nil {
+	encPeers, err := binco.Decode(encPeersBinco, buf)
+	if err != nil {
 		return Configuration{}, fmt.Errorf("failed to decode peers: %v", err)
 	}
 
@@ -352,21 +366,25 @@ func decodePeers(buf []byte, trans Transport) (Configuration, error) {
 	return Configuration{Servers: servers}, nil
 }
 
-// EncodeConfiguration serializes a Configuration using MsgPack, or panics on
-// errors.
+// EncodeConfiguration serializes a Configuration with its generated binco
+// serializer, or panics on errors.
+//
+// The bytes are persisted: they are the Data of a LogConfiguration entry. They
+// are therefore part of the on-disk format, and changing the directed field list
+// of Configuration changes them.
 func EncodeConfiguration(configuration Configuration) []byte {
-	buf, err := encodeMsgPack(configuration)
+	buf, err := binco.Encode(ConfigurationBinco, configuration)
 	if err != nil {
 		panic(fmt.Errorf("failed to encode configuration: %v", err))
 	}
-	return buf.Bytes()
+	return buf
 }
 
-// DecodeConfiguration deserializes a Configuration using MsgPack, or panics on
-// errors.
+// DecodeConfiguration deserializes a Configuration with its generated binco
+// serializer, or panics on errors. Trailing bytes are refused.
 func DecodeConfiguration(buf []byte) Configuration {
-	var configuration Configuration
-	if err := decodeMsgPack(buf, &configuration); err != nil {
+	configuration, err := binco.Decode(ConfigurationBinco, buf)
+	if err != nil {
 		panic(fmt.Errorf("failed to decode configuration: %v", err))
 	}
 	return configuration

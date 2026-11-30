@@ -4,15 +4,12 @@
 package raft
 
 import (
-	"bytes"
 	crand "crypto/rand"
 	"fmt"
 	"math"
 	"math/big"
 	"math/rand"
 	"time"
-
-	"github.com/hashicorp/go-msgpack/v2/codec"
 )
 
 // returns an int64 from a crypto random source
@@ -102,25 +99,6 @@ func overrideNotifyBool(ch chan bool, v bool) {
 			panic("race: channel was sent concurrently")
 		}
 	}
-}
-
-// Decode reverses the encode operation on a byte slice input.
-func decodeMsgPack(buf []byte, out interface{}) error {
-	r := bytes.NewBuffer(buf)
-	hd := codec.MsgpackHandle{}
-	dec := codec.NewDecoder(r, &hd)
-	return dec.Decode(out)
-}
-
-// Encode writes an encoded object to a new bytes buffer.
-func encodeMsgPack(in interface{}) (*bytes.Buffer, error) {
-	buf := bytes.NewBuffer(nil)
-	hd := codec.MsgpackHandle{}
-	hd.TimeNotBuiltin = true
-
-	enc := codec.NewEncoder(buf, &hd)
-	err := enc.Encode(in)
-	return buf, err
 }
 
 // backoff is used to compute an exponential backoff

@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-msgpack/v2/codec"
 	metrics "github.com/malivvan/tempest/store/series"
 )
 
@@ -68,11 +67,12 @@ var (
 // be simple TCP, TLS, etc.
 //
 // This transport is very simple and lightweight. Each RPC request is
-// framed by sending a byte that indicates the message type, followed
-// by the MsgPack encoded request.
+// framed by sending a byte that indicates the message type, followed by a
+// length-prefixed binco payload; see wire.go for the layout.
 //
-// The response is an error string followed by the response object,
-// both are encoded using MsgPack.
+// The response is a length-prefixed wireResponse envelope holding the error
+// text followed by the optional response object, both encoded with the
+// generated binco serializers.
 //
 // InstallSnapshot is special, in that after the RPC request we stream
 // the entire state. That socket is not re-used as the connection state
@@ -107,8 +107,6 @@ type NetworkTransport struct {
 
 	timeout      time.Duration
 	TimeoutScale int
-
-	msgpackUseNewTimeFormat bool
 }
 
 // NetworkTransportConfig encapsulates configuration for the network transport layer.
@@ -161,10 +159,11 @@ type NetworkTransportConfig struct {
 	// the timeout by (SnapshotSize / TimeoutScale).
 	Timeout time.Duration
 
-	// MsgpackUseNewTimeFormat when set to true, force the underlying msgpack
-	// codec to use the new format of time.Time when encoding (used in
-	// go-msgpack v1.1.5 by default). Decoding is not affected, as all
-	// go-msgpack v2.1.0+ decoders know how to decode both formats.
+	// MsgpackUseNewTimeFormat is kept for compatibility and ignored.
+	//
+	// Deprecated: the transport no longer uses msgpack. A log entry's
+	// AppendedAt travels as nanoseconds since the Unix epoch, with the zero time
+	// encoded as 0.
 	MsgpackUseNewTimeFormat bool
 }
 
@@ -186,8 +185,7 @@ type netConn struct {
 	target ServerAddress
 	conn   net.Conn
 	w      *bufio.Writer
-	dec    *codec.Decoder
-	enc    *codec.Encoder
+	wire   *wireCodec
 }
 
 func (n *netConn) Release() error {
@@ -223,17 +221,16 @@ func NewNetworkTransportWithConfig(
 		maxInFlight = DefaultMaxRPCsInFlight
 	}
 	trans := &NetworkTransport{
-		connPool:                make(map[ServerAddress][]*netConn),
-		consumeCh:               make(chan RPC),
-		logger:                  config.Logger,
-		maxPool:                 config.MaxPool,
-		maxInFlight:             maxInFlight,
-		shutdownCh:              make(chan struct{}),
-		stream:                  config.Stream,
-		timeout:                 config.Timeout,
-		TimeoutScale:            DefaultTimeoutScale,
-		serverAddressProvider:   config.ServerAddressProvider,
-		msgpackUseNewTimeFormat: config.MsgpackUseNewTimeFormat,
+		connPool:              make(map[ServerAddress][]*netConn),
+		consumeCh:             make(chan RPC),
+		logger:                config.Logger,
+		maxPool:               config.MaxPool,
+		maxInFlight:           maxInFlight,
+		shutdownCh:            make(chan struct{}),
+		stream:                config.Stream,
+		timeout:               config.Timeout,
+		TimeoutScale:          DefaultTimeoutScale,
+		serverAddressProvider: config.ServerAddressProvider,
 	}
 
 	// Create the connection context and then start our listener.
@@ -415,13 +412,9 @@ func (n *NetworkTransport) getConn(target ServerAddress) (*netConn, error) {
 	netConn := &netConn{
 		target: target,
 		conn:   conn,
-		dec:    codec.NewDecoder(bufio.NewReader(conn), &codec.MsgpackHandle{}),
 		w:      bufio.NewWriterSize(conn, connSendBufferSize),
 	}
-
-	mp := &codec.MsgpackHandle{}
-	mp.TimeNotBuiltin = !n.msgpackUseNewTimeFormat
-	netConn.enc = codec.NewEncoder(netConn.w, mp)
+	netConn.wire = newWireCodec(bufio.NewReaderSize(conn, connReceiveBufferSize), netConn.w)
 
 	// Done
 	return netConn, nil
@@ -604,11 +597,7 @@ func (n *NetworkTransport) handleConn(connCtx context.Context, conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	r := bufio.NewReaderSize(conn, connReceiveBufferSize)
 	w := bufio.NewWriter(conn)
-	dec := codec.NewDecoder(r, &codec.MsgpackHandle{})
-
-	mp := &codec.MsgpackHandle{}
-	mp.TimeNotBuiltin = !n.msgpackUseNewTimeFormat
-	enc := codec.NewEncoder(w, mp)
+	wc := newWireCodec(r, w)
 
 	for {
 		select {
@@ -618,7 +607,7 @@ func (n *NetworkTransport) handleConn(connCtx context.Context, conn net.Conn) {
 		default:
 		}
 
-		if err := n.handleCommand(r, dec, enc); err != nil {
+		if err := n.handleCommand(r, wc); err != nil {
 			if err != io.EOF {
 				n.logger.Error("failed to decode incoming command", "error", err)
 			}
@@ -632,7 +621,7 @@ func (n *NetworkTransport) handleConn(connCtx context.Context, conn net.Conn) {
 }
 
 // handleCommand is used to decode and dispatch a single command.
-func (n *NetworkTransport) handleCommand(r *bufio.Reader, dec *codec.Decoder, enc *codec.Encoder) error {
+func (n *NetworkTransport) handleCommand(r *bufio.Reader, wc *wireCodec) error {
 	getTypeStart := time.Now()
 
 	// Get the rpc type
@@ -657,11 +646,12 @@ func (n *NetworkTransport) handleCommand(r *bufio.Reader, dec *codec.Decoder, en
 	var labels []metrics.Label
 	switch rpcType {
 	case rpcAppendEntries:
-		var req AppendEntriesRequest
-		if err := dec.Decode(&req); err != nil {
+		cmd, err := wc.readRequestPayload(rpcType)
+		if err != nil {
 			return err
 		}
-		rpc.Command = &req
+		req := cmd.(*AppendEntriesRequest)
+		rpc.Command = req
 
 		leaderAddr := req.Addr
 		if len(leaderAddr) == 0 {
@@ -681,36 +671,38 @@ func (n *NetworkTransport) handleCommand(r *bufio.Reader, dec *codec.Decoder, en
 			labels = []metrics.Label{{Name: "rpcType", Value: "AppendEntries"}}
 		}
 	case rpcRequestVote:
-		var req RequestVoteRequest
-		if err := dec.Decode(&req); err != nil {
+		cmd, err := wc.readRequestPayload(rpcType)
+		if err != nil {
 			return err
 		}
-		rpc.Command = &req
+		rpc.Command = cmd
 		labels = []metrics.Label{{Name: "rpcType", Value: "RequestVote"}}
 	case rpcRequestPreVote:
-		var req RequestPreVoteRequest
-		if err := dec.Decode(&req); err != nil {
+		cmd, err := wc.readRequestPayload(rpcType)
+		if err != nil {
 			return err
 		}
-		rpc.Command = &req
+		rpc.Command = cmd
 		labels = []metrics.Label{{Name: "rpcType", Value: "RequestPreVote"}}
 	case rpcInstallSnapshot:
-		var req InstallSnapshotRequest
-		if err := dec.Decode(&req); err != nil {
+		cmd, err := wc.readRequestPayload(rpcType)
+		if err != nil {
 			return err
 		}
-		rpc.Command = &req
+		req := cmd.(*InstallSnapshotRequest)
+		rpc.Command = req
+		// The snapshot body follows the header frame; it is not framed.
 		rpc.Reader = io.LimitReader(r, req.Size)
 		labels = []metrics.Label{{Name: "rpcType", Value: "InstallSnapshot"}}
 	case rpcTimeoutNow:
-		var req TimeoutNowRequest
-		if err := dec.Decode(&req); err != nil {
+		cmd, err := wc.readRequestPayload(rpcType)
+		if err != nil {
 			return err
 		}
-		rpc.Command = &req
+		rpc.Command = cmd
 		labels = []metrics.Label{{Name: "rpcType", Value: "TimeoutNow"}}
 	default:
-		return fmt.Errorf("unknown rpc type %d", rpcType)
+		return fmt.Errorf("%w: %d", errRPCUnknownType, rpcType)
 	}
 
 	metrics.MeasureSinceWithLabels([]string{"raft", "net", "rpcDecode"}, decodeStart, labels)
@@ -743,17 +735,8 @@ RESP:
 	select {
 	case resp := <-respCh:
 		defer metrics.MeasureSinceWithLabels([]string{"raft", "net", "rpcRespond"}, respWaitStart, labels)
-		// Send the error first
-		respErr := ""
-		if resp.Error != nil {
-			respErr = resp.Error.Error()
-		}
-		if err := enc.Encode(respErr); err != nil {
-			return err
-		}
-
-		// Send the response
-		if err := enc.Encode(resp.Response); err != nil {
+		// The envelope carries the error text and the response value.
+		if err := wc.writeResponse(resp); err != nil {
 			return err
 		}
 	case <-n.shutdownCh:
@@ -764,16 +747,9 @@ RESP:
 
 // decodeResponse is used to decode an RPC response and reports whether
 // the connection can be reused.
-func decodeResponse(conn *netConn, resp interface{}) (bool, error) {
-	// Decode the error if any
-	var rpcError string
-	if err := conn.dec.Decode(&rpcError); err != nil {
-		_ = conn.Release()
-		return false, err
-	}
-
-	// Decode the response
-	if err := conn.dec.Decode(resp); err != nil {
+func decodeResponse(conn *netConn, resp any) (bool, error) {
+	rpcError, err := conn.wire.readResponseValue(resp)
+	if err != nil {
 		_ = conn.Release()
 		return false, err
 	}
@@ -786,15 +762,9 @@ func decodeResponse(conn *netConn, resp interface{}) (bool, error) {
 }
 
 // sendRPC is used to encode and send the RPC.
-func sendRPC(conn *netConn, rpcType uint8, args interface{}) error {
-	// Write the request type
-	if err := conn.w.WriteByte(rpcType); err != nil {
-		_ = conn.Release()
-		return err
-	}
-
-	// Send the request
-	if err := conn.enc.Encode(args); err != nil {
+func sendRPC(conn *netConn, rpcType uint8, args any) error {
+	// One frame carries the request type byte and the encoded request.
+	if err := conn.wire.writeRequest(rpcType, args); err != nil {
 		_ = conn.Release()
 		return err
 	}
