@@ -4,7 +4,7 @@ import (
 	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 // TestConfigValidateAndNormalize checks the public validation used by Open:

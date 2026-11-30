@@ -3,7 +3,7 @@ package vector
 import (
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 func TestListPointsPageStableAndShapeChecked(t *testing.T) {

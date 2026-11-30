@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 
 	"github.com/malivvan/tempest/store/series"
 	"github.com/malivvan/tempest/store/vector"

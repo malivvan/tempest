@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 // memBucket is a minimal EntryReader/EntryWriter used to exercise the rotation

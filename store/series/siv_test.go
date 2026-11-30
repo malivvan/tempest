@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/malivvan/tempest/internal/crypto"
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
 

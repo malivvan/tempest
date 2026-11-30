@@ -5,7 +5,7 @@ import (
 	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 // A series created by plain Insert has no metadata record, so its persisted

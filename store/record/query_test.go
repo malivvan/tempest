@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
 	"github.com/malivvan/tempest/store/record/q"
+	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
 

@@ -3,7 +3,7 @@ package tempest
 import (
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 func TestWeightedFusionNormalizesAndWeights(t *testing.T) {

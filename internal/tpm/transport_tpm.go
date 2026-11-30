@@ -84,5 +84,5 @@ func (t *wrappedRWC) Send(input []byte) ([]byte, error) {
 
 // Close implements the TPM interface.
 func (t *wrappedRWC) Close() error {
-	return t.Close()
+	return t.transport.Close()
 }

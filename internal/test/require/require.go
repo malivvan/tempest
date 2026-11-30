@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/malivvan/tempest/internal/test/assert"
+	"github.com/stretchr/testify/assert"
 )
 
 // TestingT is the part of *testing.T that assertions report through and that a

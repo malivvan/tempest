@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
 	"github.com/malivvan/tempest/store/record/q"
+	"github.com/stretchr/testify/require"
 )
 
 // countingCodec delegates to testFallbackCodec and counts decode calls. It is used to

@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 // topK is caller-controlled and used to size an allocation. A huge value must

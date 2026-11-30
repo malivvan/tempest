@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/assert"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestExclude(t *testing.T) {

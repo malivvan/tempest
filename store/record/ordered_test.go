@@ -2,8 +2,8 @@ package record
 
 import (
 	"context"
-	"github.com/malivvan/tempest/internal/test/require"
 	"github.com/malivvan/tempest/store/record/q"
+	"github.com/stretchr/testify/require"
 	"testing"
 )
 

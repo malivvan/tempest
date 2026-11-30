@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/malivvan/tempest/internal/raft"
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 
 	"github.com/malivvan/tempest"
 )

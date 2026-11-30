@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malivvan/tempest/internal/test/require"
 	"github.com/malivvan/tempest/store/ledger"
+	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
 

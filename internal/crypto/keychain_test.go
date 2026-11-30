@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewKeychain(t *testing.T) {

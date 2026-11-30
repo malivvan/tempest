@@ -4,7 +4,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 // TestCandidateSetMatchesSortedSlice interleaves min and worst pops and checks

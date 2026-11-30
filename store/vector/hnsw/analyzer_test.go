@@ -3,7 +3,7 @@ package hnsw
 import (
 	"testing"
 
-	"github.com/malivvan/tempest/internal/test/require"
+	"github.com/stretchr/testify/require"
 )
 
 // TestAnalyzerHeightCountsNonEmptyLayers covers N3: trailing empty layers left
