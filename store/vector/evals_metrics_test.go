@@ -3,7 +3,7 @@ package vector
 import (
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 )
 
 func TestRecallAtK(t *testing.T) {

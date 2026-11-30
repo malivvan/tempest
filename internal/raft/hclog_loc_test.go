@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/malivvan/tempest/internal/testify/assert"
 )
 
 // This file contains tests that are sensitive to their location in the file,

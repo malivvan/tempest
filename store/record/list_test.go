@@ -3,7 +3,7 @@ package record
 import (
 	"context"
 	"errors"
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 	"testing"
 )
 

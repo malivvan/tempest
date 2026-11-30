@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 	"go.etcd.io/bbolt"
 
 	binco "github.com/malivvan/tempest/internal/binco"

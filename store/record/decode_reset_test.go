@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/malivvan/tempest/internal/testify/require"
 	"github.com/malivvan/tempest/store/record/q"
-	"github.com/stretchr/testify/require"
 )
 
 // decodeResetRec exercises fields that a codec omits when zero.

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 )
 
 func flatTestPoints(n, dim int) []PointStruct {

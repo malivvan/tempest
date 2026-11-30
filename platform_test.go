@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/malivvan/tempest/internal/crypto/bip39"
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 )
 
 const fakeTPMMagic = "FTPM1"

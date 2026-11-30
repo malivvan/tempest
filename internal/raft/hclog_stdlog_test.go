@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/assert"
+	"github.com/malivvan/tempest/internal/testify/require"
 )
 
 func TestStdlogAdapter_PickLevel(t *testing.T) {

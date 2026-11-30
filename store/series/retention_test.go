@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/assert"
+	"github.com/malivvan/tempest/internal/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
 

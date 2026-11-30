@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/malivvan/tempest/internal"
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 	bolt "go.etcd.io/bbolt"
 	"io"
 	"os"

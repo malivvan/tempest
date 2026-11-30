@@ -3,7 +3,7 @@ package raft
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/malivvan/tempest/internal/testify/assert"
 )
 
 var logger = NewNullLogger()

@@ -5,7 +5,7 @@ import (
 	"github.com/malivvan/tempest/internal"
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 )
 
 // TestInsertBlockFastPaths exercises the single-block, sorted-batch and

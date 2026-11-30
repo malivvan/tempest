@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 
 	eventstore "github.com/malivvan/tempest/store/events"
 	"github.com/malivvan/tempest/store/graphs"

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/malivvan/tempest/internal/testify/require"
 
 	"github.com/malivvan/tempest/store/search"
 	"github.com/malivvan/tempest/store/vector"
