@@ -6,6 +6,7 @@ package raft
 import "fmt"
 
 // ServerSuffrage determines whether a Server in a Configuration gets a vote.
+// binco:
 type ServerSuffrage int
 
 // Note: Don't renumber these, since the numbers are written into the log.
@@ -52,12 +53,15 @@ type ConfigurationStore interface {
 }
 
 // ServerID is a unique string identifying a server for all time.
+// binco:
 type ServerID string
 
 // ServerAddress is a network address for a server that a transport can contact.
+// binco:
 type ServerAddress string
 
 // Server tracks the information about a single server in a configuration.
+// binco:
 type Server struct {
 	// Suffrage determines whether the server gets a vote.
 	Suffrage ServerSuffrage
@@ -71,6 +75,7 @@ type Server struct {
 // votes. This should include the local server, if it's a member of the cluster.
 // The servers are listed no particular order, but each should only appear once.
 // These entries are appended to the log during membership changes.
+// binco:
 type Configuration struct {
 	Servers []Server
 }

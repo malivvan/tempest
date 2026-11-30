@@ -94,6 +94,8 @@ import (
 //	this protocol version, along with their server ID. The remove/add cycle
 //	is required to populate their server ID. Note that removing must be done
 //	by ID, which will be the old server's address.
+//
+// binco:
 type ProtocolVersion int
 
 const (
@@ -123,6 +125,8 @@ const (
 //	Since the original Raft library didn't enforce any versioning, we must
 //	include the legacy peers structure for this version, but we can deprecate
 //	it in the next snapshot version.
+//
+// binco:
 type SnapshotVersion int
 
 const (

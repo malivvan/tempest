@@ -7,6 +7,7 @@ package raft
 // other information about the cluster. For older Raft implementations before
 // versioning was added this will default to a zero-valued structure when read
 // by newer Raft versions.
+// binco:
 type RPCHeader struct {
 	// ProtocolVersion is the version of the protocol the sender is
 	// speaking.
@@ -51,6 +52,7 @@ func (r *AppendEntriesRequest) GetRPCHeader() RPCHeader {
 
 // AppendEntriesResponse is the response returned from an
 // AppendEntriesRequest.
+// binco:
 type AppendEntriesResponse struct {
 	RPCHeader
 
@@ -75,6 +77,7 @@ func (r *AppendEntriesResponse) GetRPCHeader() RPCHeader {
 
 // RequestVoteRequest is the command used by a candidate to ask a Raft peer
 // for a vote in an election.
+// binco:
 type RequestVoteRequest struct {
 	RPCHeader
 
@@ -100,6 +103,7 @@ func (r *RequestVoteRequest) GetRPCHeader() RPCHeader {
 }
 
 // RequestVoteResponse is the response returned from a RequestVoteRequest.
+// binco:
 type RequestVoteResponse struct {
 	RPCHeader
 
@@ -122,6 +126,7 @@ func (r *RequestVoteResponse) GetRPCHeader() RPCHeader {
 
 // RequestPreVoteRequest is the command used by a candidate to ask a Raft peer
 // for a vote in an election.
+// binco:
 type RequestPreVoteRequest struct {
 	RPCHeader
 
@@ -139,6 +144,7 @@ func (r *RequestPreVoteRequest) GetRPCHeader() RPCHeader {
 }
 
 // RequestPreVoteResponse is the response returned from a RequestPreVoteRequest.
+// binco:
 type RequestPreVoteResponse struct {
 	RPCHeader
 
@@ -156,6 +162,7 @@ func (r *RequestPreVoteResponse) GetRPCHeader() RPCHeader {
 
 // InstallSnapshotRequest is the command sent to a Raft peer to bootstrap its
 // log (and state machine) from a snapshot on another peer.
+// binco:
 type InstallSnapshotRequest struct {
 	RPCHeader
 	SnapshotVersion SnapshotVersion
@@ -189,6 +196,7 @@ func (r *InstallSnapshotRequest) GetRPCHeader() RPCHeader {
 
 // InstallSnapshotResponse is the response returned from an
 // InstallSnapshotRequest.
+// binco:
 type InstallSnapshotResponse struct {
 	RPCHeader
 
@@ -203,6 +211,7 @@ func (r *InstallSnapshotResponse) GetRPCHeader() RPCHeader {
 
 // TimeoutNowRequest is the command used by a leader to signal another server to
 // start an election.
+// binco:
 type TimeoutNowRequest struct {
 	RPCHeader
 }
@@ -213,6 +222,7 @@ func (r *TimeoutNowRequest) GetRPCHeader() RPCHeader {
 }
 
 // TimeoutNowResponse is the response to TimeoutNowRequest.
+// binco:
 type TimeoutNowResponse struct {
 	RPCHeader
 }

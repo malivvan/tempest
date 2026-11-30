@@ -11,6 +11,7 @@ import (
 )
 
 // LogType describes various types of log entries.
+// binco:
 type LogType uint8
 
 const (

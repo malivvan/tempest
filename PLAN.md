@@ -1063,3 +1063,49 @@ grep -rn 'MsgpackUseNewTimeFormat' internal/raft --include='*.go'               
 grep -c '// binco:' internal/raft/*.go                                            # the 5.1 + 5.2 set
 grep -rn 'ProtocolVersionMax' internal/raft/config.go                             # == 4
 ```
+
+---
+
+## Progress log
+
+Execution notes, deviations from the text above, and where the work stands.
+
+### WP0 — done
+
+`go build ./...`, `go test ./internal/raft/` and `go test ./cluster/` were green before any
+edit. Correction to WP0/WP10: `binco -scan` does **not** recognise
+`github.com/hashicorp/go-msgpack/v2/codec` (it only knows the `tinylib`/`vmihailenco`
+MessagePack packages), so the scan reports JSON and `encoding/binary` only. `grep` stays the
+authoritative msgpack check; the `-scan` line is informational, not a gate.
+
+### WP1 — done
+
+18 directives landed exactly as listed in 5.1 (no `wire.go` types yet at that point).
+**Two deviations from the plan, both forced by the tool:**
+
+1. *The generator registers types in file-name then declaration order.* `RPCHeader` (in
+   `commands.go`) could not see `ProtocolVersion`/`SnapshotVersion` (in `config.go`), and the
+   first generation attempt failed with
+   `field ProtocolVersion of raft.RPCHeader: no serializer for type: raft.ProtocolVersion`.
+   Rather than move declarations out of `config.go`/`configuration.go`/`log.go`, the message
+   types moved to **`internal/raft/messages.go`**: `log.go` < `messages.go` < `wire.go`
+   alphabetically, so every field type is registered before the type that uses it. Any future
+   directed type must respect that ordering.
+2. *The generator's program is a different package*, so it can only name **exported** types.
+   The wire mirror types are therefore `WireLogEntry`, `WireAppendEntriesRequest` and
+   `WireResponse` (5.2 shows them unexported). They are still internal to the package's
+   implementation; the generated vars are `WireLogEntryBinco`, `WireAppendEntriesRequestBinco`
+   and `WireResponseBinco`.
+
+Generation itself works with a module-internal `TMPDIR` exactly as 1.3 describes, and
+`-check` is clean: 21 serializers, `internal/raft/binco.gen.go`, gofmt-clean.
+
+Because the generator compiles the package, `wire.go` cannot reference a serializer that does
+not exist yet. The workaround used, and worth reusing for any future directed type:
+write the types first, generate, then add the code that calls the generated serializers.
+
+### WP2 — done
+
+`internal/raft/wire.go` carries the framing (`wireCodec`, `readFrame`, `writeFrame`), the typed
+payload dispatch, the zero-safe `AppendedAt` conversion and the three wire types. `go build`
+and `gofmt` are clean and `binco -check ./internal/raft` reports the generated file up to date.
