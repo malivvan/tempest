@@ -126,10 +126,32 @@ func TestSealTemplateAttributes(t *testing.T) {
 	if !tmpl.ObjectAttributes.FixedTPM || !tmpl.ObjectAttributes.FixedParent {
 		t.Fatal("sealed object must be fixed to the TPM and its parent")
 	}
-	if !tmpl.ObjectAttributes.UserWithAuth {
-		t.Fatal("sealed object must allow user authorization")
-	}
 	if !bytes.Equal(tmpl.AuthPolicy.Buffer, policy) {
 		t.Fatal("sealed template did not carry the PCR policy")
+	}
+}
+
+// TestSealTemplateAuthorization pins which authorization a sealed object accepts,
+// because the two are exclusive and the wrong one is not caught on a machine
+// without a TPM. A policy-bound object must be authorized by its policy alone: it
+// has an empty auth value, so leaving UserWithAuth set would let an empty password
+// session unseal it on any boot and make the PCR binding advisory, and a policy
+// session would be refused with TPM_RC_BAD_AUTH. An object sealed without a policy
+// has nothing else to go on, so it needs UserWithAuth.
+func TestSealTemplateAuthorization(t *testing.T) {
+	bound := sealTemplate([]byte{1, 2, 3}).ObjectAttributes
+	if !bound.AdminWithPolicy {
+		t.Fatal("policy-bound sealed object must be authorized by its policy")
+	}
+	if bound.UserWithAuth {
+		t.Fatal("policy-bound sealed object must not be unsealable with its empty auth value")
+	}
+
+	unbound := sealTemplate(nil).ObjectAttributes
+	if !unbound.UserWithAuth {
+		t.Fatal("sealed object without a policy must allow its auth value")
+	}
+	if unbound.AdminWithPolicy {
+		t.Fatal("sealed object without a policy must not require a policy")
 	}
 }

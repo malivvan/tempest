@@ -257,16 +257,30 @@ func nameOf(public []byte) TPM2BName {
 // with no signing scheme holds arbitrary data, and its policy is the PCR digest
 // (empty when no PCRs are bound).
 func sealTemplate(policy []byte) TPMTPublic {
+	// How the object may be authorized follows from whether it has a policy, and
+	// the two attributes are alternatives, not additions. Part 1, table "Role and
+	// authorization": an object without a policy is authorized by its auth value,
+	// so it needs UserWithAuth; an object with one is authorized by that policy,
+	// so it needs AdminWithPolicy — and must not keep UserWithAuth, because this
+	// object's auth value is empty and an empty password session would then
+	// authorize TPM2_Unseal on any boot, making the PCR binding advisory. A policy
+	// session on an object that only carries UserWithAuth is not an acceptable
+	// authorization either; the TPM answers TPM_RC_BAD_AUTH (session 1) for it.
+	attributes := TPMAObject{
+		FixedTPM:    true,
+		FixedParent: true,
+		NoDA:        true,
+	}
+	if len(policy) == 0 {
+		attributes.UserWithAuth = true
+	} else {
+		attributes.AdminWithPolicy = true
+	}
 	return TPMTPublic{
-		Type:    TPMAlgKeyedHash,
-		NameAlg: TPMAlgSHA256,
-		ObjectAttributes: TPMAObject{
-			FixedTPM:     true,
-			FixedParent:  true,
-			UserWithAuth: true,
-			NoDA:         true,
-		},
-		AuthPolicy: TPM2BDigest{Buffer: policy},
+		Type:             TPMAlgKeyedHash,
+		NameAlg:          TPMAlgSHA256,
+		ObjectAttributes: attributes,
+		AuthPolicy:       TPM2BDigest{Buffer: policy},
 		Parameters: NewTPMUPublicParms(TPMAlgKeyedHash, &TPMSKeyedHashParms{
 			Scheme: TPMTKeyedHashScheme{Scheme: TPMAlgNull},
 		}),
