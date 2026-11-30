@@ -661,7 +661,8 @@ func (l *intLogger) logJSON(t time.Time, name string, level Level, msg string, a
 	encoder.SetEscapeHTML(l.jsonEscapeEnabled)
 	err := encoder.Encode(vals)
 	if err != nil {
-		if _, ok := err.(*json.UnsupportedTypeError); ok {
+		var typeErr *json.UnsupportedTypeError
+		if errors.As(err, &typeErr) {
 			plainVal := l.jsonMapEntry(t, name, level, msg)
 			plainVal["@warn"] = errJsonUnsupportedTypeMsg
 

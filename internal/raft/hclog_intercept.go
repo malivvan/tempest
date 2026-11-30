@@ -110,9 +110,7 @@ func (i *interceptLogger) ResetNamed(name string) Logger {
 // This is used to create a subsystem specific Logger.
 // Registered sinks will subscribe to these messages as well.
 func (i *interceptLogger) NamedIntercept(name string) InterceptLogger {
-	var sub interceptLogger
-
-	sub = *i
+	sub := *i
 	sub.Logger = i.Logger.Named(name)
 	return &sub
 }
@@ -122,9 +120,7 @@ func (i *interceptLogger) NamedIntercept(name string) InterceptLogger {
 // within the normal hierarchy. Registered sinks will subscribe
 // to these messages as well.
 func (i *interceptLogger) ResetNamedIntercept(name string) InterceptLogger {
-	var sub interceptLogger
-
-	sub = *i
+	sub := *i
 	sub.Logger = i.Logger.ResetNamed(name)
 	return &sub
 }
@@ -133,9 +129,7 @@ func (i *interceptLogger) ResetNamedIntercept(name string) InterceptLogger {
 // the given key/value pairs. This is used to create a context specific
 // Logger.
 func (i *interceptLogger) With(args ...interface{}) Logger {
-	var sub interceptLogger
-
-	sub = *i
+	sub := *i
 
 	sub.Logger = i.Logger.With(args...)
 

@@ -1,3 +1,4 @@
+//lint:file-ignore SA1019 TPM2 parameter encryption is CFB as the specification requires.
 package tpm
 
 import (

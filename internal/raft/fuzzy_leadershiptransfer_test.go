@@ -41,11 +41,7 @@ func TestRaft_FuzzyLeadershipTransfer(t *testing.T) {
 type LeadershipTransferMode int
 
 type LeadershipTransfer struct {
-	verifier  appendEntriesVerifier
-	slowNodes map[string]bool
-	delayMin  time.Duration
-	delayMax  time.Duration
-	mode      LeadershipTransferMode
+	verifier appendEntriesVerifier
 }
 
 func (lt *LeadershipTransfer) Report(t *testing.T) {
@@ -54,11 +50,6 @@ func (lt *LeadershipTransfer) Report(t *testing.T) {
 
 func (lt *LeadershipTransfer) PreRPC(s, t string, r *RPC) error {
 	return nil
-}
-
-func (lt *LeadershipTransfer) nap() {
-	d := lt.delayMin + time.Duration(rand.Int63n((lt.delayMax - lt.delayMin).Nanoseconds()))
-	time.Sleep(d)
 }
 
 func (lt *LeadershipTransfer) PostRPC(src, target string, r *RPC, res *RPCResponse) error {

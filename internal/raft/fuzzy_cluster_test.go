@@ -136,18 +136,17 @@ func (c *fuzzyCluster) RemoveNode(t *testing.T, name string) *raftNode {
 // leader this function blocks until a leader is elected (or a timeout occurs)
 func (c *fuzzyCluster) Leader(timeout time.Duration) *raftNode {
 	start := time.Now()
-	for true {
+	for {
 		for _, n := range c.nodes {
 			if n.raft.State() == Leader {
 				return n
 			}
 		}
-		if time.Now().Sub(start) > timeout {
+		if time.Since(start) > timeout {
 			return nil
 		}
 		time.Sleep(time.Millisecond)
 	}
-	return nil
 }
 
 // containsNode returns true if the slice 'nodes' contains 'n'
@@ -194,7 +193,7 @@ func (c *fuzzyCluster) Stop(t *testing.T, maxWait time.Duration) {
 func (c *fuzzyCluster) WaitTilUptoDate(t *testing.T, maxWait time.Duration) {
 	idx := c.lastApplySuccess.Index()
 	start := time.Now()
-	for true {
+	for {
 		allAtIdx := true
 		for i := 0; i < len(c.nodes); i++ {
 			nodeAppliedIdx := c.nodes[i].raft.AppliedIndex()
@@ -211,7 +210,7 @@ func (c *fuzzyCluster) WaitTilUptoDate(t *testing.T, maxWait time.Duration) {
 			t.Logf("All nodes have appliedIndex=%d", idx)
 			return
 		}
-		if time.Now().Sub(start) > maxWait {
+		if time.Since(start) > maxWait {
 			t.Fatalf("Gave up waiting for all nodes to reach raft Index %d, [currently at %v]", idx, c.appliedIndexes())
 		}
 		time.Sleep(time.Millisecond * 10)
@@ -382,12 +381,8 @@ func (c *fuzzyCluster) VerifyLog(t *testing.T, applyCount uint64) {
 			if i != nEntry.Index {
 				t.Errorf("Asked for Log Index %d from Store on node %v, but got index %d instead", i, n.name, nEntry.Index)
 			}
-			if i == fi {
-				term = nEntry.Term
-			} else {
-				if nEntry.Term < term {
-					t.Errorf("Node %v, Prior Log Entry was for term %d, but this log entry is for term %d, terms shouldn't go backwards", n.name, term, nEntry.Term)
-				}
+			if i != fi && nEntry.Term < term {
+				t.Errorf("Node %v, Prior Log Entry was for term %d, but this log entry is for term %d, terms shouldn't go backwards", n.name, term, nEntry.Term)
 			}
 			term = nEntry.Term
 			assertLogEntryEqual(t, n.name, &n0Entry, &nEntry)

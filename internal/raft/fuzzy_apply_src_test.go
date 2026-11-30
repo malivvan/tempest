@@ -52,7 +52,7 @@ func (a *applySource) apply(t *testing.T, c *fuzzyCluster, n uint) *clusterAppli
 }
 
 func (ca *clusterApplier) apply(t *testing.T, c *fuzzyCluster, n uint) {
-	for true {
+	for {
 		select {
 		case <-ca.stopCh:
 			return

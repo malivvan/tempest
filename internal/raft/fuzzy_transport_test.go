@@ -17,7 +17,6 @@ import (
 type appendEntries struct {
 	source      string
 	target      ServerAddress
-	term        uint64
 	firstIndex  uint64
 	lastIndex   uint64
 	commitIndex uint64

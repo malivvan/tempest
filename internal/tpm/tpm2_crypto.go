@@ -1,3 +1,4 @@
+//lint:file-ignore SA1019 TPM2 key marshalling needs the raw big.Int fields of ecdsa keys.
 package tpm
 
 import (
