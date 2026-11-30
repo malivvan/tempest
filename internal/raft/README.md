@@ -342,7 +342,8 @@ contributing to the code.
    1. [Apply](#apply)
 3. [Threads](#threads)
 4. [Divergence from the Raft paper](#divergence-from-the-raft-paper)
-5. [Fuzzy testing framework](#fuzzy-testing-framework)
+5. [Membership changes](#membership-changes)
+6. [Fuzzy testing framework](#fuzzy-testing-framework)
 
 ## Terminology
 
@@ -664,6 +665,134 @@ shutdown][transleader-shutdown].
 [transleader-flag]: https://pkg.go.dev/github.com/malivvan/tempest/internal/raft#RequestVoteRequest.LeadershipTransfer
 [transleader-cli]: https://github.com/hashicorp/consul/issues/5405
 [transleader-shutdown]: https://github.com/hashicorp/consul/issues/5406
+
+## Membership changes
+
+This is the design note behind the configuration API: what a configuration is,
+which operations change it, and what that implies for the code. It is the reason
+the package tracks two configurations and writes every change through the log,
+instead of keeping a peer list in a separate file whose content could drift from
+the log and the snapshot.
+
+### Goals
+
+- Bring the implementation in line with the description in the Raft
+  dissertation.
+- Catch new servers up before granting them a vote, and allow permanent
+  non-voting members.
+- Eliminate the `peers.json` file, to avoid issues of consistency between it and
+  the log and snapshot.
+
+### Data model
+
+A *configuration* is a set of servers, where each server has an address and a
+mode that is either:
+
+- **Voter**: a server whose vote is counted in elections and whose match index is
+  used in advancing the leader's commit index.
+- **Nonvoter**: a server that receives log entries but is not considered for
+  elections or commitment purposes.
+- **Staging**: a server that acts like a nonvoter with one exception: once a
+  staging server receives enough log entries to catch up sufficiently to the
+  leader's log, the leader invokes a membership change to change the staging
+  server to a voter.
+
+All changes to the configuration are done by writing a new configuration to the
+log. The new configuration takes effect as soon as it is appended to the log, not
+when it is committed like a normal state-machine command. Per the dissertation,
+there can be at most one uncommitted configuration at a time: the next
+configuration may not be created until the prior one has been committed. It is
+not strictly necessary to follow those rules for nonvoter and staging servers,
+but treating all changes uniformly is simpler.
+
+Each server tracks two configurations:
+
+1. its *committed configuration*: the latest configuration in the log or snapshot
+   that has been committed, along with its index;
+2. its *latest configuration*: the latest configuration in the log or snapshot
+   (committed or not), along with its index.
+
+When no membership change is happening, the two are the same. The latest
+configuration is almost always the one used, except:
+
+- when followers truncate the suffix of their logs, where they may need to fall
+  back to the committed configuration;
+- when snapshotting, where the committed configuration is written to correspond
+  with the committed log prefix that is being snapshotted.
+
+### Application API
+
+- `AddVoter`: the server becomes staging unless it is already a voter.
+- `AddNonvoter`: the server becomes nonvoter unless it is staging or a voter.
+- `DemoteVoter`: the server becomes nonvoter unless it is absent.
+- `RemovePeer`: the server is removed from the configuration.
+- `GetConfiguration`: waits for the latest configuration to commit and returns
+  the committed one.
+
+The operations are not quite symmetric, but they capture the possible intent of
+the caller. For example, if the intent is to make sure a server does not have a
+vote, but the server is not part of the configuration at all, it probably should
+not be added as a nonvoting server.
+
+Each application-level operation is interpreted by the leader and, if it has an
+effect, causes the leader to write a new configuration entry to its log. Which
+particular application-level operation caused the entry need not be part of the
+log entry.
+
+This diagram shows the possible transitions:
+
+```text
++-----------------------------------------------------------------------------+
+|                                                                             |
+|                      Start ->  +--------+                                   |
+|            ,------<------------|        |                                   |
+|           /                    | absent |                                   |
+|          /       RemovePeer--> |        | <---RemovePeer                    |
+|         /            |         +--------+               \                   |
+|        /             |            |                      \                  |
+|   AddNonvoter        |         AddVoter                   \                 |
+|       |       ,->---' `--<-.      |                        \                |
+|       v      /              \     v                         \               |
+|  +----------+                +----------+                    +----------+   |
+|  |          | ---AddVoter--> |          | -log caught up --> |          |   |
+|  | nonvoter |                | staging  |                    |  voter   |   |
+|  |          | <-DemoteVoter- |          |                 ,- |          |   |
+|  +----------+         \      +----------+                /   +----------+   |
+|                        \                                /                   |
+|                         `--------------<---------------'                    |
+|                                                                             |
++-----------------------------------------------------------------------------+
+```
+
+### Code implications
+
+- There is no peer store to keep in sync: a `peers.json` file introduces the
+  possibility of getting out of sync with the log and the snapshot, and it is
+  hard to maintain atomically as the log changes. It is also not clear whether it
+  is meant to track the committed or the latest configuration.
+- Servers search their snapshot and log to find the committed configuration and
+  the latest configuration on startup.
+- Bootstrap initializes the log or snapshot with an application-provided
+  configuration entry rather than reading a peer list.
+- Snapshots store the index of their configuration along with the configuration
+  itself, which is useful in debug log messages.
+- Configuration change requests come in through their own channel, and one may
+  not proceed until the last has been committed.
+- Deciding when a log is sufficiently caught up can be refined later; an easy and
+  decent placeholder is to promote a staging server once it has reached 95% of
+  the leader's commit index.
+
+### Open questions
+
+The note ends with the questions it was circulated for, and they are still the
+right ones to ask of a change here:
+
+- Is this the direction the package should keep taking?
+- Is there anything here that should be left out?
+- Is there anything else that is forgotten?
+- What needs to be considered in terms of backwards compatibility?
+- What implication does it have on the current tests?
+- How should the small changes sprinkled all over the library be tested?
 
 ## Fuzzy testing framework
 
