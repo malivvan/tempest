@@ -29,6 +29,27 @@ const (
 type graphStorage struct {
 	store *Store
 	name  string
+	// values is the codec the graph encodes record properties with. The
+	// property index decodes them to know what to index, so it has to use the
+	// same codec the caller configured — not the package default.
+	values ValueCodec
+}
+
+// setValues is how NewStorage hands the graph's codec to a storage whose
+// indexes read record properties.
+func (g *graphStorage) setValues(values ValueCodec) {
+	if values != nil {
+		g.values = values
+	}
+}
+
+// valueCodec is the codec to decode properties with, defaulted for a storage
+// built without NewStorage (a test's hand-built one).
+func (g *graphStorage) valueCodec() ValueCodec {
+	if g.values != nil {
+		return g.values
+	}
+	return BincoValues{}
 }
 
 func (g *graphStorage) Read(ctx context.Context, fn func(Reader) error) error {
@@ -90,6 +111,10 @@ type buckets struct {
 	propIndexes *bolt.Bucket
 	propEntries *bolt.Bucket
 	propByID    *bolt.Bucket
+
+	// values is the codec the graph encodes record properties with, carried
+	// here because the index decodes them to know what to index.
+	values ValueCodec
 }
 
 func (g *graphStorage) buckets(tx *bolt.Tx, create bool) (*buckets, error) {
@@ -125,7 +150,7 @@ func (g *graphStorage) buckets(tx *bolt.Tx, create bool) (*buckets, error) {
 		return gb.Bucket([]byte(name))
 	}
 	if create {
-		out := &buckets{}
+		out := &buckets{values: g.valueCodec()}
 		for name, dst := range map[string]**bolt.Bucket{
 			nodesBucket:        &out.nodes,
 			nodeVersionsBucket: &out.nodeVersions,
@@ -147,6 +172,7 @@ func (g *graphStorage) buckets(tx *bolt.Tx, create bool) (*buckets, error) {
 		return out, nil
 	}
 	return &buckets{
+		values:       g.valueCodec(),
 		nodes:        get(nodesBucket),
 		nodeVersions: get(nodeVersionsBucket),
 		edges:        get(edgesBucket),

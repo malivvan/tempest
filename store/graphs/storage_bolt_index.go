@@ -335,7 +335,11 @@ func (w *writer) syncPropertyIndexes(kind, id string, properties []byte) error {
 	if len(properties) == 0 {
 		return nil
 	}
-	props, err := BincoValues{}.Decode(properties)
+	codec := w.b.values
+	if codec == nil {
+		codec = BincoValues{}
+	}
+	props, err := codec.Decode(properties)
 	if err != nil {
 		return fmt.Errorf("graphs: property index: %w", err)
 	}

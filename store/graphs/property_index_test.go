@@ -2,6 +2,7 @@ package graphs_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sort"
 	"testing"
@@ -325,4 +326,52 @@ func TestListValuesAreIndexedPerElement(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{want}, idsOf(found), "alias %q", name)
 	}
+}
+
+// jsonValues is a value codec that is not the package default: the index has to
+// decode record properties with the graph's own codec, not with binco.
+type jsonValues struct{}
+
+func (jsonValues) Encode(properties map[string]any) ([]byte, error) {
+	if len(properties) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(properties)
+}
+
+func (jsonValues) Decode(blob []byte) (map[string]any, error) {
+	if len(blob) == 0 {
+		return nil, nil
+	}
+	var out map[string]any
+	if err := json.Unmarshal(blob, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// TestPropertyIndexUsesTheGraphsValueCodec pins the hand-off between a graph and
+// its storage: the property index decodes record properties, so it must use the
+// codec the graph encodes them with. A graph with any other codec used to fail
+// every write with "property index: wrong format".
+func TestPropertyIndexUsesTheGraphsValueCodec(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openDirect(t, graphs.Config{})
+	g, err := store.Open("custom-codec", graphs.WithValues(jsonValues{}))
+	require.NoError(t, err)
+
+	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "a", Type: "person",
+		Properties: map[string]any{"city": "berlin"}}))
+	// The declaration backfills over records written before it existed.
+	require.NoError(t, g.CreatePropertyIndex(ctx, graphs.PropertyIndex{Key: "city", Kind: graphs.IndexNode}))
+	found, err := g.FindNodesByProperty(ctx, "city", "berlin", graphs.FindOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a"}, idsOf(found))
+
+	// And a later write is indexed through the same codec.
+	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "b", Type: "person",
+		Properties: map[string]any{"city": "berlin"}}))
+	found, err = g.FindNodesByProperty(ctx, "city", "berlin", graphs.FindOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a", "b"}, idsOf(found))
 }

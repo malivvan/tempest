@@ -293,6 +293,12 @@ func NewStorage(storage Storage, opts ...Option) *Graph {
 	for _, opt := range opts {
 		opt(g)
 	}
+	// The storage's property indexes decode record properties, so they must use
+	// the codec this graph encodes them with. A storage built elsewhere keeps
+	// the default; this is the one hand-off.
+	if aware, ok := storage.(interface{ setValues(ValueCodec) }); ok {
+		aware.setValues(g.values)
+	}
 	return g
 }
 
