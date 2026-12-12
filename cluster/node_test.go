@@ -400,3 +400,59 @@ func TestApplyErrorsAreStructured(t *testing.T) {
 		require.Equal(t, 1, count)
 	})
 }
+
+// TestRestoreKeepsTheHandedOutStoreReadable pins why a follower mid-snapshot used
+// to answer "not found" or "file does not exist": restoreStore closed the store
+// it replaced while a caller was still reading the handle it had been handed.
+// The replaced store is retired for one generation instead, so a read that
+// started before the install finishes on the store it took.
+func TestRestoreKeepsTheHandedOutStoreReadable(t *testing.T) {
+	ctx := context.Background()
+	nodes := startCluster(t, 1)
+	defer closeAll(nodes...)
+	node := nodes[0]
+
+	require.NoError(t, node.Record().Save(ctx, &testUser{ID: "u1", Name: "before"}))
+	waitApplied(t, node, nodes...)
+
+	// Taken the way a tool call takes it: fetch the handle, then read.
+	before := node.Store()
+	require.NotNil(t, before)
+
+	data, err := node.serializeStore()
+	require.NoError(t, err)
+	require.NoError(t, node.restoreStore(data))
+
+	// The handle captured before the install still answers.
+	var got testUser
+	require.NoError(t, before.Record().One(ctx, "ID", "u1", &got))
+	require.Equal(t, "before", got.Name)
+
+	// The current store is the restored one, and it answers too.
+	current := node.Store()
+	require.NotNil(t, current)
+	require.NotSame(t, before, current, "the swap did not replace the store")
+	var restored testUser
+	require.NoError(t, current.Record().One(ctx, "ID", "u1", &restored))
+	require.Equal(t, "before", restored.Name)
+}
+
+// A snapshot that cannot be opened leaves the node exactly as it was: the load
+// is staged before the live store is touched.
+func TestAFailedRestoreLeavesTheStoreAlone(t *testing.T) {
+	ctx := context.Background()
+	nodes := startCluster(t, 1)
+	defer closeAll(nodes...)
+	node := nodes[0]
+
+	require.NoError(t, node.Record().Save(ctx, &testUser{ID: "u2", Name: "kept"}))
+	waitApplied(t, node, nodes...)
+	before := node.Store()
+
+	require.Error(t, node.restoreStore([]byte("not a tempest store")))
+
+	require.Same(t, before, node.Store(), "a failed restore swapped the store")
+	var got testUser
+	require.NoError(t, node.Store().Record().One(ctx, "ID", "u2", &got))
+	require.Equal(t, "kept", got.Name)
+}

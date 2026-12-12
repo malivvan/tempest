@@ -38,8 +38,13 @@ type Node struct {
 	// mutated.
 	obs metrics.Observer
 
-	mu     sync.RWMutex
-	store  *tempest.Store
+	mu    sync.RWMutex
+	store *tempest.Store
+	// prev is the store this one replaced (a snapshot install). It stays open
+	// until the next swap or Close, so a reader that took Store() just before a
+	// restore finishes its read on the handle it was handed instead of finding
+	// it closed underneath. Exactly one generation is retained.
+	prev   *tempest.Store
 	closed bool
 }
 
@@ -224,11 +229,18 @@ func (n *Node) Close() error {
 	// Close the tempest store (flushing vec) last, after raft is stopped.
 	n.mu.Lock()
 	st := n.store
+	retired := n.prev
 	n.store = nil
+	n.prev = nil
 	n.mu.Unlock()
 	if st != nil {
 		if err := st.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("close tempest store: %w", err))
+		}
+	}
+	if retired != nil {
+		if err := retired.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close retired tempest store: %w", err))
 		}
 	}
 	return errors.Join(errs...)
@@ -386,47 +398,46 @@ func (n *Node) serializeStore() ([]byte, error) {
 }
 
 // restoreStore atomically replaces the tempest store with the snapshot
-// contents and reopens it, rebuilding the in-memory caches from disk.
+// contents.
+//
+// The replacement is opened *before* the live store is touched, so a snapshot
+// that cannot be opened leaves the node exactly as it was. The swap itself never
+// publishes a nil store and never closes the handle it replaces while callers may
+// still be reading it: the replaced store is retained as the previous generation
+// and closed on the next swap or on Close. A reader that took Store() a moment
+// before an install therefore finishes on the store it was handed instead of
+// reading a closed handle — which is what a follower mid-snapshot saw as "not
+// found" or "file does not exist".
 func (n *Node) restoreStore(data []byte) error {
-	// Stage the snapshot first: a failed write leaves the running store alone.
 	tmp := n.cfg.StorePath + ".restore"
 	if err := os.WriteFile(tmp, data, n.cfg.storeMode()); err != nil {
 		return fmt.Errorf("cluster: write restored store: %w", err)
 	}
 
-	n.mu.Lock()
-	st := n.store
-	n.store = nil
-	n.mu.Unlock()
-	if st != nil {
-		_ = st.Close()
-	}
-
-	// The handle is gone from here on, so every failure path reopens the file
-	// at StorePath instead of leaving the node with no store at all.
-	failed := func(err error) error {
-		reopened, rerr := tempest.Open(context.Background(), n.cfg.StorePath, n.cfg.storeMode(), n.cfg.StoreOpts)
-		if rerr != nil {
-			return fmt.Errorf("%w (reopen: %v)", err, rerr)
-		}
-		n.mu.Lock()
-		n.store = reopened
-		n.mu.Unlock()
-		return err
-	}
-
-	if err := os.Rename(tmp, n.cfg.StorePath); err != nil {
-		_ = os.Remove(tmp)
-		return failed(fmt.Errorf("cluster: replace store: %w", err))
-	}
-
-	newStore, err := tempest.Open(context.Background(), n.cfg.StorePath, n.cfg.storeMode(), n.cfg.StoreOpts)
+	// Stage the snapshot as its own file and open it there: opening on the live
+	// path would mean closing the live store first, which is the window this
+	// avoids.
+	restored, err := tempest.Open(context.Background(), tmp, n.cfg.storeMode(), n.cfg.StoreOpts)
 	if err != nil {
-		return failed(fmt.Errorf("cluster: reopen restored store: %w", err))
+		_ = os.Remove(tmp)
+		return fmt.Errorf("cluster: open restored store: %w", err)
+	}
+	// The handle keeps the inode; the rename decides what the next open reads.
+	if err := os.Rename(tmp, n.cfg.StorePath); err != nil {
+		_ = restored.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("cluster: replace store: %w", err)
 	}
 
 	n.mu.Lock()
-	n.store = newStore
+	previous := n.store
+	retired := n.prev
+	n.store = restored
+	n.prev = previous
 	n.mu.Unlock()
+
+	if retired != nil {
+		_ = retired.Close()
+	}
 	return nil
 }
