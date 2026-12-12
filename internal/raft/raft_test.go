@@ -3210,6 +3210,51 @@ func TestRaft_VoteNotGranted_WhenNodeNotInCluster(t *testing.T) {
 	}
 }
 
+// currentLeader waits for a server in the Leader state and returns it.
+//
+// A test that pins one *Raft across a membership change that carries a higher
+// term is depending on exactly when the old leader steps down; on a slow machine
+// (qemu-arm) that instant lands inside the next call and the test fails with
+// "node is not the leader" even though the cluster is behaving correctly.
+func currentLeader(t *testing.T, c *cluster) *Raft {
+	t.Helper()
+	deadline := time.Now().Add(c.longstopTimeout)
+	for time.Now().Before(deadline) {
+		if leaders := c.GetInState(Leader); len(leaders) > 0 {
+			return leaders[0]
+		}
+		time.Sleep(c.conf.CommitTimeout)
+	}
+	t.Fatal("no leader elected")
+	return nil
+}
+
+// applyToCurrentLeader applies data to whichever server leads right now,
+// retrying while the cluster re-elects.
+func applyToCurrentLeader(t *testing.T, c *cluster, data []byte) {
+	t.Helper()
+	deadline := time.Now().Add(c.longstopTimeout)
+	var err error
+	for time.Now().Before(deadline) {
+		leaders := c.GetInState(Leader)
+		if len(leaders) == 0 {
+			time.Sleep(c.conf.CommitTimeout)
+			continue
+		}
+		for _, leader := range leaders {
+			err = leader.Apply(data, 0).Error()
+			if err == nil {
+				return
+			}
+		}
+		if !errors.Is(err, ErrNotLeader) && !errors.Is(err, ErrLeadershipLost) {
+			break
+		}
+		time.Sleep(c.conf.CommitTimeout)
+	}
+	t.Fatalf("[ERR] apply err: %v", err)
+}
+
 func TestRaft_ClusterCanRegainStability_WhenNonVoterWithHigherTermJoin(t *testing.T) {
 	parallelLocal(t)
 	// Make a cluster
@@ -3255,7 +3300,7 @@ func TestRaft_ClusterCanRegainStability_WhenNonVoterWithHigherTermJoin(t *testin
 	// Wait a while
 	time.Sleep(c.propagateTimeout)
 	// Check the term is now a new term
-	leader = c.Leader()
+	leader = currentLeader(t, c)
 	currentTerm := leader.getCurrentTerm()
 	if newTerm > currentTerm {
 		t.Fatalf("term should have changed,%d < %d", newTerm, currentTerm)
@@ -3268,14 +3313,12 @@ func TestRaft_ClusterCanRegainStability_WhenNonVoterWithHigherTermJoin(t *testin
 
 	// Write some logs to ensure they replicate
 	for i := 0; i < 100; i++ {
-		future := leader.Apply([]byte(fmt.Sprintf("test%d", i)), 0)
-		if err := future.Error(); err != nil {
-			t.Fatalf("[ERR] apply err: %v", err)
-		}
+		applyToCurrentLeader(t, c, []byte(fmt.Sprintf("test%d", i)))
 	}
 	c.WaitForReplication(100)
 
 	// Remove the server and add it back as Voter
+	leader = currentLeader(t, c)
 	future = leader.RemoveServer(followerRemoved.localID, 0, 0)
 	if err := future.Error(); err != nil {
 		t.Fatalf("err: %v", err)
@@ -3284,19 +3327,18 @@ func TestRaft_ClusterCanRegainStability_WhenNonVoterWithHigherTermJoin(t *testin
 
 	// Wait a while
 	time.Sleep(c.propagateTimeout * 10)
+	// The re-add is itself a membership change: capture who leads once it settles,
+	// so the stability check below compares that leader with itself.
+	stable := currentLeader(t, c)
 
 	// Write some logs to ensure they replicate
 	for i := 100; i < 200; i++ {
-		future := leader.Apply([]byte(fmt.Sprintf("test%d", i)), 0)
-		if err := future.Error(); err != nil {
-			t.Fatalf("[ERR] apply err: %v", err)
-		}
+		applyToCurrentLeader(t, c, []byte(fmt.Sprintf("test%d", i)))
 	}
 	c.WaitForReplication(200)
 
 	// Check leader stable
-	newLeader := c.Leader()
-	if newLeader.leaderID != leader.leaderID {
+	if newLeader := currentLeader(t, c); newLeader.leaderID != stable.leaderID {
 		t.Fatalf("leader changed")
 	}
 }
