@@ -145,6 +145,101 @@ func (g *Graph) RangeNodesByProperty(ctx context.Context, key string, min, max a
 	return g.scanNodesByProperty(ctx, key, from, to, opts.Limit)
 }
 
+// presenceUpper bounds an encoded property value from above. Index values are
+// short byte strings, so an empty lower bound and an all-0xff upper bound cover
+// every one of them; LookupPropertyIndex compares with bytes.Compare, so nil
+// bounds would exclude everything instead of matching everything.
+var presenceUpper = bytes.Repeat([]byte{0xff}, 64)
+
+// NodesWithProperty returns the live nodes that carry key at all, whatever its
+// value: the presence read behind a `Has` filter, and the reason the alias lookup
+// no longer has to scan the graph. A declared index answers it; without one the
+// graph falls back to a scan.
+func (g *Graph) NodesWithProperty(ctx context.Context, key string, opts FindOptions) ([]*Node, error) {
+	if key == "" {
+		return nil, fmt.Errorf("%w: a property key is required", ErrInvalidRequest)
+	}
+	if ids, indexed, err := g.indexIDs(ctx, IndexNode, key, []byte{}, presenceUpper, opts.Limit); err != nil {
+		return nil, err
+	} else if indexed {
+		return g.nodesByID(ctx, ids)
+	}
+	nodes, err := g.GetAllNodes(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Node, 0, len(nodes))
+	for _, n := range nodes {
+		if n == nil {
+			continue
+		}
+		if _, ok := n.Properties[key]; !ok {
+			continue
+		}
+		out = append(out, n)
+		if opts.Limit > 0 && len(out) >= opts.Limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+// EdgesWithProperty mirrors NodesWithProperty over edges.
+func (g *Graph) EdgesWithProperty(ctx context.Context, key string, opts FindOptions) ([]*Edge, error) {
+	if key == "" {
+		return nil, fmt.Errorf("%w: a property key is required", ErrInvalidRequest)
+	}
+	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, []byte{}, presenceUpper, opts.Limit); err != nil {
+		return nil, err
+	} else if indexed {
+		return g.edgesByID(ctx, ids)
+	}
+	edges, err := g.GetAllEdges(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Edge, 0, len(edges))
+	for _, e := range edges {
+		if e == nil {
+			continue
+		}
+		if _, ok := e.Properties[key]; !ok {
+			continue
+		}
+		out = append(out, e)
+		if opts.Limit > 0 && len(out) >= opts.Limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+// edgesByID loads the live edges for ids, skipping ids that are gone.
+func (g *Graph) edgesByID(ctx context.Context, ids []string) ([]*Edge, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	out := make([]*Edge, 0, len(ids))
+	err := g.read(ctx, func(r Reader) error {
+		for _, id := range ids {
+			rec, err := r.Edge(ctx, id)
+			if errors.Is(err, ErrRecordNotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			edge, err := g.edgeFromRecord(rec)
+			if err != nil {
+				return err
+			}
+			out = append(out, edge)
+		}
+		return nil
+	})
+	return out, err
+}
+
 // propertyIndexer is the optional Storage capability that holds property
 // indexes. A storage without it reports ErrIndexUnsupported.
 type propertyIndexer interface {

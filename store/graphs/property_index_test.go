@@ -212,3 +212,38 @@ func TestPropertyIndexRequestValidation(t *testing.T) {
 	_, err = g.RangeNodesByProperty(ctx, "k", 10, 1, graphs.FindOptions{})
 	require.True(t, errors.Is(err, graphs.ErrInvalidRequest))
 }
+
+// TestNodesWithPropertyMatchesScan pins the presence read against the scan it
+// replaces: a node that carries the key at all is returned, whatever its value,
+// and the answer does not change once an index answers it.
+func TestNodesWithPropertyMatchesScan(t *testing.T) {
+	store, db := openDirect(t, graphs.Config{})
+	defer func() { _ = db.Close() }()
+	g, err := store.Open("presence")
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	write := func(id string, props map[string]any) {
+		t.Helper()
+		require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: id, Type: "person", Properties: props}))
+	}
+	write("a", map[string]any{"aliases": "Ada", "other": "x"})
+	write("b", map[string]any{"aliases": "Ben"})
+	write("c", map[string]any{"other": "y"}) // carries no aliases at all
+
+	// No index declared: the answer comes from the scan.
+	scanned, err := g.NodesWithProperty(ctx, "aliases", graphs.FindOptions{})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"a", "b"}, idsOf(scanned))
+
+	// Declaring the index must not change the answer.
+	require.NoError(t, g.CreatePropertyIndex(ctx, graphs.PropertyIndex{Key: "aliases", Kind: graphs.IndexNode}))
+	indexed, err := g.NodesWithProperty(ctx, "aliases", graphs.FindOptions{})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"a", "b"}, idsOf(indexed))
+
+	// A key nothing carries answers nothing.
+	missing, err := g.NodesWithProperty(ctx, "missing", graphs.FindOptions{})
+	require.NoError(t, err)
+	require.Empty(t, missing)
+}
