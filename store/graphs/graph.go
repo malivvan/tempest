@@ -584,6 +584,87 @@ func (g *Graph) GetEdges(ctx context.Context, nodeID, direction string) ([]*Edge
 	return edges, nil
 }
 
+// GetEdgesLimit returns at most limit of the live edges touching nodeID, in id
+// order: the first limit edges GetEdges would return. limit <= 0 returns every
+// edge, exactly as GetEdges does.
+//
+// With the endpoint index built the bound is real: only the chosen edge
+// records are decoded, so a hub's adjacency read costs the limit rather than
+// the degree. Without the index, and for an as-of read (which consults the
+// version history), the answer is GetEdges truncated to limit — the output is
+// bounded, the work is not, and the order is whatever that read returns.
+//
+// A stale index entry never answers the call: the read falls back to the
+// records for that call, so a disagreeing index is repaired by the next write
+// rather than by a wrong page.
+func (g *Graph) GetEdgesLimit(ctx context.Context, nodeID, direction string, limit int) ([]*Edge, error) {
+	if nodeID == "" {
+		return nil, fmt.Errorf("%w: node id is required", ErrInvalidRequest)
+	}
+	if direction == "" {
+		direction = "out"
+	}
+	if limit <= 0 {
+		return g.GetEdges(ctx, nodeID, direction)
+	}
+	ix, ok := g.storage.(adjacencyIndexer)
+	if !ok || ReadOptionsFrom(ctx).IsAsOf() {
+		return g.truncatedEdges(ctx, nodeID, direction, limit)
+	}
+	ids, err := ix.EdgeIDsTouching(ctx, nodeID, direction)
+	if errors.Is(err, errEdgeIndexAbsent) {
+		return g.truncatedEdges(ctx, nodeID, direction, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+	out := make([]*Edge, 0, len(ids))
+	err = g.read(ctx, func(r Reader) error {
+		out = out[:0]
+		for _, id := range ids {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			record, err := r.Edge(ctx, id)
+			if errors.Is(err, ErrRecordNotFound) {
+				return errEdgeIndexAbsent
+			}
+			if err != nil {
+				return err
+			}
+			edge, err := g.edgeFromRecord(record)
+			if err != nil {
+				return err
+			}
+			out = append(out, edge)
+		}
+		return nil
+	})
+	if errors.Is(err, errEdgeIndexAbsent) {
+		return g.truncatedEdges(ctx, nodeID, direction, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// truncatedEdges is the unbounded adjacency read cut to limit, for a storage
+// without the endpoint-index capability and for an as-of read.
+func (g *Graph) truncatedEdges(ctx context.Context, nodeID, direction string, limit int) ([]*Edge, error) {
+	edges, err := g.GetEdges(ctx, nodeID, direction)
+	if err != nil {
+		return nil, err
+	}
+	if len(edges) > limit {
+		edges = edges[:limit]
+	}
+	return edges, nil
+}
+
 // DeleteEdge retracts the live edge.
 func (g *Graph) DeleteEdge(ctx context.Context, edgeID string) error {
 	if edgeID == "" {

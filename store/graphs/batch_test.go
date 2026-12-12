@@ -9,21 +9,45 @@ import (
 
 // countingStorage wraps a graph storage and counts the transactions a read
 // takes. It is how the batch tests prove "one read" rather than "one read per
-// id" without reaching into the store's internals.
+// id" without reaching into the store's internals, and how the bounded-read
+// test counts the edge records a page decodes.
 type countingStorage struct {
 	Storage
-	reads  int
-	writes int
+	reads       int
+	writes      int
+	edgeDecodes int
 }
 
 func (c *countingStorage) Read(ctx context.Context, fn func(Reader) error) error {
 	c.reads++
-	return c.Storage.Read(ctx, fn)
+	return c.Storage.Read(ctx, func(r Reader) error {
+		return fn(&countingReader{Reader: r, owner: c})
+	})
 }
 
 func (c *countingStorage) Write(ctx context.Context, fn func(Writer) error) error {
 	c.writes++
 	return c.Storage.Write(ctx, fn)
+}
+
+// EdgeIDsTouching forwards the optional adjacency capability, so a counted
+// graph answers the bounded read exactly as the wrapped storage does.
+func (c *countingStorage) EdgeIDsTouching(ctx context.Context, nodeID, direction string) ([]string, error) {
+	if ix, ok := c.Storage.(adjacencyIndexer); ok {
+		return ix.EdgeIDsTouching(ctx, nodeID, direction)
+	}
+	return nil, errEdgeIndexAbsent
+}
+
+// countingReader counts the single-edge decodes a read performs.
+type countingReader struct {
+	Reader
+	owner *countingStorage
+}
+
+func (r *countingReader) Edge(ctx context.Context, id string) (*EdgeRecord, error) {
+	r.owner.edgeDecodes++
+	return r.Reader.Edge(ctx, id)
 }
 
 // countedGraph opens a second graph over the same storage so reads go through

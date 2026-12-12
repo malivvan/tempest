@@ -15,6 +15,7 @@ package graphs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"sort"
 
 	bolt "go.etcd.io/bbolt"
@@ -91,17 +92,15 @@ func edgeIndexReady(b *buckets) bool {
 func (r *reader) edgeIDsTouching(nodeID string) ([]string, error) {
 	ids := make([]string, 0, 8)
 	seen := make(map[string]struct{})
-	prefix := []byte(nodeID + "\x00")
-	for _, b := range []*bolt.Bucket{r.b.edgeFrom, r.b.edgeTo} {
-		if b == nil {
-			continue
+	for _, side := range []string{"out", "in"} {
+		sideIDs, indexed, err := r.edgeIDsTouchingSide(nodeID, side)
+		if err != nil {
+			return nil, err
 		}
-		c := b.Cursor()
-		for k, _ := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, _ = c.Next() {
-			if err := r.ctx.Err(); err != nil {
-				return nil, err
-			}
-			id := string(k[len(prefix):])
+		if !indexed {
+			return nil, nil
+		}
+		for _, id := range sideIDs {
 			if _, ok := seen[id]; ok {
 				continue
 			}
@@ -113,6 +112,85 @@ func (r *reader) edgeIDsTouching(nodeID string) ([]string, error) {
 	// Sorting keeps the reader's contract: edges come back in id order.
 	sort.Strings(ids)
 	return ids, nil
+}
+
+// edgeIDsTouchingSide lists the live edge ids on one side of nodeID, through the
+// index, in id order. indexed is false when the endpoint index has not been
+// built, which is the caller's signal to answer from the records instead.
+// Cancellation is checked per index entry, the same cadence as every other
+// record walk (PERF F4).
+func (r *reader) edgeIDsTouchingSide(nodeID, side string) (ids []string, indexed bool, err error) {
+	if !edgeIndexReady(r.b) {
+		return nil, false, nil
+	}
+	bucket := r.b.edgeFrom
+	if side == "in" {
+		bucket = r.b.edgeTo
+	}
+	if bucket == nil {
+		return nil, false, nil
+	}
+	prefix := []byte(nodeID + "\x00")
+	c := bucket.Cursor()
+	for k, _ := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, _ = c.Next() {
+		if err := r.ctx.Err(); err != nil {
+			return nil, true, err
+		}
+		ids = append(ids, string(k[len(prefix):]))
+	}
+	sort.Strings(ids)
+	return ids, true, nil
+}
+
+// errEdgeIndexAbsent says the endpoint index is not built, so a bounded
+// adjacency read must answer from the records.
+var errEdgeIndexAbsent = errors.New("graphs: the edge endpoint index is not built")
+
+// adjacencyIndexer is the optional Storage capability that lists a node's
+// incident edge ids without decoding the records. A bounded adjacency read
+// needs it to cost the bound rather than the degree; a storage without it (or a
+// graph whose index is not built) answers by reading the adjacency and
+// truncating.
+type adjacencyIndexer interface {
+	EdgeIDsTouching(ctx context.Context, nodeID, direction string) ([]string, error)
+}
+
+// EdgeIDsTouching lists the live edge ids incident to nodeID for direction, in
+// id order, without decoding an edge record. It reports errEdgeIndexAbsent when
+// the endpoint index has not been built. It runs in one read transaction and
+// checks the caller's context per index entry, like every other record walk.
+func (g *graphStorage) EdgeIDsTouching(ctx context.Context, nodeID, direction string) ([]string, error) {
+	var out []string
+	seen := make(map[string]struct{})
+	err := g.store.view(ctx, func(tx *bolt.Tx) error {
+		b, err := g.buckets(tx, false)
+		if err != nil {
+			return err
+		}
+		r := &reader{store: g.store, b: b, ctx: ctx}
+		for _, side := range edgeSides(direction) {
+			ids, indexed, err := r.edgeIDsTouchingSide(nodeID, side)
+			if err != nil {
+				return err
+			}
+			if !indexed {
+				return errEdgeIndexAbsent
+			}
+			for _, id := range ids {
+				if _, dup := seen[id]; dup {
+					continue
+				}
+				seen[id] = struct{}{}
+				out = append(out, id)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // ensureEdgeEndpointIndex builds the index once, when the graph has live edges
