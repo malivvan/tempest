@@ -233,6 +233,12 @@ func newTestLoggerWithPrefix(tb testing.TB, prefix string) Logger {
 	})
 }
 
+// shutdownTimeout is the least time Close allows a whole cluster to stop. It is
+// larger than longstopTimeout because a teardown is not a liveness check: it
+// stops every raft instance and flushes every store, which is slow on emulated
+// platforms (CI runs the suite under qemu for arm, arm64 and riscv64).
+const shutdownTimeout = 60 * time.Second
+
 type cluster struct {
 	dirs             []string
 	stores           []*MemStore
@@ -313,8 +319,19 @@ func (c *cluster) Close() {
 		futures = append(futures, r.Shutdown())
 	}
 
-	// Wait for shutdown
-	limit := time.AfterFunc(c.longstopTimeout, func() {
+	// Wait for shutdown.
+	//
+	// The bound is its own, and deliberately generous: longstopTimeout measures
+	// live-cluster expectations from a fixed set of timeouts, while this waits for
+	// a one-shot teardown that flushes every node's store. Under an emulated
+	// platform (qemu-riscv64) a three-node teardown costs several times what it
+	// does natively, and the old 5s bound panicked on a cluster that was emptying
+	// correctly. A real hang still panics, just later.
+	timeout := c.longstopTimeout
+	if timeout < shutdownTimeout {
+		timeout = shutdownTimeout
+	}
+	limit := time.AfterFunc(timeout, func() {
 		// We can't FailNowf here, and c.Failf won't do anything if we
 		// hang, so panic.
 		panic("timed out waiting for shutdown")
