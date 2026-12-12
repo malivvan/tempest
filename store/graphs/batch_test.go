@@ -16,6 +16,7 @@ type countingStorage struct {
 	reads       int
 	writes      int
 	edgeDecodes int
+	nodeDecodes int
 }
 
 func (c *countingStorage) Read(ctx context.Context, fn func(Reader) error) error {
@@ -39,6 +40,44 @@ func (c *countingStorage) EdgeIDsTouching(ctx context.Context, nodeID, direction
 	return nil, errEdgeIndexAbsent
 }
 
+// The property-index capability is forwarded too, so the counted graph reads
+// through the index exactly as the wrapped storage does.
+
+func (c *countingStorage) CreatePropertyIndex(ctx context.Context, spec PropertyIndex) error {
+	if ix, ok := c.Storage.(propertyIndexer); ok {
+		return ix.CreatePropertyIndex(ctx, spec)
+	}
+	return ErrIndexUnsupported
+}
+
+func (c *countingStorage) DropPropertyIndex(ctx context.Context, kind, key string) error {
+	if ix, ok := c.Storage.(propertyIndexer); ok {
+		return ix.DropPropertyIndex(ctx, kind, key)
+	}
+	return ErrIndexUnsupported
+}
+
+func (c *countingStorage) PropertyIndexes(ctx context.Context) ([]PropertyIndex, error) {
+	if ix, ok := c.Storage.(propertyIndexer); ok {
+		return ix.PropertyIndexes(ctx)
+	}
+	return nil, ErrIndexUnsupported
+}
+
+func (c *countingStorage) LookupPropertyIndex(ctx context.Context, kind, key string, from, to []byte, limit int) ([]string, error) {
+	if ix, ok := c.Storage.(propertyIndexer); ok {
+		return ix.LookupPropertyIndex(ctx, kind, key, from, to, limit)
+	}
+	return nil, ErrIndexUnsupported
+}
+
+func (c *countingStorage) HasPropertyIndex(ctx context.Context, kind, key string) (bool, error) {
+	if ix, ok := c.Storage.(propertyIndexer); ok {
+		return ix.HasPropertyIndex(ctx, kind, key)
+	}
+	return false, ErrIndexUnsupported
+}
+
 // countingReader counts the single-edge decodes a read performs.
 type countingReader struct {
 	Reader
@@ -48,6 +87,11 @@ type countingReader struct {
 func (r *countingReader) Edge(ctx context.Context, id string) (*EdgeRecord, error) {
 	r.owner.edgeDecodes++
 	return r.Reader.Edge(ctx, id)
+}
+
+func (r *countingReader) Node(ctx context.Context, id string) (*NodeRecord, error) {
+	r.owner.nodeDecodes++
+	return r.Reader.Node(ctx, id)
 }
 
 // countedGraph opens a second graph over the same storage so reads go through

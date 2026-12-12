@@ -45,8 +45,17 @@ type PropertyIndex struct {
 
 // FindOptions narrows an index-backed lookup.
 type FindOptions struct {
-	// Limit stops the lookup after that many ids; zero means no limit.
+	// Limit is the page size; zero means no limit.
 	Limit int
+	// Skip drops that many matches before Limit applies. It is a page offset,
+	// not a filter: the matches are the same set, positioned later.
+	Skip int
+	// Reverse walks the matches descending, which is how a range read answers
+	// "the newest N" from an ordered index. A descending walk cannot early-stop,
+	// so it reads the range's ids and decodes only the requested page. The
+	// presence reads (NodesWithProperty, EdgesWithProperty) ignore Skip and
+	// Reverse.
+	Reverse bool
 }
 
 // normalize validates an index declaration and fills the default kind.
@@ -114,12 +123,12 @@ func (g *Graph) FindNodesByProperty(ctx context.Context, key string, value any, 
 	if !ok {
 		return nil, fmt.Errorf("%w: %T is not an indexable property value", ErrInvalidRequest, value)
 	}
-	if ids, indexed, err := g.indexIDs(ctx, IndexNode, key, encoded, encoded, opts.Limit); err != nil {
+	if ids, indexed, err := g.indexIDs(ctx, IndexNode, key, encoded, encoded, opts); err != nil {
 		return nil, err
 	} else if indexed {
 		return g.nodesByID(ctx, ids)
 	}
-	return g.scanNodesByProperty(ctx, key, encoded, encoded, opts.Limit)
+	return g.scanNodesByProperty(ctx, key, encoded, encoded, opts)
 }
 
 // RangeNodesByProperty returns the live nodes whose property lies between min
@@ -137,12 +146,12 @@ func (g *Graph) RangeNodesByProperty(ctx context.Context, key string, min, max a
 	if bytes.Compare(from, to) > 0 {
 		return nil, fmt.Errorf("%w: range minimum is greater than its maximum", ErrInvalidRequest)
 	}
-	if ids, indexed, err := g.indexIDs(ctx, IndexNode, key, from, to, opts.Limit); err != nil {
+	if ids, indexed, err := g.indexIDs(ctx, IndexNode, key, from, to, opts); err != nil {
 		return nil, err
 	} else if indexed {
 		return g.nodesByID(ctx, ids)
 	}
-	return g.scanNodesByProperty(ctx, key, from, to, opts.Limit)
+	return g.scanNodesByProperty(ctx, key, from, to, opts)
 }
 
 // FindEdgesByProperty returns the live edges whose property equals value. A
@@ -155,12 +164,12 @@ func (g *Graph) FindEdgesByProperty(ctx context.Context, key string, value any, 
 	if !ok {
 		return nil, fmt.Errorf("%w: %T is not an indexable property value", ErrInvalidRequest, value)
 	}
-	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, encoded, encoded, opts.Limit); err != nil {
+	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, encoded, encoded, opts); err != nil {
 		return nil, err
 	} else if indexed {
 		return g.edgesByID(ctx, ids)
 	}
-	return g.scanEdgesByProperty(ctx, key, encoded, encoded, opts.Limit)
+	return g.scanEdgesByProperty(ctx, key, encoded, encoded, opts)
 }
 
 // RangeEdgesByProperty returns the live edges whose property lies between min
@@ -178,12 +187,12 @@ func (g *Graph) RangeEdgesByProperty(ctx context.Context, key string, min, max a
 	if bytes.Compare(from, to) > 0 {
 		return nil, fmt.Errorf("%w: range minimum is greater than its maximum", ErrInvalidRequest)
 	}
-	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, from, to, opts.Limit); err != nil {
+	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, from, to, opts); err != nil {
 		return nil, err
 	} else if indexed {
 		return g.edgesByID(ctx, ids)
 	}
-	return g.scanEdgesByProperty(ctx, key, from, to, opts.Limit)
+	return g.scanEdgesByProperty(ctx, key, from, to, opts)
 }
 
 // presenceUpper bounds an encoded property value from above. Index values are
@@ -200,7 +209,9 @@ func (g *Graph) NodesWithProperty(ctx context.Context, key string, opts FindOpti
 	if key == "" {
 		return nil, fmt.Errorf("%w: a property key is required", ErrInvalidRequest)
 	}
-	if ids, indexed, err := g.indexIDs(ctx, IndexNode, key, []byte{}, presenceUpper, opts.Limit); err != nil {
+	// Presence is "carries the key at all": Skip and Reverse are not part of
+	// that question, so the read honours Limit only.
+	if ids, indexed, err := g.indexIDs(ctx, IndexNode, key, []byte{}, presenceUpper, FindOptions{Limit: opts.Limit}); err != nil {
 		return nil, err
 	} else if indexed {
 		return g.nodesByID(ctx, ids)
@@ -230,7 +241,7 @@ func (g *Graph) EdgesWithProperty(ctx context.Context, key string, opts FindOpti
 	if key == "" {
 		return nil, fmt.Errorf("%w: a property key is required", ErrInvalidRequest)
 	}
-	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, []byte{}, presenceUpper, opts.Limit); err != nil {
+	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, []byte{}, presenceUpper, FindOptions{Limit: opts.Limit}); err != nil {
 		return nil, err
 	} else if indexed {
 		return g.edgesByID(ctx, ids)
@@ -293,7 +304,7 @@ type propertyIndexer interface {
 
 // indexIDs answers a lookup through the index. indexed reports whether a
 // matching declaration exists; false means the caller must scan.
-func (g *Graph) indexIDs(ctx context.Context, kind, key string, from, to []byte, limit int) (ids []string, indexed bool, err error) {
+func (g *Graph) indexIDs(ctx context.Context, kind, key string, from, to []byte, opts FindOptions) (ids []string, indexed bool, err error) {
 	ix, ok := g.storage.(propertyIndexer)
 	if !ok {
 		return nil, false, nil
@@ -302,8 +313,40 @@ func (g *Graph) indexIDs(ctx context.Context, kind, key string, from, to []byte,
 	if err != nil || !declared {
 		return nil, false, err
 	}
+	// The index walks ascending. An ascending page can stop at skip+limit; a
+	// descending page is the range's tail, so it must see every id first.
+	limit := opts.Limit
+	if opts.Reverse {
+		limit = 0
+	} else if limit > 0 {
+		limit += opts.Skip
+	}
 	ids, err = ix.LookupPropertyIndex(ctx, kind, key, from, to, limit)
-	return ids, true, err
+	if err != nil {
+		return nil, true, err
+	}
+	return pageSlice(ids, opts), true, nil
+}
+
+// pageSlice cuts an ascending result to the page FindOptions names: Reverse
+// walks it from the end, then Skip and Limit apply to that walk. The slice is
+// reversed in place because every caller owns the value handed in.
+func pageSlice[T any](values []T, opts FindOptions) []T {
+	if opts.Reverse {
+		for i, j := 0, len(values)-1; i < j; i, j = i+1, j-1 {
+			values[i], values[j] = values[j], values[i]
+		}
+	}
+	if opts.Skip > 0 {
+		if opts.Skip >= len(values) {
+			return nil
+		}
+		values = values[opts.Skip:]
+	}
+	if opts.Limit > 0 && len(values) > opts.Limit {
+		values = values[:opts.Limit]
+	}
+	return values
 }
 
 // nodesByID loads the live nodes for ids, skipping ids that are gone.
@@ -334,7 +377,13 @@ func (g *Graph) nodesByID(ctx context.Context, ids []string) ([]*Node, error) {
 
 // scanNodesByProperty is the fallback that keeps the answer identical when no
 // index is declared.
-func (g *Graph) scanNodesByProperty(ctx context.Context, key string, from, to []byte, limit int) ([]*Node, error) {
+func (g *Graph) scanNodesByProperty(ctx context.Context, key string, from, to []byte, opts FindOptions) ([]*Node, error) {
+	// An ascending scan can stop once it has skip+limit matches; a descending
+	// page is the range's tail, so it must see the whole range first.
+	stopAt := 0
+	if !opts.Reverse && opts.Limit > 0 {
+		stopAt = opts.Limit + opts.Skip
+	}
 	var out []*Node
 	err := g.read(ctx, func(r Reader) error {
 		records, err := r.Nodes(ctx)
@@ -342,7 +391,7 @@ func (g *Graph) scanNodesByProperty(ctx context.Context, key string, from, to []
 			return err
 		}
 		for _, rec := range records {
-			if limit > 0 && len(out) >= limit {
+			if stopAt > 0 && len(out) >= stopAt {
 				return nil
 			}
 			if ctx.Err() != nil {
@@ -371,7 +420,10 @@ func (g *Graph) scanNodesByProperty(ctx context.Context, key string, from, to []
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return pageSlice(out, opts), nil
 }
 
 // encodeIndexValue renders a scalar property value as bytes whose lexicographic
@@ -447,7 +499,11 @@ func encodeOrderedInt64(v int64) []byte {
 
 // scanEdgesByProperty is the fallback that keeps the answer identical when no
 // edge index is declared.
-func (g *Graph) scanEdgesByProperty(ctx context.Context, key string, from, to []byte, limit int) ([]*Edge, error) {
+func (g *Graph) scanEdgesByProperty(ctx context.Context, key string, from, to []byte, opts FindOptions) ([]*Edge, error) {
+	stopAt := 0
+	if !opts.Reverse && opts.Limit > 0 {
+		stopAt = opts.Limit + opts.Skip
+	}
 	var out []*Edge
 	err := g.read(ctx, func(r Reader) error {
 		records, err := r.Edges(ctx)
@@ -455,7 +511,7 @@ func (g *Graph) scanEdgesByProperty(ctx context.Context, key string, from, to []
 			return err
 		}
 		for _, rec := range records {
-			if limit > 0 && len(out) >= limit {
+			if stopAt > 0 && len(out) >= stopAt {
 				return nil
 			}
 			if ctx.Err() != nil {
@@ -484,7 +540,10 @@ func (g *Graph) scanEdgesByProperty(ctx context.Context, key string, from, to []
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return pageSlice(out, opts), nil
 }
 
 // encodeIndexValues renders a property value as the index values it
