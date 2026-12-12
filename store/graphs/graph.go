@@ -415,17 +415,29 @@ func (g *Graph) nodeUnchanged(existing *NodeRecord, node *Node, properties []byt
 
 // GetNode returns the live node, or the node in force under an as-of context.
 func (g *Graph) GetNode(ctx context.Context, nodeID string) (*Node, error) {
-	ro := ReadOptionsFrom(ctx)
-	var record *NodeRecord
+	var node *Node
 	err := g.read(ctx, func(r Reader) error {
 		var err error
-		if ro.IsAsOf() {
-			record, err = g.nodeAt(ctx, r, nodeID, ro.AsOf)
-			return err
-		}
-		record, err = r.Node(ctx, nodeID)
+		node, err = g.nodeFromReader(ctx, r, nodeID)
 		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return node, nil
+}
+
+// nodeFromReader reads one node inside an existing read transaction. GetNode and
+// GetNodesBatch share it, so a batch costs one read transaction rather than one
+// per id.
+func (g *Graph) nodeFromReader(ctx context.Context, r Reader, nodeID string) (*Node, error) {
+	var record *NodeRecord
+	var err error
+	if ro := ReadOptionsFrom(ctx); ro.IsAsOf() {
+		record, err = g.nodeAt(ctx, r, nodeID, ro.AsOf)
+	} else {
+		record, err = r.Node(ctx, nodeID)
+	}
 	if err != nil {
 		return nil, nodeErr(nodeID, err)
 	}
@@ -587,43 +599,68 @@ func (g *Graph) DeleteEdge(ctx context.Context, edgeID string) error {
 	})
 }
 
-// GetNodesBatch returns the live nodes named, in id order, skipping missing ids.
+// GetNodesBatch returns the live nodes named, in caller order, skipping missing
+// ids. The whole batch runs in one read transaction: a batch of N ids is one
+// read, not N. The context is checked before every id, so a cancelled caller
+// stops at the next record rather than draining the batch.
 func (g *Graph) GetNodesBatch(ctx context.Context, ids []string) ([]*Node, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	out := make([]*Node, 0, len(ids))
-	for _, id := range ids {
-		node, err := g.GetNode(ctx, id)
-		if err != nil {
-			if errors.Is(err, ErrNodeNotFound) {
-				continue
+	err := g.read(ctx, func(r Reader) error {
+		for _, id := range ids {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			return nil, err
+			node, err := g.nodeFromReader(ctx, r, id)
+			if err != nil {
+				if errors.Is(err, ErrNodeNotFound) {
+					continue
+				}
+				return err
+			}
+			out = append(out, node)
 		}
-		out = append(out, node)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-// GetEdgesBatch returns the live edges named, in id order, skipping missing ids.
+// GetEdgesBatch returns the live edges named, in id order, skipping missing
+// ids. The whole batch runs in one read transaction. The order is the one this
+// method has always returned (id order), not the caller's; a caller that needs
+// request order looks the ids up in its own map.
 func (g *Graph) GetEdgesBatch(ctx context.Context, ids []string) ([]*Edge, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	out := make([]*Edge, 0, len(ids))
-	for _, id := range ids {
-		var record *EdgeRecord
-		err := g.read(ctx, func(r Reader) error {
-			var err error
-			record, err = r.Edge(ctx, id)
-			return err
-		})
-		if err != nil {
-			if errors.Is(err, ErrRecordNotFound) {
-				continue
+	err := g.read(ctx, func(r Reader) error {
+		for _, id := range ids {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			return nil, err
+			record, err := r.Edge(ctx, id)
+			if err != nil {
+				if errors.Is(err, ErrRecordNotFound) {
+					continue
+				}
+				return err
+			}
+			edge, err := g.edgeFromRecord(record)
+			if err != nil {
+				return err
+			}
+			out = append(out, edge)
 		}
-		edge, err := g.edgeFromRecord(record)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, edge)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
