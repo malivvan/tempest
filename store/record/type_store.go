@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,6 +30,10 @@ type TypeStore interface {
 
 	// UpdateField updates a single field
 	UpdateField(ctx context.Context, data any, fieldName string, value any) error
+
+	// UpdateFields updates several fields in one write transaction and one
+	// revision.
+	UpdateFields(ctx context.Context, data any, values map[string]any) error
 
 	// Drop a bucket
 	Drop(ctx context.Context, data any) error
@@ -623,6 +628,56 @@ func (n *node) UpdateField(ctx context.Context, data any, fieldName string, valu
 			idxInfo.Value = &f
 			idxInfo.IsZero = isZero(idxInfo.Value)
 			idxInfo.ForceUpdate = true
+		}
+		return nil
+	}))
+}
+
+// UpdateFields updates several fields in one write transaction: a record that
+// carries a counter and the instant it was touched pays one commit and takes
+// one revision, instead of one per field. Fields that are not named are left as
+// stored, including a content or vector field; the primary key is immutable, as
+// with UpdateField; and an empty set is refused rather than written as a no-op.
+func (n *node) UpdateFields(ctx context.Context, data any, values map[string]any) error {
+	if len(values) == 0 {
+		return wrapError("update fields", ErrNoFields)
+	}
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	// A map has no order; sorting makes two calls with the same values write
+	// the same fields in the same order and fail on the same one first.
+	sort.Strings(names)
+	return wrapError("update fields", n.update(ctx, data, "update_fields", func(ref *reflect.Value, current *reflect.Value, cfg *structConfig) error {
+		for _, fieldName := range names {
+			if cfg.ID != nil && fieldName == cfg.ID.Name {
+				return ErrImmutableID
+			}
+			f := current.FieldByName(fieldName)
+			if !f.IsValid() {
+				return ErrNotFound
+			}
+			tf, _ := current.Type().FieldByName(fieldName)
+			if tf.PkgPath != "" {
+				return ErrNotFound
+			}
+			v := reflect.ValueOf(values[fieldName])
+			if v.Kind() != f.Kind() {
+				return ErrIncompatibleValue
+			}
+			if err := checkContext(ctx); err != nil {
+				return err
+			}
+			f.Set(v)
+			if err := checkContext(ctx); err != nil {
+				return err
+			}
+			if idxInfo, ok := cfg.Fields[fieldName]; ok {
+				idxInfo.Value = &f
+				idxInfo.IsZero = isZero(idxInfo.Value)
+				idxInfo.ForceUpdate = true
+			}
 		}
 		return nil
 	}))

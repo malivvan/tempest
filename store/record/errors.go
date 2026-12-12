@@ -58,6 +58,10 @@ var (
 	// behind; delete and re-save instead.
 	ErrImmutableID = errors.New("the primary key cannot be updated")
 
+	// ErrNoFields is returned by UpdateFields with an empty field set: a write
+	// with nothing to write is a caller mistake, not a no-op.
+	ErrNoFields = errors.New("no fields to update")
+
 	// ErrSampleRequired is returned by Raw/RawEach/Iter when a nil sample is
 	// used together with matchers or ordering, because the query cannot decode
 	// the records needed to evaluate them.
