@@ -164,14 +164,22 @@ func (f *fsm) applyVectorUpsert(ctx context.Context, a vectorUpsertArg) any {
 		return ErrClosed
 	}
 	// Write through the live collection, not the raw store, so the in-memory
-	// index every replica searches is updated by the replicated write. The
-	// points are buffered exactly like a direct Collection.Upsert; a caller
-	// that needs them durable calls Vector().Flush.
+	// index every replica searches is updated by the replicated write.
 	col, err := st.Vector().Collection(a.Collection)
 	if err != nil {
 		return err
 	}
-	return col.Upsert(a.Points)
+	if err := col.Upsert(a.Points); err != nil {
+		return err
+	}
+	// Then make it durable here. A replicated write is applied on every replica,
+	// and "applied" is exactly what a follower's applied index promises, while a
+	// durable read (LoadCollection) only sees flushed rows. The live collection
+	// buffers writes — like a direct Upsert — and a separate flush command
+	// duplicates work without removing the window in which an applied write is
+	// invisible. Flushing per apply closes it; a replicated write already costs a
+	// raft round trip, so this is not the expensive part.
+	return col.Flush()
 }
 
 func (f *fsm) applyVectorDelete(ctx context.Context, a vectorDeleteArg) any {
@@ -183,8 +191,12 @@ func (f *fsm) applyVectorDelete(ctx context.Context, a vectorDeleteArg) any {
 	if err != nil {
 		return err
 	}
-	_, err = col.Delete(a.IDs, nil)
-	return err
+	if _, err := col.Delete(a.IDs, nil); err != nil {
+		return err
+	}
+	// Same reason as applyVectorUpsert: a delete an applied index claims must be
+	// visible to a durable read on this replica.
+	return col.Flush()
 }
 
 func (f *fsm) applyVectorDrop(ctx context.Context, a vectorDropArg) any {
