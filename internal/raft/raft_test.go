@@ -3397,7 +3397,15 @@ func TestRaft_FollowerRemovalNoElection(t *testing.T) {
 	time.Sleep(250 * time.Millisecond)
 
 	// Let things settle and make sure we recovered.
-	c.EnsureLeader(t, leader.localAddr)
+	//
+	// The claim is that no *re-election* happened, not that a restarted follower
+	// knows the leader at an instant: on an emulated runner it can spend a moment
+	// without one. Agreement is waited for (bounded), and a changed leader still
+	// fails the test.
+	require.NoError(t, waitForAgreement(c, leader.localAddr))
+	if got := c.Leader().localAddr; got != leader.localAddr {
+		t.Fatalf("leader changed: %s, want %s", got, leader.localAddr)
+	}
 	c.EnsureSame(t)
 	c.EnsureSamePeers(t)
 	n.Shutdown()
@@ -3425,6 +3433,39 @@ func waitForState(follower *Raft, state RaftState) {
 		count++
 		time.Sleep(1 * time.Millisecond)
 	}
+}
+
+// waitForAgreement waits until every peer names addr as its leader, bounded by
+// longstopTimeout. A peer that settles on a *different* leader is a real
+// re-election and fails immediately.
+//
+// EnsureLeader asserts the same thing instantaneously, which is what a standby
+// restart looks like on a fast machine. Under emulation a restarted follower can
+// miss the first heartbeat (its election timeout is 100ms in that test) and
+// legitimately have no leader for a moment — pre-voting while the others keep
+// their leader, which is raft behaving correctly. What the test must not see is a
+// new leader, so this waits for agreement and leaves the identity check to the
+// caller.
+func waitForAgreement(c *cluster, addr ServerAddress) error {
+	deadline := time.Now().Add(c.longstopTimeout)
+	for time.Now().Before(deadline) {
+		agreed := true
+		for _, r := range c.rafts {
+			got, _ := r.LeaderWithID()
+			if got == "" {
+				agreed = false
+				break
+			}
+			if got != addr {
+				return fmt.Errorf("peer %v follows %s, want %s", r, got, addr)
+			}
+		}
+		if agreed {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return fmt.Errorf("peers did not agree on leader %s in time", addr)
 }
 
 func waitForLeader(c *cluster) error {
