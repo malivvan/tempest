@@ -858,10 +858,22 @@ func TestNetworkTransport_PooledConn(t *testing.T) {
 		t.Fatal(<-errCh)
 	}
 
-	// Check the conn pool size
+	// Check the conn pool: it must have pooled the connections it was allowed to
+	// keep, and must never exceed maxPool.
+	//
+	// The exact occupancy is not a contract. returnConn pools a connection only
+	// while the pool is below maxPool, so the final count is whatever overlap the
+	// scheduler produced for the five requests: on a fast host they run together
+	// and leave 3, while a slow one (qemu-riscv64) interleaves them so later
+	// requests reuse the pooled connection and fewer end up idle. Asserting "== 3"
+	// made the test depend on that overlap rather than on pooling working.
 	addr := trans1.LocalAddr()
-	if len(trans2.connPool[addr]) != 3 {
-		t.Fatalf("Expected 3 pooled conns!")
+	pooled := len(trans2.connPool[addr])
+	if pooled == 0 {
+		t.Fatalf("Expected the conn pool to hold a pooled conn, got 0")
+	}
+	if pooled > 3 {
+		t.Fatalf("conn pool holds %d conns, over the maxPool of 3", pooled)
 	}
 }
 
