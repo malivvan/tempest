@@ -145,6 +145,47 @@ func (g *Graph) RangeNodesByProperty(ctx context.Context, key string, min, max a
 	return g.scanNodesByProperty(ctx, key, from, to, opts.Limit)
 }
 
+// FindEdgesByProperty returns the live edges whose property equals value. A
+// declared index answers the query; without one the graph falls back to a scan,
+// which returns the same edges. It is the edge half of FindNodesByProperty: a
+// query that asks which edges carry a marker or a source cannot answer by
+// reading every edge once the index exists.
+func (g *Graph) FindEdgesByProperty(ctx context.Context, key string, value any, opts FindOptions) ([]*Edge, error) {
+	encoded, ok := encodeIndexValue(value)
+	if !ok {
+		return nil, fmt.Errorf("%w: %T is not an indexable property value", ErrInvalidRequest, value)
+	}
+	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, encoded, encoded, opts.Limit); err != nil {
+		return nil, err
+	} else if indexed {
+		return g.edgesByID(ctx, ids)
+	}
+	return g.scanEdgesByProperty(ctx, key, encoded, encoded, opts.Limit)
+}
+
+// RangeEdgesByProperty returns the live edges whose property lies between min
+// and max, both inclusive. A declared index answers the query; without one the
+// graph falls back to a scan.
+func (g *Graph) RangeEdgesByProperty(ctx context.Context, key string, min, max any, opts FindOptions) ([]*Edge, error) {
+	from, ok := encodeIndexValue(min)
+	if !ok {
+		return nil, fmt.Errorf("%w: %T is not an indexable property value", ErrInvalidRequest, min)
+	}
+	to, ok := encodeIndexValue(max)
+	if !ok {
+		return nil, fmt.Errorf("%w: %T is not an indexable property value", ErrInvalidRequest, max)
+	}
+	if bytes.Compare(from, to) > 0 {
+		return nil, fmt.Errorf("%w: range minimum is greater than its maximum", ErrInvalidRequest)
+	}
+	if ids, indexed, err := g.indexIDs(ctx, IndexEdge, key, from, to, opts.Limit); err != nil {
+		return nil, err
+	} else if indexed {
+		return g.edgesByID(ctx, ids)
+	}
+	return g.scanEdgesByProperty(ctx, key, from, to, opts.Limit)
+}
+
 // presenceUpper bounds an encoded property value from above. Index values are
 // short byte strings, so an empty lower bound and an all-0xff upper bound cover
 // every one of them; LookupPropertyIndex compares with bytes.Compare, so nil
@@ -402,4 +443,84 @@ func encodeOrderedInt64(v int64) []byte {
 	var b [8]byte
 	binary.BigEndian.PutUint64(b[:], uint64(v)^(1<<63))
 	return b[:]
+}
+
+// scanEdgesByProperty is the fallback that keeps the answer identical when no
+// edge index is declared.
+func (g *Graph) scanEdgesByProperty(ctx context.Context, key string, from, to []byte, limit int) ([]*Edge, error) {
+	var out []*Edge
+	err := g.read(ctx, func(r Reader) error {
+		records, err := r.Edges(ctx)
+		if err != nil {
+			return err
+		}
+		for _, rec := range records {
+			if limit > 0 && len(out) >= limit {
+				return nil
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			props, err := g.values.Decode(rec.Properties)
+			if err != nil {
+				return err
+			}
+			value, ok := props[key]
+			if !ok {
+				continue
+			}
+			encoded, ok := encodeIndexValue(value)
+			if !ok {
+				continue
+			}
+			if bytes.Compare(encoded, from) < 0 || bytes.Compare(encoded, to) > 0 {
+				continue
+			}
+			edge, err := g.edgeFromRecord(rec)
+			if err != nil {
+				return err
+			}
+			out = append(out, edge)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// encodeIndexValues renders a property value as the index values it
+// contributes. A scalar contributes itself; a list contributes each scalar
+// element, so a property holding a set of names ("aliases") is found by any one
+// of them and counts as present whenever the list is not empty. Values with no
+// order (maps, structs) contribute nothing, and a repeated element is indexed
+// once.
+func encodeIndexValues(v any) [][]byte {
+	if encoded, ok := encodeIndexValue(v); ok {
+		return [][]byte{encoded}
+	}
+	var items []any
+	switch list := v.(type) {
+	case []any:
+		items = list
+	case []string:
+		items = make([]any, 0, len(list))
+		for _, item := range list {
+			items = append(items, item)
+		}
+	default:
+		return nil
+	}
+	out := make([][]byte, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		encoded, ok := encodeIndexValue(item)
+		if !ok {
+			continue
+		}
+		if _, dup := seen[string(encoded)]; dup {
+			continue
+		}
+		seen[string(encoded)] = struct{}{}
+		out = append(out, encoded)
+	}
+	return out
 }

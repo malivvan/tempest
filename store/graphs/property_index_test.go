@@ -247,3 +247,82 @@ func TestNodesWithPropertyMatchesScan(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, missing)
 }
+
+// edgeIDsOf collects and sorts edge ids for comparison.
+func edgeIDsOf(edges []*graphs.Edge) []string {
+	ids := make([]string, 0, len(edges))
+	for _, e := range edges {
+		ids = append(ids, e.ID)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// TestFindEdgesByPropertyMatchesScan is the edge half of the index contract:
+// a declared edge index answers exactly the edges a scan does, for equality and
+// for ranges.
+func TestFindEdgesByPropertyMatchesScan(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openDirect(t, graphs.Config{})
+	g, err := store.Open("edges")
+	require.NoError(t, err)
+
+	for _, n := range []string{"a", "b", "c"} {
+		require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: n, Type: "person"}))
+	}
+	for _, e := range []*graphs.Edge{
+		{ID: "e1", From: "a", To: "b", Type: "load", Properties: map[string]any{"kind": "load", "weight": 2}},
+		{ID: "e2", From: "b", To: "c", Type: "review", Properties: map[string]any{"kind": "review", "weight": 7}},
+		{ID: "e3", From: "a", To: "c", Type: "load", Properties: map[string]any{"kind": "load", "weight": 9}},
+	} {
+		require.NoError(t, g.UpsertEdge(ctx, e))
+	}
+
+	scanned, err := g.FindEdgesByProperty(ctx, "kind", "load", graphs.FindOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"e1", "e3"}, edgeIDsOf(scanned))
+
+	scannedRange, err := g.RangeEdgesByProperty(ctx, "weight", 2, 7, graphs.FindOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"e1", "e2"}, edgeIDsOf(scannedRange))
+
+	require.NoError(t, g.CreatePropertyIndex(ctx, graphs.PropertyIndex{Key: "kind", Kind: graphs.IndexEdge}))
+	require.NoError(t, g.CreatePropertyIndex(ctx, graphs.PropertyIndex{Key: "weight", Kind: graphs.IndexEdge, Numeric: true}))
+
+	indexed, err := g.FindEdgesByProperty(ctx, "kind", "load", graphs.FindOptions{})
+	require.NoError(t, err)
+	require.Equal(t, edgeIDsOf(scanned), edgeIDsOf(indexed))
+
+	indexedRange, err := g.RangeEdgesByProperty(ctx, "weight", 2, 7, graphs.FindOptions{})
+	require.NoError(t, err)
+	require.Equal(t, edgeIDsOf(scannedRange), edgeIDsOf(indexedRange))
+}
+
+// TestListValuesAreIndexedPerElement pins what a list-valued property means to
+// an index: the record is present once, and each element finds it. The alias
+// lookup depends on this — a node merged from "K8s" into "Kubernetes" carries
+// both names in one list.
+func TestListValuesAreIndexedPerElement(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openDirect(t, graphs.Config{})
+	g, err := store.Open("lists")
+	require.NoError(t, err)
+
+	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "k", Type: "entity",
+		Properties: map[string]any{"aliases": []any{"K8s", "Kubernetes"}}}))
+	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "p", Type: "entity",
+		Properties: map[string]any{"aliases": []any{"Postgres"}}}))
+	require.NoError(t, g.UpsertNode(ctx, &graphs.Node{ID: "n", Type: "entity"}))
+
+	require.NoError(t, g.CreatePropertyIndex(ctx, graphs.PropertyIndex{Key: "aliases", Kind: graphs.IndexNode}))
+
+	present, err := g.NodesWithProperty(ctx, "aliases", graphs.FindOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"k", "p"}, idsOf(present))
+
+	for name, want := range map[string]string{"K8s": "k", "Kubernetes": "k", "Postgres": "p"} {
+		found, err := g.FindNodesByProperty(ctx, "aliases", name, graphs.FindOptions{})
+		require.NoError(t, err)
+		require.Equal(t, []string{want}, idsOf(found), "alias %q", name)
+	}
+}
