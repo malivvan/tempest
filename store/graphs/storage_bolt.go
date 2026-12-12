@@ -16,6 +16,13 @@ const (
 	edgesBucket        = "edges"
 	edgeVersionsBucket = "edge_versions"
 	schemaBucket       = "__schema__"
+
+	// The edge endpoint index: one bucket per direction, keyed
+	// nodeID\x00edgeID, plus the marker (in the schema bucket) that says the
+	// index has been built. See edge_index.go.
+	edgeFromBucket     = "edge_from"
+	edgeToBucket       = "edge_to"
+	edgeIndexMarkerKey = "edge_index_built"
 )
 
 // graphStorage adapts one named graph to Storage.
@@ -39,6 +46,12 @@ func (g *graphStorage) Write(ctx context.Context, fn func(Writer) error) error {
 	err := g.store.update(ctx, func(tx *bolt.Tx) error {
 		b, err := g.buckets(tx, true)
 		if err != nil {
+			return err
+		}
+		// Build the endpoint index once on the first write over an existing graph
+		// (marker-gated, so it never repeats). Reads fall back to the scan until
+		// the marker is there.
+		if err := ensureEdgeEndpointIndex(ctx, g.store, b); err != nil {
 			return err
 		}
 		w := &writer{
@@ -67,6 +80,10 @@ type buckets struct {
 	edges        *bolt.Bucket
 	edgeVersions *bolt.Bucket
 	schema       *bolt.Bucket
+	// edgeFrom/edgeTo are the live endpoint index (edge_index.go). They stay nil
+	// on a graph that has never been written since the index landed.
+	edgeFrom *bolt.Bucket
+	edgeTo   *bolt.Bucket
 
 	// Property-index containers. They stay nil until CreatePropertyIndex runs,
 	// so a graph without indexes keeps its original layout.
@@ -115,6 +132,8 @@ func (g *graphStorage) buckets(tx *bolt.Tx, create bool) (*buckets, error) {
 			edgesBucket:        &out.edges,
 			edgeVersionsBucket: &out.edgeVersions,
 			schemaBucket:       &out.schema,
+			edgeFromBucket:     &out.edgeFrom,
+			edgeToBucket:       &out.edgeTo,
 		} {
 			b, err := gb.CreateBucketIfNotExists([]byte(name))
 			if err != nil {
@@ -133,6 +152,8 @@ func (g *graphStorage) buckets(tx *bolt.Tx, create bool) (*buckets, error) {
 		edges:        get(edgesBucket),
 		edgeVersions: get(edgeVersionsBucket),
 		schema:       get(schemaBucket),
+		edgeFrom:     get(edgeFromBucket),
+		edgeTo:       get(edgeToBucket),
 		propIndexes:  get(propIndexBucket),
 		propEntries:  get(propEntriesBucket),
 		propByID:     get(propByIDBucket),
@@ -244,6 +265,30 @@ func (r *reader) EdgeVersionsByEdge(ctx context.Context, edgeID string) ([]*Edge
 }
 
 func (r *reader) EdgesTouching(ctx context.Context, nodeID string) ([]*EdgeRecord, error) {
+	if edgeIndexReady(r.b) {
+		ids, err := r.edgeIDsTouching(nodeID)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]*EdgeRecord, 0, len(ids))
+		for _, id := range ids {
+			var rec EdgeRecord
+			if err := r.get(r.b.edges, id, &rec); err != nil {
+				// A stale index entry is not an answer: fall back to the scan so a
+				// disagreement is repaired by the next write, never by a wrong read.
+				return r.edgesTouchingScan(nodeID)
+			}
+			out = append(out, &rec)
+		}
+		return out, nil
+	}
+	return r.edgesTouchingScan(nodeID)
+}
+
+// edgesTouchingScan is the pre-index answer: every live edge, filtered. It stays
+// as the fallback for a graph whose index has not been built yet and as the
+// repair path for an index entry that no longer resolves.
+func (r *reader) edgesTouchingScan(nodeID string) ([]*EdgeRecord, error) {
 	var out []*EdgeRecord
 	err := r.list(r.b.edges, func(raw []byte) error {
 		var rec EdgeRecord
@@ -288,17 +333,15 @@ func (r *reader) list(b *bolt.Bucket, fn func([]byte) error) error {
 	if b == nil {
 		return nil
 	}
-	i := 0
 	return b.ForEach(func(k, v []byte) error {
 		if v == nil {
 			return nil
 		}
-		if i%256 == 0 {
-			if err := r.ctx.Err(); err != nil {
-				return err
-			}
+		// Per record, not every 256th: a cancelled turn must end the walk with a
+		// real diagnostic instead of draining a large table (PERF F4).
+		if err := r.ctx.Err(); err != nil {
+			return err
 		}
-		i++
 		return fn(v)
 	})
 }
@@ -377,13 +420,28 @@ func (w *writer) DeleteNodeVersion(ctx context.Context, versionID string) error 
 }
 
 func (w *writer) PutEdge(ctx context.Context, rec *EdgeRecord) error {
+	// An edit may move an endpoint: drop the old pair before writing the new one,
+	// or the index would claim an edge at a node it no longer touches.
+	if old, err := w.existingEdge(rec.ID); err == nil {
+		if err := w.unindexEdge(old.FromNodeID, old.ToNodeID, old.ID); err != nil {
+			return err
+		}
+	}
 	if err := w.put(w.b.edges, rec.ID, rec, "upsert_edge"); err != nil {
+		return err
+	}
+	if err := w.indexEdge(rec); err != nil {
 		return err
 	}
 	return w.syncPropertyIndexes(IndexEdge, rec.ID, rec.Properties)
 }
 
 func (w *writer) DeleteEdge(ctx context.Context, id string) error {
+	if old, err := w.existingEdge(id); err == nil {
+		if err := w.unindexEdge(old.FromNodeID, old.ToNodeID, old.ID); err != nil {
+			return err
+		}
+	}
 	if err := w.del(w.b.edges, id, "delete_edge"); err != nil {
 		return err
 	}

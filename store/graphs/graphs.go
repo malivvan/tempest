@@ -533,7 +533,10 @@ func (s *Store) ensureGraphBucket(tx *bolt.Tx, name string) error {
 	if err != nil {
 		return err
 	}
-	for _, bucket := range []string{nodesBucket, nodeVersionsBucket, edgesBucket, edgeVersionsBucket, schemaBucket} {
+	for _, bucket := range []string{
+		nodesBucket, nodeVersionsBucket, edgesBucket, edgeVersionsBucket, schemaBucket,
+		edgeFromBucket, edgeToBucket,
+	} {
 		if _, err := gb.CreateBucketIfNotExists([]byte(bucket)); err != nil {
 			return err
 		}
