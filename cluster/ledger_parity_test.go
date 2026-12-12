@@ -16,18 +16,12 @@ import (
 func startLedgerdCluster(t *testing.T, n int) []*Node {
 	t.Helper()
 	addrs := make([]string, n)
-	for i := range addrs {
-		addrs[i] = freeAddr(t)
-	}
 	nodes := make([]*Node, n)
 	for i := range nodes {
 		id := raft.ServerID("node-" + string(rune('1'+i)))
-		cfg := testConfig(id, addrs[i], i == 0, t)
-
-		cfg.StoreOpts.Ledger = tempest.LedgerAll
-		node, err := Open(context.Background(), cfg)
-		require.NoError(t, err)
-		nodes[i] = node
+		nodes[i], addrs[i] = openNodeWith(t, id, i == 0, func(cfg *Config) {
+			cfg.StoreOpts.Ledger = tempest.LedgerAll
+		})
 	}
 	leader := waitLeader(t, nodes[0])
 	for i := 1; i < n; i++ {

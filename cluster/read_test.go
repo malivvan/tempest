@@ -11,14 +11,13 @@ import (
 // serves a local read, while a consistency level that needs the leader refuses
 // instead of quietly serving a stale replica.
 func TestReadLocalDefaultStale(t *testing.T) {
-	node, err := Open(context.Background(), testConfig("lonely", freeAddr(t), false, t))
-	require.NoError(t, err)
+	node, _ := openNode(t, "lonely", false)
 	t.Cleanup(func() { _ = node.Close() })
 
 	require.Equal(t, ReadLocal, node.Query().Consistency(), "the default level is the local read")
 	require.NoError(t, node.ReadBarrier(context.Background(), ReadLocal))
 
-	err = node.ReadBarrier(context.Background(), ReadIndex)
+	err := node.ReadBarrier(context.Background(), ReadIndex)
 	require.ErrorIs(t, err, ErrNotLeader, "a follower cannot serve a leader-consistency read")
 	require.ErrorIs(t, node.ReadBarrier(context.Background(), ReadLeader), ErrNotLeader)
 }
@@ -28,8 +27,7 @@ func TestReadLocalDefaultStale(t *testing.T) {
 // applied, so the read that follows sees it.
 func TestReadIndexSeesLeaderWrite(t *testing.T) {
 	ctx := context.Background()
-	node, err := Open(ctx, testConfig("solo", freeAddr(t), true, t))
-	require.NoError(t, err)
+	node, _ := openNode(t, "solo", true)
 	t.Cleanup(func() { _ = node.Close() })
 	require.NotNil(t, waitLeader(t, node))
 
@@ -51,8 +49,7 @@ func TestReadIndexSeesLeaderWrite(t *testing.T) {
 // TestReadBarrierHonoursCancellation pins that a cancelled context is reported
 // rather than ignored, for every level.
 func TestReadBarrierHonoursCancellation(t *testing.T) {
-	node, err := Open(context.Background(), testConfig("cancelled", freeAddr(t), true, t))
-	require.NoError(t, err)
+	node, _ := openNode(t, "cancelled", true)
 	t.Cleanup(func() { _ = node.Close() })
 	require.NotNil(t, waitLeader(t, node))
 
@@ -62,7 +59,7 @@ func TestReadBarrierHonoursCancellation(t *testing.T) {
 	require.ErrorIs(t, node.ReadBarrier(ctx, ReadLocal), context.Canceled)
 	require.ErrorIs(t, node.ReadBarrier(ctx, ReadIndex), context.Canceled)
 
-	_, err = node.Query().WithConsistency(ReadIndex).Store(ctx)
+	_, err := node.Query().WithConsistency(ReadIndex).Store(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 }
 

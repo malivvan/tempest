@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,38 @@ func freeAddr(t *testing.T) string {
 	addr := l.Addr().String()
 	_ = l.Close()
 	return addr
+}
+
+// openNode opens a node on a fresh local address, retrying when another
+// listener takes the port between freeAddr releasing it and the transport
+// binding it. That gap is a few microseconds on amd64 and wide enough to fail
+// a run under emulation (the qemu-arm job), so the retry is the test's own
+// defence rather than a change to how a node binds.
+func openNode(t *testing.T, id raft.ServerID, bootstrap bool) (*Node, string) {
+	return openNodeWith(t, id, bootstrap, nil)
+}
+
+// openNodeWith is openNode with a hook to adjust the config before each attempt.
+func openNodeWith(t *testing.T, id raft.ServerID, bootstrap bool, mutate func(*Config)) (*Node, string) {
+	t.Helper()
+	var lastErr error
+	for attempt := 0; attempt < 8; attempt++ {
+		addr := freeAddr(t)
+		cfg := testConfig(id, addr, bootstrap, t)
+		if mutate != nil {
+			mutate(&cfg)
+		}
+		node, err := Open(context.Background(), cfg)
+		if err == nil {
+			return node, addr
+		}
+		lastErr = err
+		if !strings.Contains(err.Error(), "address already in use") {
+			require.NoError(t, err, "open %s", id)
+		}
+	}
+	require.NoError(t, lastErr, "open %s after retries", id)
+	return nil, ""
 }
 
 func testStoreOpts() *tempest.Options {
@@ -110,15 +143,10 @@ func waitApplied(t *testing.T, leader *Node, nodes ...*Node) {
 func startCluster(t *testing.T, n int) []*Node {
 	t.Helper()
 	addrs := make([]string, n)
-	for i := range addrs {
-		addrs[i] = freeAddr(t)
-	}
 	nodes := make([]*Node, n)
 	for i := range nodes {
 		id := raft.ServerID("node-" + string(rune('1'+i)))
-		n, err := Open(context.Background(), testConfig(id, addrs[i], i == 0, t))
-		require.NoError(t, err)
-		nodes[i] = n
+		nodes[i], addrs[i] = openNode(t, id, i == 0)
 	}
 	leader := waitLeader(t, nodes[0])
 	for i := 1; i < n; i++ {
@@ -261,9 +289,9 @@ func TestSnapshotRestore(t *testing.T) {
 		return stats["last_snapshot_index"] != "0"
 	}, 10*time.Second, 100*time.Millisecond)
 
-	addr4 := freeAddr(t)
-	n4, err := Open(context.Background(), testConfig("node-4", addr4, false, t))
-	require.NoError(t, err)
+	addr4 := ""
+	var n4 *Node
+	n4, addr4 = openNode(t, "node-4", false)
 	defer n4.Close()
 
 	require.NoError(t, leader.Join("node-4", raft.ServerAddress(addr4)))
@@ -357,8 +385,7 @@ func TestReplicatedRetentionPrunesIdentically(t *testing.T) {
 // entry is reported as an ApplyError instead of panicking the process, and that
 // the node keeps serving writes afterwards.
 func TestApplyErrorsAreStructured(t *testing.T) {
-	node, err := Open(context.Background(), testConfig("node-1", freeAddr(t), true, t))
-	require.NoError(t, err)
+	node, _ := openNode(t, "node-1", true)
 	defer closeAll(node)
 
 	// A single-node cluster elects itself; wait for that before writing.

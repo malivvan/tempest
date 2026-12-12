@@ -24,8 +24,7 @@ import (
 
 func TestNodeFacades(t *testing.T) {
 	ctx := context.Background()
-	node, err := Open(ctx, testConfig("node-1", freeAddr(t), true, t))
-	require.NoError(t, err)
+	node, _ := openNode(t, "node-1", true)
 	t.Cleanup(func() { _ = node.Close() })
 
 	leader := waitLeader(t, node)

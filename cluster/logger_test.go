@@ -2,7 +2,6 @@ package cluster
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"strings"
 	"testing"
@@ -84,15 +83,13 @@ func TestRaftConfigKeepsCallerLogger(t *testing.T) {
 
 func TestRaftLoggerNameAndLevelFromNode(t *testing.T) {
 	var buf bytes.Buffer
-	cfg := testConfig("node-1", freeAddr(t), true, t)
-	cfg.LogOutput = &buf
-	// A DEBUG level on the caller's config must not lower the cluster logger.
-	if cfg.RaftConfig != nil {
-		cfg.RaftConfig.LogLevel = "DEBUG"
-	}
-
-	node, err := Open(context.Background(), cfg)
-	require.NoError(t, err)
+	node, _ := openNodeWith(t, "node-1", true, func(cfg *Config) {
+		cfg.LogOutput = &buf
+		// A DEBUG level on the caller's config must not lower the cluster logger.
+		if cfg.RaftConfig != nil {
+			cfg.RaftConfig.LogLevel = "DEBUG"
+		}
+	})
 	t.Cleanup(func() { _ = node.Close() })
 
 	deadline := time.Now().Add(2 * time.Second)
