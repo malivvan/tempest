@@ -1,6 +1,6 @@
 module github.com/malivvan/tempest
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/malivvan/binco v1.2.0
