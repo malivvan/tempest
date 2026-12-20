@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	bolt "go.etcd.io/bbolt"
+	bolterrors "go.etcd.io/bbolt/errors"
 )
 
 // createBucketIfNotExists creates the bucket below the current node if it doesn't
@@ -108,7 +109,7 @@ func (n *node) deleteBucket(tx *bolt.Tx, bucket string) error {
 	} else {
 		err = parent.DeleteBucket([]byte(bucket))
 	}
-	if errors.Is(err, bolt.ErrBucketNotFound) {
+	if errors.Is(err, bolterrors.ErrBucketNotFound) {
 		return nil
 	}
 	return err
