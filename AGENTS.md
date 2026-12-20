@@ -108,9 +108,11 @@ __database/
   `binco.Serializer[T]` output (or the deterministic fallback for a type without
   a registration).
 - `__metadata` is created per mapped bucket and records the type-layout
-  fingerprint. Opening a bucket with a different layout returns
-  `ErrSchemaMismatch`; the positional encoding makes field order part of the
-  format.
+  fingerprint. `Init` drops and re-creates a bucket whose stored fingerprint
+  differs when the bucket holds no record or derived data; a bucket that holds
+  data returns `ErrSchemaMismatch`, naming the bucket and both fingerprints and
+  stating the drop/re-init or migrate remediation. The positional encoding makes
+  field order part of the format.
 - Index buckets use the reserved `__tempest_index_` prefix. List indexes map
   value → primary keys; unique indexes enforce uniqueness.
 - Field policies (`Config.Fields`, `Config.WithFieldPolicy`) are applied at the

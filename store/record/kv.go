@@ -149,7 +149,7 @@ func (n *node) setBytes(ctx context.Context, tx *bolt.Tx, bucketName string, id,
 	}
 
 	// save node configuration in the bucket
-	_, err = newMeta(bucket, n, "")
+	_, err = newMeta(bucket, n, "", "")
 	if err != nil {
 		return err
 	}

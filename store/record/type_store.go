@@ -124,9 +124,22 @@ func (n *node) init(ctx context.Context, tx *bolt.Tx, cfg *structConfig) error {
 	}
 
 	// save node configuration in the bucket
-	_, err = newMeta(bucket, n, cfg.Fingerprint)
-	if err != nil {
-		return err
+	if _, err = newMeta(bucket, n, cfg.Name, cfg.Fingerprint); err != nil {
+		if !errors.Is(err, ErrSchemaMismatch) || bucketHasData(bucket) {
+			return err
+		}
+		// An empty bucket has no records to lose: a schema hash left behind by
+		// another build must not keep Init failing forever. Drop it and create
+		// it again with the current layout.
+		if err = n.deleteBucket(tx, cfg.Name); err != nil {
+			return err
+		}
+		if bucket, err = n.createBucketIfNotExists(tx, cfg.Name); err != nil {
+			return err
+		}
+		if _, err = newMeta(bucket, n, cfg.Name, cfg.Fingerprint); err != nil {
+			return err
+		}
 	}
 
 	if err := checkContext(ctx); err != nil {
@@ -329,7 +342,7 @@ func (n *node) save(ctx context.Context, tx *bolt.Tx, cfg *structConfig, data in
 	}
 
 	// save node configuration in the bucket
-	meta, err := newMeta(bucket, n, cfg.Fingerprint)
+	meta, err := newMeta(bucket, n, cfg.Name, cfg.Fingerprint)
 	if err != nil {
 		return err
 	}
@@ -923,7 +936,7 @@ func (n *node) deleteStruct(ctx context.Context, tx *bolt.Tx, cfg *structConfig,
 	if err := n.appendRevision(ctx, tx, bucket, id, RevisionDelete, nil, n.s.now()); err != nil {
 		return err
 	}
-	m, err := newMeta(bucket, n, cfg.Fingerprint)
+	m, err := newMeta(bucket, n, cfg.Name, cfg.Fingerprint)
 	if err != nil {
 		return err
 	}

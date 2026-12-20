@@ -1,6 +1,10 @@
 package record
 
-import bolt "go.etcd.io/bbolt"
+import (
+	"errors"
+
+	bolt "go.etcd.io/bbolt"
+)
 
 // createBucketIfNotExists creates the bucket below the current node if it doesn't
 // already exist.
@@ -77,4 +81,72 @@ func (n *node) getBucket(tx *bolt.Tx, children ...string) *bolt.Bucket {
 	}
 
 	return b
+}
+
+// deleteBucket removes the named bucket below the current node, if it exists.
+func (n *node) deleteBucket(tx *bolt.Tx, bucket string) error {
+	if bucket == "" {
+		return ErrNoName
+	}
+	var parent *bolt.Bucket
+	for _, name := range n.root {
+		if len(name) == 0 {
+			continue
+		}
+		if parent == nil {
+			parent = tx.Bucket(name)
+		} else {
+			parent = parent.Bucket(name)
+		}
+		if parent == nil {
+			return nil
+		}
+	}
+	var err error
+	if parent == nil {
+		err = tx.DeleteBucket([]byte(bucket))
+	} else {
+		err = parent.DeleteBucket([]byte(bucket))
+	}
+	if errors.Is(err, bolt.ErrBucketNotFound) {
+		return nil
+	}
+	return err
+}
+
+// errBucketNotEmpty stops the bucket scan as soon as it finds data.
+var errBucketNotEmpty = errors.New("bucket not empty")
+
+// bucketHasData reports whether a mapped bucket holds any record or derived
+// data (index or history entries). The metadata bucket a previous Init created
+// is scaffolding, not data: a bucket that holds nothing else can be dropped and
+// re-created without losing anything.
+func bucketHasData(b *bolt.Bucket) bool {
+	err := b.ForEach(func(k, v []byte) error {
+		if v != nil {
+			return errBucketNotEmpty
+		}
+		if string(k) == metadataBucket {
+			return nil
+		}
+		if child := b.Bucket(k); child != nil && bucketHasEntries(child) {
+			return errBucketNotEmpty
+		}
+		return nil
+	})
+	return errors.Is(err, errBucketNotEmpty)
+}
+
+// bucketHasEntries reports whether b or any bucket below it holds a key.
+func bucketHasEntries(b *bolt.Bucket) bool {
+	err := b.ForEach(func(k, v []byte) error {
+		if v != nil {
+			return errBucketNotEmpty
+		}
+		if child := b.Bucket(k); child != nil && bucketHasEntries(child) {
+			return errBucketNotEmpty
+		}
+		return nil
+	})
+	return errors.Is(err, errBucketNotEmpty)
 }

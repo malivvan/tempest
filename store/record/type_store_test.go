@@ -3,6 +3,7 @@ package record
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -54,12 +55,74 @@ func TestInitMetadata(t *testing.T) {
 
 	err := db.Init(ctx, new(User))
 	require.NoError(t, err)
+	// A bucket that holds a record fails closed: the error names the bucket,
+	// shows both hashes and says how to recover.
+	require.NoError(t, db.Save(ctx, &User{Name: "kept", Group: "staff", Slug: "kept"}))
+	var stored string
 	require.NoError(t, db.bolt.Update(func(tx *bolt.Tx) error {
 		meta := tx.Bucket([]byte("User")).Bucket([]byte(metadataBucket))
+		stored = string(meta.Get([]byte(metaSchema)))
 		return meta.Put([]byte(metaSchema), []byte("another-layout"))
 	}))
 	err = db.Init(ctx, new(User))
 	require.ErrorIs(t, err, ErrSchemaMismatch)
+	require.ErrorContains(t, err, `bucket "User"`)
+	require.ErrorContains(t, err, "another-layout")
+	require.ErrorContains(t, err, stored)
+	require.ErrorContains(t, err, "re-init")
+	require.ErrorContains(t, err, "migrate")
+}
+
+// TestInitEmptyBucketReinitializes proves an empty bucket whose persisted
+// schema differs is dropped and re-created with the current layout instead of
+// failing forever: it has no records to lose.
+func TestInitEmptyBucketReinitializes(t *testing.T) {
+	db, cleanup := createDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+
+	require.NoError(t, db.Init(ctx, new(User)))
+	require.NoError(t, db.bolt.Update(func(tx *bolt.Tx) error {
+		meta := tx.Bucket([]byte("User")).Bucket([]byte(metadataBucket))
+		return meta.Put([]byte(metaSchema), []byte("another-layout"))
+	}))
+
+	require.NoError(t, db.Init(ctx, new(User)))
+	var got string
+	require.NoError(t, db.bolt.View(func(tx *bolt.Tx) error {
+		meta := tx.Bucket([]byte("User")).Bucket([]byte(metadataBucket))
+		got = string(meta.Get([]byte(metaSchema)))
+		return nil
+	}))
+	require.Equal(t, typeFingerprint(reflect.TypeFor[User]()), got)
+	require.NoError(t, db.Save(ctx, &User{Name: "after", Group: "staff", Slug: "after"}))
+}
+
+// TestInitEmptyBucketReinitializesUnderRoot covers the nested bucket path the
+// root package uses: the bucket is dropped below its root, not at the database
+// top level, and both errors and re-inits use the full path.
+func TestInitEmptyBucketReinitializesUnderRoot(t *testing.T) {
+	db, cleanup := createDB(t, testRoot("eidos", "eidos_proactive_reminder"))
+	defer cleanup()
+
+	ctx := context.Background()
+
+	require.NoError(t, db.Init(ctx, new(User)))
+	require.NoError(t, db.bolt.Update(func(tx *bolt.Tx) error {
+		meta := tx.Bucket([]byte("eidos")).Bucket([]byte("eidos_proactive_reminder")).Bucket([]byte("User")).Bucket([]byte(metadataBucket))
+		return meta.Put([]byte(metaSchema), []byte("another-layout"))
+	}))
+	require.NoError(t, db.Init(ctx, new(User)))
+	require.NoError(t, db.Save(ctx, &User{Name: "rooted", Group: "staff", Slug: "rooted"}))
+
+	require.NoError(t, db.bolt.Update(func(tx *bolt.Tx) error {
+		meta := tx.Bucket([]byte("eidos")).Bucket([]byte("eidos_proactive_reminder")).Bucket([]byte("User")).Bucket([]byte(metadataBucket))
+		return meta.Put([]byte(metaSchema), []byte("another-layout"))
+	}))
+	err := db.Init(ctx, new(User))
+	require.ErrorIs(t, err, ErrSchemaMismatch)
+	require.ErrorContains(t, err, `bucket "eidos/eidos_proactive_reminder/User"`)
 }
 
 type reIndexAge struct {

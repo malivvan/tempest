@@ -761,7 +761,12 @@ decoding, so a reused destination never inherits values.
 Each bucket stores a layout fingerprint in `__metadata/schema`. Opening a bucket
 whose fingerprint does not match the registered/fallback layout fails with
 `record.ErrSchemaMismatch`; field order is part of the format, so changing it is
-a format change.
+a format change. `Init` reconciles the stored fingerprint with the current type:
+a bucket that holds no record (and no index or history data) is dropped and
+re-initialised with the current fingerprint automatically, because it has
+nothing to lose; a bucket that holds data keeps refusing, and the error names the
+bucket, prints both fingerprints and says to drop and re-init the bucket or
+migrate its records.
 
 ## Encryption
 
